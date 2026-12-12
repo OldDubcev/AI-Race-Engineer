@@ -1,3 +1,9 @@
+## Additional main-PC Windows acceptance & BUG-014 (12 December 2026)
+
+- **8/8 PASS** in additional v0.8.1/v0.8.2 acceptance: automatic update check does not freeze, version list and earlier version launch, rollback with temporary profile, no personal SQLite in EXE folder, BUG-to-registry link, and three text Ctrl+V/Shift+Insert/context-menu paste checks. Earlier **11/16 PASS** and v0.7.3 11/11, v0.7.4 6/6 preserved; unchecked historical items not upgraded without evidence.
+- BUG-013 is user-accepted as fixed in v0.8.2. **BUG-014** new user-reported Ctrl+A missing in bug-report form; linked to [Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20). Proposed v0.8.3 patch and tests; Windows acceptance pending.
+- BUG-012 windows console flashes still open. FEAT-003 screenshot clipboard and FEAT-004 lightweight diagnostics not implemented.
+
 ## Основной ПК — обновление пользовательской приёмки v0.8.1
 
 - **11 PASS / 0 FAIL / 5 не проверено** из 16; подтверждены локальные и приватно отправленные REPORT без дубликатов. [Issue #17](https://github.com/OldDubcev/AI-Race-Engineer/issues/17) закрыта как тестовый отчёт, BUG-код не присваивается.
