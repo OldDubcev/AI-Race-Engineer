@@ -2,12 +2,13 @@ name: Signed AI Race Engineer Release
 
 on:
   push:
+    branches: [main]
     paths:
       - "app/version.json"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
@@ -28,7 +29,10 @@ jobs:
       - run: python -m compileall -q app client updater ci tests
       - run: python -m unittest discover -s tests -v
   publish:
+    if: github.ref == 'refs/heads/main'
     needs: verify
+    permissions:
+      contents: write
     name: Build, verify and sign release
     runs-on: ubuntu-latest
     steps:
