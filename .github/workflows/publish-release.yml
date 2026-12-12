@@ -101,6 +101,20 @@ jobs:
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
             throw 'Healthcheck must not initialize a user profile database'
           }
+      - name: Build and verify independent frozen Launcher
+        run: python ci/build_windows_launcher.py
+      - name: Smoke-test frozen Launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-launcher-smoke'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Launcher healthcheck failed: $($check.ExitCode)" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
+            throw 'Launcher healthcheck must not initialize customer data'
+          }
       - name: Zip portable app and generate SHA-256 checksum
         shell: pwsh
         run: |
@@ -122,7 +136,27 @@ jobs:
           $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $zip" | Set-Content -Path "$zip.sha256" -Encoding ASCII
           Write-Host "WINDOWS_PORTABLE_OK $zip SHA256=$sha"
-      - name: Attach portable EXE and checksum to immutable release
+      - name: Zip Launcher and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content 'app/version.json' -Raw | ConvertFrom-Json).version
+          $zip = "AI-Race-Launcher-v${v}-Windows.zip"
+          $info = @(
+            "AI Race Engineer Launcher v$v - Windows 11"
+            'Extract the whole ZIP. Run AI Race Launcher.exe.'
+            'Requires a one-time GitHub CLI login to the private repository (gh auth login).'
+            'Launcher checks signed app updates at startup and can run archived versions.'
+            'Your pilot/engineer recordings stay under %LOCALAPPDATA%\AI Race Engineer\Data.'
+            'Runtime EXE is currently not Authenticode-signed; do not download from mirrors.'
+            'Manager UI/modules are updated by the verified signed update bundle.'
+          ) -join [Environment]::NewLine
+          Set-Content -Path 'out/windows-launcher/dist/AI Race Launcher/README-LAUNCHER.txt' -Value $info -Encoding UTF8
+          Compress-Archive -Path 'out/windows-launcher/dist/AI Race Launcher' -DestinationPath $zip -CompressionLevel Optimal
+          $sha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $zip" | Set-Content -Path "$zip.sha256" -Encoding ASCII
+          Write-Host "WINDOWS_LAUNCHER_OK $zip SHA256=$sha"
+      - name: Attach portable EXE, Launcher and checksums to immutable release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -130,5 +164,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $v = (Get-Content 'app/version.json' -Raw | ConvertFrom-Json).version
           $zip = "AI-Race-Engineer-v${v}-Windows-portable.zip"
-          gh release upload "v$v" "$zip" "$zip.sha256" --repo "$env:GITHUB_REPOSITORY"
+          $launcher = "AI-Race-Launcher-v${v}-Windows.zip"
+          gh release upload "v$v" "$zip" "$zip.sha256" "$launcher" "$launcher.sha256" --repo "$env:GITHUB_REPOSITORY"
           if ($LASTEXITCODE -ne 0) { throw 'Failed to upload portable EXE assets' }
