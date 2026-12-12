@@ -50,6 +50,35 @@ class BugReportTests(unittest.TestCase):
             self.assertEqual(update_center.run_gh(['api','test']),b'[]')
             self.assertEqual(run.call_args.kwargs['creationflags'],0x08000000)
 
+    def test_feat004_safe_diagnostic_preview_is_small_and_allowlisted(self):
+        import diagnostics
+        text=diagnostics.preview('0.8.3')
+        self.assertLess(len(text.encode('utf-8')),1024)
+        snapshot=__import__('json').loads(text)
+        self.assertEqual(snapshot['schema'],'are-diagnostics-v1')
+        self.assertEqual(set(snapshot['context']),set(diagnostics.ALLOWED_FIELDS))
+        self.assertNotIn('UUID',text)
+        self.assertNotIn('sqlite',text.lower())
+        self.assertNotIn('home',text.lower())
+        self.assertNotIn('USERPROFILE',text)
+        self.assertRaises(ValueError,diagnostics.format_snapshot,{
+            **snapshot['context'],'secret':'token'})
+
+    def test_feat004_diagnostics_opt_in_and_explicit_disable(self):
+        import diagnostics
+        snippet=diagnostics.preview('0.8.3')
+        with_diagnostics=create_report('Crash','App exited','Open Replay','0.8.3',
+                                       self.base,diagnostics=snippet)
+        without=create_report('Slow','No packet','Start game','0.8.3',
+                              self.base,diagnostics=None)
+        self.assertIn('schema',issue_body(with_diagnostics))
+        self.assertNotIn('Техническая сводка',issue_body(without))
+        self.assertEqual(read_report(with_diagnostics['receipt_id'],
+                                     self.base)['diagnostics'],snippet)
+        with self.assertRaises(ReportError):
+            create_report('x','y','z','0.8.3',self.base,
+                          diagnostics='{"schema":"invalid"}')
+
     def test_receipt_saved_offline_without_network(self):
         item=self.create()
         self.assertRegex(item['receipt_id'],r'^REPORT-[A-F0-9]{12}$')
