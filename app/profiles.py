@@ -134,6 +134,10 @@ class ProfileStore:
                 db.execute('CREATE TABLE IF NOT EXISTS legacy_reserved ('
                            'recording_name TEXT PRIMARY KEY, '
                            'deleted_profile_id TEXT NOT NULL, sha256 TEXT NOT NULL)')
+                # Backward-compatible optional UI metadata; existing identities stay intact.
+                db.execute('CREATE TABLE IF NOT EXISTS profile_metadata ('
+                           'profile_id TEXT PRIMARY KEY REFERENCES profiles(profile_id), '
+                           'imported_at TEXT, updated_at TEXT, source_created_at TEXT)')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
 
@@ -161,6 +165,24 @@ class ProfileStore:
             row = db.execute("SELECT value FROM preferences WHERE key='active_profile'").fetchone()
         return self.get(row[0]) if row else None
 
+    def profile_dates(self, profile_id):
+        """Read display-only timestamps without changing profile identity."""
+        _uuid(profile_id)
+        who = self.get(profile_id)
+        if who is None:
+            raise ProfileError('Профиль не найден')
+        with self._db() as db:
+            meta = db.execute(
+                'SELECT imported_at,updated_at,source_created_at '
+                'FROM profile_metadata WHERE profile_id=?', (profile_id,)
+            ).fetchone()
+        return {
+            'created_at': who.created_at,
+            'imported_at': meta[0] if meta else None,
+            'updated_at': (meta[1] if meta and meta[1] else who.created_at),
+            'source_created_at': meta[2] if meta else None,
+        }
+
     def choose(self, profile_id):
         if self.get(profile_id) is None:
             raise ProfileError('Профиль не найден')
@@ -185,6 +207,8 @@ class ProfileStore:
                        (profile_id, pilot_name, created_at))
             db.execute('INSERT INTO engineers VALUES (?,?,?,?,?)',
                        (engineer_id, profile_id, engineer_name, persona, 'ru'))
+            db.execute('INSERT INTO profile_metadata VALUES (?,?,?,?)',
+                       (profile_id, None, created_at, None))
             count = db.execute('SELECT count(*) FROM profiles').fetchone()[0]
             if count == 1:
                 db.execute("INSERT OR REPLACE INTO preferences VALUES('active_profile',?)",
@@ -200,6 +224,23 @@ class ProfileStore:
         with self._db() as db, db:
             db.execute('UPDATE engineers SET engineer_name=?,persona=? WHERE profile_id=?',
                        (engineer_name, persona, profile_id))
+            db.execute('INSERT INTO profile_metadata(profile_id,updated_at) VALUES (?,?) '
+                       'ON CONFLICT(profile_id) DO UPDATE SET updated_at=excluded.updated_at',
+                       (profile_id, _utc()))
+        return self.get(profile_id)
+
+    def rename_pilot(self, profile_id, pilot_name):
+        """Rename only the visible label; immutable UUID and owned files remain unchanged."""
+        _uuid(profile_id)
+        pilot_name = _label(pilot_name, 'Имя пилота')
+        with self._db() as db, db:
+            updated = db.execute('UPDATE profiles SET pilot_name=? WHERE profile_id=?',
+                                 (pilot_name, profile_id))
+            if updated.rowcount != 1:
+                raise ProfileError('Профиль не найден')
+            db.execute('INSERT INTO profile_metadata(profile_id,updated_at) VALUES (?,?) '
+                       'ON CONFLICT(profile_id) DO UPDATE SET updated_at=excluded.updated_at',
+                       (profile_id, _utc()))
         return self.get(profile_id)
 
 
@@ -229,6 +270,10 @@ class ProfileStore:
                 'identity': dataclasses.asdict(identity),
                 'sessions': [list(row) for row in sessions],
                 'snapshot_format': 2,
+                'profile_metadata': db.execute(
+                    'SELECT imported_at,updated_at,source_created_at '
+                    'FROM profile_metadata WHERE profile_id=?', (profile_id,)
+                ).fetchone(),
                 'legacy_assignments': [list(row) for row in db.execute(
                     'SELECT recording_name,profile_id,sha256,assigned_at '
                     'FROM legacy_assignments WHERE profile_id=?', (profile_id,))],
@@ -243,6 +288,7 @@ class ProfileStore:
                        'WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM legacy_assignments WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM engineers WHERE profile_id=?', (profile_id,))
+            db.execute('DELETE FROM profile_metadata WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM profiles WHERE profile_id=?', (profile_id,))
             current = db.execute(
                 "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
@@ -303,6 +349,12 @@ class ProfileStore:
                 db.execute('INSERT INTO engineers VALUES (?,?,?,?,?)',
                            (identity.engineer_id, profile_id, identity.engineer_name,
                             identity.persona, identity.language))
+                dates = payload.get('profile_metadata')
+                if dates is not None:
+                    if not isinstance(dates, (list, tuple)) or len(dates) != 3:
+                        raise ProfileError('Некорректные даты архивного профиля')
+                    db.execute('INSERT INTO profile_metadata VALUES (?,?,?,?)',
+                               (profile_id, dates[0], dates[1], dates[2]))
                 for session in sessions:
                     if not isinstance(session, list) or len(session) != 10 or session[1] != profile_id:
                         raise ProfileError('В архиве обнаружена чужая сессия')
