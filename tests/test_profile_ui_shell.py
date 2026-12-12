@@ -29,6 +29,19 @@ class ProfileShellTests(unittest.TestCase):
         self.assertIn('profile_store.unassigned_legacy()',src)
         self.assertIn('if path.is_symlink() or path.resolve().parent not in allowed:',src)
         self.assertIn('Эта Legacy-запись принадлежит другому профилю',src)
+    def test_replay_and_legacy_share_nonblocking_transfer_modal(self):
+        race=(APP/'race.py').read_text(encoding='utf-8')
+        ui=(APP/'ui/profile_transfer.py').read_text(encoding='utf-8')
+        self.assertIn("from ui.profile_transfer import run_operation",race)
+        self.assertIn("rows=run_operation(r,'Загрузка гонки Replay'",race)
+        self.assertIn("run_operation(r,'Экспорт записи Replay'",race)
+        self.assertIn("run_operation(r,'Экспорт Legacy'",race)
+        self.assertIn("run_operation(r,'Импорт Legacy'",race)
+        self.assertIn('def run_operation(',ui)
+        self.assertIn('threading.Thread(target=worker',ui)
+        garage=(APP/'ui/onboarding.py').read_text(encoding='utf-8')
+        self.assertIn("store.profile_title(person.profile_id)",garage)
+
     def test_large_transfers_do_not_run_on_tk_main_thread(self):
         src=(APP/'ui/profile_transfer.py').read_text(encoding='utf-8')
         self.assertIn('threading.Thread(target=worker', src)
