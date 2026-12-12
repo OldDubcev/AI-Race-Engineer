@@ -11,6 +11,10 @@ from ui.dashboard_090 import RaceDashboard090
 from ui.design_system import PALETTE, RESPONSIVE, TYPE_SCALE
 from ui.layout_contract import SECTIONS
 
+# Exactly the seven sections visible in the approved concept. Extra registry
+# sections remain available through explicit injection without cluttering v0.9.
+APPROVED_NAV = ("overview", "pace", "compare", "debrief",
+                "tyres", "replay", "profiles")
 NAV_SYMBOLS = {
     "overview": "⌂", "peloton": "≋", "pace": "▥",
     "compare": "⇄", "debrief": "⚑", "tyres": "◎",
@@ -21,10 +25,11 @@ NAV_SYMBOLS = {
 class AppShell090(tk.Frame):
     """Reusable layout shell with signed-off navy/graphite UI principles."""
 
-    def __init__(self, master, version="0.9.0-dev", sections=SECTIONS):
+    def __init__(self, master, version="0.9.0-dev", sections=None):
         super().__init__(master, bg=PALETTE["canvas"])
         self.version = str(version)
-        self.sections = tuple(sections)
+        self.sections = tuple(sections) if sections is not None else tuple(
+            (key, title) for key, title in SECTIONS if key in APPROVED_NAV)
         keys = [key for key, _ in self.sections]
         if len(set(keys)) != len(keys) or not keys:
             raise ValueError("Разделы интерфейса должны быть уникальными")
