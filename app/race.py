@@ -236,7 +236,15 @@ def export():
     temporary=target.with_name(target.name+'.part-'+os.urandom(8).hex())
     try:
      with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
-      z.write(chosen,chosen.name)
+      size=chosen.stat().st_size
+      copied=0
+      with chosen.open('rb') as source, z.open(chosen.name,'w',force_zip64=True) as entry:
+       while True:
+        chunk=source.read(8*1024*1024)
+        if not chunk:break
+        entry.write(chunk);copied+=len(chunk)
+        if copied==size or copied//(64*1024*1024)!=(copied-len(chunk))//(64*1024*1024):
+         progress(f'Сжатие Replay: {copied//(1024*1024)} из {(size+1024*1024-1)//(1024*1024)} МиБ…')
      os.replace(temporary,target)
     finally:
      if temporary.exists():temporary.unlink()
