@@ -7,14 +7,14 @@ import tkinter as tk
 from tkinter import ttk
 
 COLORS = {
-    'background':'#0a111d',
-    'surface':'#131e30',
-    'surface_high':'#1b2b44',
-    'surface_header':'#111b2b',
-    'border':'#304460',
-    'text':'#e9f1ff',
-    'muted':'#9aabc6',
-    'blue':'#72a2ff',
+    'background':'#0b1220',
+    'surface':'#1a2232',
+    'surface_high':'#2b3648',
+    'surface_header':'#101b2a',
+    'border':'#35475f',
+    'text':'#f0f6ff',
+    'muted':'#a8b9cf',
+    'blue':'#4dc8ff',
     'success':'#55d6a0',
     'warning':'#f1c36d',
     'danger':'#ed8293',
@@ -58,8 +58,10 @@ def header(root, version, identity, on_profiles):
     top=tk.Frame(root,bg=c['background'])
     top.pack(fill='x',padx=20,pady=(13,4))
     left=tk.Frame(top,bg=c['background']);left.pack(side='left',fill='x',expand=True)
-    tk.Label(left,text='AI  /  RACE ENGINEER',bg=c['background'],
-             fg=c['text'],font=('Segoe UI',22,'bold')).pack(side='left')
+    tk.Label(left,text='ARE',bg=c['background'],
+             fg=c['text'],font=('Segoe UI',23,'bold')).pack(side='left')
+    tk.Label(left,text=' /  AI RACE ENGINEER',bg=c['background'],
+             fg=c['muted'],font=('Segoe UI',17,'bold')).pack(side='left',pady=(5,0))
     tk.Label(left,text='   RACE CONTROL',bg=c['background'],
              fg=c['blue'],font=('Segoe UI',9,'bold')).pack(side='left',pady=(9,0))
     status=tk.Label(top,text='ОЖИДАНИЕ',bg=c['background'],fg=c['blue'],
