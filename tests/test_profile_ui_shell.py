@@ -34,7 +34,7 @@ class ProfileShellTests(unittest.TestCase):
     def test_design_token_contract(self):
         sys.path.insert(0,str(APP))
         from ui.theme import COLORS
-        self.assertEqual(len(COLORS),10)
+        self.assertEqual(len(COLORS),11)
         for key in ('background','surface','surface_high','border','text','muted','blue','success','warning','danger'):
             self.assertRegex(COLORS[key],r'^#[0-9a-f]{6}$')
     def test_no_fake_rnd_or_ai(self):
