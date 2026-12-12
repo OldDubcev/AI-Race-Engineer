@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox
 from profiles import (PERSONAS, PERSONA_DESCRIPTIONS, PERSONA_EXAMPLES,
                       ProfileError)
 from ui.theme import COLORS
-from ui.profile_transfer import import_pilot
+from ui.profile_transfer import export_pilot, import_pilot
 
 
 def choose_profile(root, store, initial=False, protected_profile_id=None):
@@ -304,16 +304,27 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
     ttk.Button(row1, text='Удалить профиль',
                style='Ghost.TButton', command=delete_selected).pack(side='right')
 
+    def export_archive():
+        person = selected()
+        if person is not None:
+            export_pilot(dialog, store, person.profile_id)
+
     def import_archive():
         result = import_pilot(dialog, store)
         if result:
             reload(result['profile_id'])
+
+    transfer_row = tk.Frame(dialog, bg=c['background'])
+    transfer_row.pack(fill='x', padx=30, pady=(3, 2))
+    ttk.Button(transfer_row, text='Экспорт выбранного профиля ZIP',
+               style='Ghost.TButton', command=export_archive).pack(side='left')
+    ttk.Button(transfer_row, text='Импорт профиля ZIP',
+               style='Ghost.TButton', command=import_archive).pack(side='left', padx=8)
+
     row2 = tk.Frame(dialog, bg=c['background'])
     row2.pack(fill='x', padx=30, pady=(3, 13))
     ttk.Button(row2, text='Восстановить удалённые',
                style='Ghost.TButton', command=show_deleted).pack(side='left')
-    ttk.Button(row2, text='Импорт профиля ZIP',
-               style='Ghost.TButton', command=import_archive).pack(side='left',padx=8)
     ttk.Button(row2, text='Продолжить', style='Primary.TButton',
                command=select).pack(side='right')
     names.bind('<Double-Button-1>', lambda e: select())
