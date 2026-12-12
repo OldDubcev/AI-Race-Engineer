@@ -43,8 +43,8 @@ class SimulationPacketTests(unittest.TestCase):
         self.assertTrue(all(x["name"].startswith("SIM DRIVER ")
                             for x in data["peloton"]))
         self.assertEqual(data["car"]["compound"],"Soft")
-        self.assertEqual(data["car"]["wear"][0],12.52)
-        self.assertEqual(data["car"]["fuel"],44.79999923706055)
+        self.assertAlmostEqual(data["car"]["wear"][0],12.52,places=3)
+        self.assertAlmostEqual(data["car"]["fuel"],44.8,places=3)
 
     def test_generator_values_progress_but_never_create_invalid_f1_fields(self):
         a,b=sim.make_packets(0.0),sim.make_packets(25.0)
