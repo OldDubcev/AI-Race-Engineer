@@ -1,0 +1,179 @@
+"""ARE 0.9 LIVE domain adapter: F1 25 2026 UDP -> bounded verified snapshots.
+
+Pure in-memory model, no Tk, socket, ProfileStore, or SQLite. Translates the
+same verified packet layout as deployed 0.8.4 race.py WITHOUT importing or
+modifying that signed executable entrypoint. A future host owns the sole UDP
+receiver and recorder; independent feature screens consume snapshot() only.
+"""
+from copy import deepcopy
+from dataclasses import dataclass
+import math
+import struct
+import time
+
+from qol import PacketHealth
+from session_metadata import from_packet as session_from_packet
+
+EXPECTED = {1: 926, 2: 1399, 4: 1470, 6: 1448, 7: 1445, 10: 1133}
+VALID_PACKET_IDS = frozenset(EXPECTED)
+
+
+def decode_packet(packet):
+    """Return (session_uid, player_idx, packet_id, own_fields, field_fields).
+
+    Reject malformed lengths/headers, non-2026 version and invalid player
+    index before parsing. Existing legacy decoder offsets are preserved.
+    """
+    if not isinstance(packet, bytes) or len(packet) < 29:
+        return None
+    if (packet[:2] != b"\\xea\\x07" or packet[5] != 1
+            or len(packet) != EXPECTED.get(packet[6])
+            or packet[27] >= 24
+            or not any(packet[7:15])):
+        return None
+    p, index = packet[6], packet[27]
+    u = lambda fmt, offset: struct.unpack_from("<" + fmt, packet, offset)[0]
+    own = {}
+    field = {}
+    if p == 1:
+        own = dict(track=u("b", 30), air=u("b", 31), total=packet[32])
+        session = session_from_packet(packet)
+        if session:
+            own.update(session_type_id=session["session_type_id"],
+                       circuit_id=session["circuit_id"])
+    elif p in (2, 6, 7, 10):
+        offset = 29 + index * {2: 57, 6: 59, 7: 59, 10: 46}[p]
+        if p == 2:
+            own = dict(position=packet[offset + 32],
+                       lap=packet[offset + 33],
+                       lastlap=u("I", offset), current=u("I", offset + 4))
+        elif p == 6:
+            own = dict(speed=u("H", offset), gear=u("b", offset + 15),
+                       rpm=u("H", offset + 16),
+                       surface=list(packet[offset + 30:offset + 34]),
+                       inner=list(packet[offset + 34:offset + 38]),
+                       throttle=u("f", offset + 2),
+                       brake=u("f", offset + 10))
+        elif p == 7:
+            own = dict(fuel=u("f", offset + 5),
+                       reserve=u("f", offset + 13),
+                       compound=packet[offset + 26],
+                       age=packet[offset + 27],
+                       ers=u("f", offset + 37) / 40000)
+        elif p == 10:
+            own = dict(wear=list(struct.unpack_from("<4f", packet, offset)))
+    if p == 4:
+        field["names"] = {
+            i: packet[40+i*60:72+i*60].split(b"\\0")[0].decode(
+                "utf-8", "replace")
+            for i in range(min(packet[29], 24))
+        }
+    elif p == 2:
+        field["laps"] = {
+            i: dict(pos=packet[o+32], lap=packet[o+33], last=u("I", o),
+                    gap=u("H", o+14)+60000*packet[o+16],
+                    leader=u("H", o+17)+60000*packet[o+19])
+            for i in range(24) for o in (29+i*57,)
+            if 1 <= packet[o+32] <= 24
+        }
+    elif p == 7:
+        field["tyres"] = {
+            i: (packet[29+i*59+26], packet[29+i*59+27])
+            for i in range(24)
+        }
+    elif p == 10:
+        field["damage"] = list(packet[offset+24:offset+30])
+        field["engine"] = list(packet[offset+38:offset+44])
+    return (packet[7:15], index, p, own, field)
+
+
+@dataclass(frozen=True)
+class LiveSnapshot090:
+    status: str
+    session_uid: str | None
+    player_car_index: int | None
+    data: dict
+    field: dict
+    packet_rate: float
+    age_seconds: float | None
+    generation: int
+
+
+class LiveAccumulator090:
+    """Bounded single-session state; caller supplies a monotonic time.
+
+    All mutation is owned by the receiver thread. snapshot() is a deep copy
+    and must be called through host's lock when used across threads.
+    """
+    def __init__(self, *, stale_seconds=2.0, field_ttl=3.0):
+        if not (0 < stale_seconds <= 30 and 0 < field_ttl <= 30):
+            raise ValueError("Invalid freshness threshold")
+        self.stale_seconds = float(stale_seconds)
+        self.field_ttl = float(field_ttl)
+        self.health = PacketHealth(stale=stale_seconds)
+        self.uid = None
+        self.player = None
+        self.data = {}
+        self.field = {}
+        self.data_at = {}
+        self.field_at = {}
+        self.generation = 0
+
+    def ingest(self, packet, now=None):
+        now = time.monotonic() if now is None else float(now)
+        if not math.isfinite(now):
+            return False
+        decoded = decode_packet(packet)
+        if decoded is None:
+            return False
+        uid, player, packet_id, own, field = decoded
+        if self.uid != uid or self.player != player:
+            self.data.clear()
+            self.field.clear()
+            self.data_at.clear()
+            self.field_at.clear()
+            self.uid, self.player = uid, player
+            self.generation += 1
+            self.health = PacketHealth(stale=self.stale_seconds)
+        for key, value in own.items():
+            self.data[key] = value
+            self.data_at[key] = now
+        for key, value in field.items():
+            self.field[key] = value
+            self.field_at[key] = now
+        self.health.record(now)
+        return True
+
+    def invalidate(self):
+        """Clear all retained details when switching source/profile."""
+        self.uid = self.player = None
+        self.data.clear()
+        self.field.clear()
+        self.data_at.clear()
+        self.field_at.clear()
+        self.health = PacketHealth(stale=self.stale_seconds)
+        self.generation += 1
+
+    def snapshot(self, now=None):
+        now = time.monotonic() if now is None else float(now)
+        status = self.health.status(now)
+        name = status["state"]
+        if name != "LIVE":
+            # Never keep displaying yesterday's fuel / another pilot's
+            # peloton after UDP disconnect.
+            own, field = {}, {}
+        else:
+            own = {key: deepcopy(value)
+                   for key, value in self.data.items()
+                   if 0 <= now-self.data_at[key] < self.field_ttl}
+            field = {key: deepcopy(value)
+                     for key, value in self.field.items()
+                     if 0 <= now-self.field_at[key] < (
+                         60 if key == "names" else self.field_ttl)}
+        return LiveSnapshot090(
+            status=name, session_uid=self.uid.hex() if self.uid else None,
+            player_car_index=self.player,
+            data=own, field=field,
+            packet_rate=status.get("rate", 0.0),
+            age_seconds=status.get("age"),
+            generation=self.generation)
