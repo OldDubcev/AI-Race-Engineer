@@ -91,3 +91,48 @@ def pace_summary(laps):
             'stdev_ms': statistics.pstdev(times),
             'source': 'measured',
             'note': 'Все завершённые круги; пит-стопы и in/out laps не исключены без данных.'}
+
+
+def pace_trend(laps, window=3):
+    """Prepare deterministic chart points without changing source snapshots.
+
+    Each item includes measured lap time, delta from the best measured lap,
+    and a trailing arithmetic mean of `window` *consecutive* completed laps.
+    Missing/invalid laps break a moving-average segment; never bridge over an
+    unknown lap and pretend continuity. Pit/in/out laps are not filtered.
+    """
+    if type(window) is not int or not 1 <= window <= 30:
+        raise ValueError('Окно среднего должно быть целым числом от 1 до 30')
+    valid = []
+    for item in laps:
+        if not isinstance(item, dict):
+            continue
+        lap, ms = item.get('lap'), item.get('time_ms')
+        if type(lap) is not int or lap < 1:
+            continue
+        if type(ms) is not int or not 0 < ms <= MAX_LAP_TIME_MS:
+            continue
+        # Reject duplicates and unsorted numbers: an earlier snapshot must
+        # not silently override an already measured lap in a chart.
+        if valid and lap <= valid[-1][0]:
+            raise ValueError('Круги для графика должны быть строго упорядочены')
+        valid.append((lap, ms))
+
+    if not valid:
+        return []
+    best = min(ms for _, ms in valid)
+    trend = []
+    segment = []
+    for lap, ms in valid:
+        if segment and lap != segment[-1][0] + 1:
+            segment = []
+        segment.append((lap, ms))
+        if len(segment) > window:
+            segment.pop(0)
+        rolling = (sum(x[1] for x in segment) / window
+                   if len(segment) == window else None)
+        trend.append({'lap': lap, 'time_ms': ms,
+                      'delta_best_ms': ms - best,
+                      'moving_mean_ms': rolling,
+                      'source': 'measured'})
+    return trend
