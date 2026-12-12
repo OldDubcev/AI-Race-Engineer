@@ -11,7 +11,7 @@ from profiles import ProfileError
 from ui.theme import COLORS
 
 
-def _run_transfer(parent, title, action):
+def run_operation(parent, title, action):
     """Wait in Tk's responsive modal loop, never calling Tk from a worker.
 
     The progress bar is intentionally indeterminate: backup, checksum and zlib
@@ -88,17 +88,17 @@ def export_pilot(parent, store, profile_id):
         return
     path = filedialog.asksaveasfilename(
         parent=parent, defaultextension='.zip',
-        initialfile='AI_Race_Engineer_'+who.pilot_name+'.zip',
+        initialfile='AI_Race_Engineer_'+store.profile_title(profile_id)+'.zip',
         filetypes=[('Архив профиля AI Race Engineer', '*.zip')])
     if not path:
         return
     try:
-        count = _run_transfer(
+        count = run_operation(
             parent, 'Экспорт профиля',
             lambda progress: export_profile_archive(
                 store, profile_id, path, progress=progress))
         messagebox.showinfo('Профиль экспортирован',
-                            f'Пилот: {who.pilot_name}\nИнженер: {who.engineer_name}\n'
+                            f'Профиль: {store.profile_title(profile_id)}\\nПилот: {who.pilot_name}\nИнженер: {who.engineer_name}\n'
                             f'Записей в архиве: {count}\n\n'
                             'Архив включает личные данные и не зашифрован. '
                             'Храните его в безопасном месте.',
@@ -162,7 +162,7 @@ def import_pilot(parent, store):
     def apply():
         try:
             selected_mode = mode.get()
-            result = _run_transfer(
+            result = run_operation(
                 dialog, 'Импорт профиля',
                 lambda progress: import_profile_archive(
                     store, path, mode=selected_mode,
@@ -170,7 +170,7 @@ def import_pilot(parent, store):
                                        else None), progress=progress))
             choice['result'] = result
             dialog.destroy()
-            label = store.get(result['profile_id']).pilot_name
+            label = store.profile_title(result['profile_id'])
             messagebox.showinfo(
                 'Импорт завершён',
                 f'Профиль: {label}\n'
