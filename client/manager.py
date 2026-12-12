@@ -53,6 +53,9 @@ def launch(key):
     env=os.environ.copy()
     if m['legacy'] or key!=ACTIVE.read_text().strip(): env['LOCALAPPDATA']=str(BASE/'isolated'/key)
     log('Запуск '+m['version'])
+    if getattr(sys,'frozen',False):
+        env['ARE_LAUNCHER_BASE']=str(BASE)
+        return subprocess.call([sys.executable,'--run-version',key],cwd=work,env=env)
     return subprocess.call([sys.executable,str(work/m['entry'])],cwd=work,env=env)
 
 def schema(key):
@@ -90,7 +93,8 @@ def lock():
 
 def shortcut():
     if os.name!='nt': raise ValueError('Ярлык доступен только в Windows')
-    env=os.environ.copy(); env['ARE_LAUNCH']=str(BASE/'LAUNCH.bat')
+    env=os.environ.copy()
+    env['ARE_LAUNCH']=sys.executable if getattr(sys,'frozen',False) else str(BASE/'LAUNCH.bat')
     script="$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $d=[Environment]::GetFolderPath('DesktopDirectory'); $s=$w.CreateShortcut((Join-Path $d 'AI Race Engineer.lnk')); $s.TargetPath=$env:ARE_LAUNCH; $s.WorkingDirectory=Split-Path $env:ARE_LAUNCH; $s.Save()"
     subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],env=env,check=True)
     log('Ярлык восстановлен')
@@ -177,7 +181,10 @@ def main():
     def spawn_worker(*args):
         worker=BASE/'update_worker.py'
         if not worker.exists():raise ValueError('Не найден независимый установщик')
-        subprocess.Popen([sys.executable,str(worker),*map(str,args)],cwd=BASE)
+        command=([sys.executable,'--update-worker',*map(str,args)]
+                 if getattr(sys,'frozen',False)
+                 else [sys.executable,str(worker),*map(str,args)])
+        subprocess.Popen(command,cwd=BASE)
         shutdown()  # Releases manager.lock; independent worker performs the swap.
     available={'release':None}
     def poll_online():
