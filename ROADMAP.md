@@ -1,3 +1,11 @@
+## ARE 0.9.0 — Replay profile ownership security gate (FEAT-012)
+
+В stacked draft PR после #59 добавлен `app/ui/replay_access_guard_090.py`: реальная **неизменяющая данные** интеграция с публичными API существующего `ProfileStore`. Перед чтением `replay.load(clean=True)` допускаются только запись из `sessions(profile_id)` в разрешённой папке пилота или явно привязанная Legacy-запись из `owned_legacy(profile_id)` (с проверкой SHA-256 самим ProfileStore). Отвергаются удалённые/неактивные профили, unassigned Legacy, неизвестные пути, симлинки, незарегистрированные файлы и **активно записываемая гонка**. Для последней обязателен callback `is_recording_active`; без него нельзя создать guard и случайно открыть живой SQLite. Проверка выполняется в фоне перед Replay loader, никогда не вызывает Tk и не меняет реестр.
+
+11 новых тестов `tests/test_replay_access_guard_090.py` используют только временный каталог и fake ProfileStore: проверяют ownership, два профиля, Legacy, реестр, отказ при ошибке и симлинки. **Не объявлять полной защитой до реальной GUI/PS5 приёмки:** host ещё должен подключить guard в `ReplayOverviewController`, обеспечить callback активной записи и инвалидировать controller при смене пилота; возможна гонка TOCTOU между проверкой пути и sqlite3.connect, которая требует отдельного review перед production. GitHub CI #58/#59 ранее не стартовал; новое PASS не заявлено.
+
+---
+
 ## ARE 0.9.0 — первый исполняемый каркас AppShell (без включения в production)
 
 Ветка `feature/are-090-appshell-skeleton` основана на проверенной интеграционной ветке [PR #56](https://github.com/OldDubcev/AI-Race-Engineer/pull/56). Добавлен `app/ui/app_shell_090.py`: **реальный опциональный Tk Frame**, упрощённый ARE header, постоянное боковое меню, область содержимого, версия и источник, самостоятельные экраны через `register_screen(section, factory)`, responsive правила. Добавлены пункты «Пелотон» и «Диагностика» в реестр навигации. Пять headless тестов `tests/test_app_shell_skeleton_090.py` проверяют контракт расширения, ввод/безопасность и импорты.
