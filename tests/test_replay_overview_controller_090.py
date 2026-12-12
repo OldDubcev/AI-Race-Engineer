@@ -105,6 +105,15 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(host.deleted, ["overview"])
         self.assertEqual(host.status[-1], "Источник не подключён")
 
+    def test_recording_switch_clears_old_chart_before_worker_returns(self):
+        host, worker, ctl = self.make()
+        host.registered["overview"] = object()
+        ctl.open("pilot-1", "new_record.sqlite")
+        self.assertEqual(host.registered, {})
+        self.assertEqual(host.deleted, ["overview"])
+        self.assertEqual(len(worker.calls), 1)
+        self.assertEqual(len(host.tasks), 1)
+
     def test_close_is_idempotent_and_cannot_reopen(self):
         host, worker, ctl = self.make()
         ctl.open("pilot-1", "record.sqlite")
