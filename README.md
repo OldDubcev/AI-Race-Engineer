@@ -1,8 +1,8 @@
-## v0.8.0 candidate — Race Control & first Windows EXE
+## v0.8.0 — Race Control & first Windows EXE (released; user acceptance pending)
 
 - Prior Windows user acceptance: **v0.7.3 11/11 PASS**, **v0.7.4 6/6 PASS**, no new defects. The large profile ZIP exported in **30 seconds** and measured **760 MB** (not a controlled speed benchmark).
-- v0.8.0 adds a Race Control header and explicit UDP LIVE / Replay status. Existing calculations, profile ZIPs, recording ownership and telemetry packet decoding are retained.
-- GitHub Actions now builds a Windows 11 **portable onedir EXE** with PyInstaller, without console, BAT/CMD or installed Python. It is packaged as a separate GitHub Release ZIP; the source bundle remains Ed25519-signed for Version Manager.
+- v0.8.0 **released:** adds a Race Control header and explicit UDP LIVE / Replay status. Existing calculations, profile ZIPs, recording ownership and telemetry packet decoding are retained.
+- GitHub Actions **built and smoke-tested** a Windows 11 **portable onedir EXE** with PyInstaller, without console, BAT/CMD or installed Python. It is packaged as a separate GitHub Release ZIP; the source bundle remains Ed25519-signed for Version Manager.
 - **EXE is not Authenticode-signed**, nor an installer or self-updating binary. Windows SmartScreen may show a prompt. A separate SHA-256 checksum verifies asset integrity, not publisher identity.
 - Extract the *entire* ZIP and run AI Race Engineer.exe. Profiles and races live in the existing %LOCALAPPDATA%/AI Race Engineer/Data, not beside the EXE. The first launch on the user's main PC and actual two-PC import are still untested.
 
