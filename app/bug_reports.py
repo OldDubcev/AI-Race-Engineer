@@ -192,6 +192,25 @@ def attach_screenshots(receipt, images, base=None):
         raise
 
 
+
+def remove_pending_screenshots(receipt, base=None):
+    """User can remove local, never-uploaded screenshots before consent."""
+    report = read_report(receipt, base)
+    images = report.get('screenshots') or []
+    if report['status'] != 'pending' or report.get('issue_url') or any(
+            image.get('uploaded') for image in images):
+        raise ReportError('Изображения уже были отправлены; удалить из истории GitHub нельзя')
+    for image in images:
+        location = data_folder(base) / receipt / image['name']
+        if location.is_symlink():
+            raise ReportError('Небезопасный путь вложения')
+    for image in images:
+        (data_folder(base) / receipt / image['name']).unlink(missing_ok=True)
+    report['screenshots'] = []
+    _write_report(report, base)
+    return report
+
+
 def _attach_private_images(report, gh, runner, base):
     """Write user-consented images to the repo's private attachment branch.
 
