@@ -8,6 +8,8 @@ from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
 from ui.profile_transfer import run_operation
 from ui.bug_report import show_report_dialog
+from qol import PacketHealth, last_completed_lap, lap_text
+from bookmarks import read as read_bookmarks, add as add_bookmark, delete as delete_bookmark, BookmarkError
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -125,7 +127,10 @@ health=tk.Frame(nb,bg=BG);nb.add(health,text='03  /  СОСТОЯНИЕ И АН�
 lab(health,'СОСТОЯНИЕ БОЛИДА  /  предварительные поля',18,B,BG).pack(fill='x',padx=18,pady=12)
 healthtext=lab(health,'—',15,FG,BG);healthtext.pack(fill='x',padx=18,pady=8)
 analysistext=lab(health,'Ожидание полного круга',15,FG,BG);analysistext.pack(fill='x',padx=18,pady=12)
+lap_summary_label=lab(health,'ПОСЛЕДНИЙ ЗАВЕРШЁННЫЙ КРУГ: нет данных',12,B,BG)
+lap_summary_label.pack(fill='x',padx=18,pady=8)
 field={};fieldstamps={};baseline=None;delta=None; live_rows=[]; live_clock=0; pending_rewind=None; analysis_cache=None; safety=0
+packet_health=PacketHealth()
 archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); replay_rows=[]; replay_active=False; replay_state=None
 registered_paths=set()
 replay_tab=tk.Frame(nb,bg=BG);nb.add(replay_tab,text='04 / RACE REPLAY')
@@ -150,6 +155,45 @@ def refresh():
  if choices:selection.current(0)
  else:selection.set('')
  update_replay_export_state()
+def refresh_bookmarks():
+ bookmarks_list.delete(0, 'end')
+ if not replay_active or replay_path is None:return
+ try:
+  for item in read_bookmarks(replay_path):
+   bookmarks_list.insert('end', f"{fmt_time(item['clock']-replay_times[0])}  /  {item['label']}")
+ except BookmarkError as exc:
+  messagebox.showwarning('Закладки Replay',str(exc))
+
+def add_replay_bookmark():
+ if not replay_active or replay_path is None:
+  messagebox.showinfo('Закладки Replay','Сначала откройте запись Replay.');return
+ from tkinter.simpledialog import askstring
+ title=askstring('Закладка Replay','Название момента (до 80 символов):',parent=r)
+ if title is None:return
+ try:add_bookmark(replay_path,replay_clock,title)
+ except (BookmarkError,OSError) as exc:messagebox.showerror('Закладка',str(exc));return
+ refresh_bookmarks()
+
+def go_replay_bookmark():
+ if not replay_active or replay_path is None:return
+ i=bookmarks_list.curselection()
+ if not i:return
+ try:marks=read_bookmarks(replay_path)
+ except BookmarkError as exc:messagebox.showerror('Закладки',str(exc));return
+ if i[0]<len(marks):
+  clock=marks[i[0]]['clock']
+  seek(clock-replay_times[0]);slider.set(replay_clock-replay_times[0])
+
+def remove_replay_bookmark():
+ if not replay_active or replay_path is None:return
+ i=bookmarks_list.curselection()
+ if not i:return
+ try:
+  marks=read_bookmarks(replay_path)
+  if i[0]<len(marks):delete_bookmark(replay_path,marks[i[0]]['id'])
+ except (BookmarkError,OSError) as exc:messagebox.showerror('Закладки',str(exc));return
+ refresh_bookmarks()
+
 def fmt_time(t):
  t=max(0,int(t));return f'{t//60:02}:{t%60:02}'
 def render_player():
@@ -186,13 +230,13 @@ def open_replay(path=None):
  except Exception as e:messagebox.showerror('Race Replay',str(e));return
  if not rows:messagebox.showinfo('Race Replay','В записи нет кадров');return
  replay_path=path;replay_rows=rows;replay_times=[x[0] for x in rows];replay_name=next((x[1].split(' | ')[0] for x in choices if x[0]==pathlib.Path(path)),pathlib.Path(path).stem);replay_active=True;playing=True
- slider.config(state='normal',to=max(.001,replay_times[-1]-replay_times[0]));slider.set(0);seek(0);nb.select(body)
+ slider.config(state='normal',to=max(.001,replay_times[-1]-replay_times[0]));slider.set(0);seek(0);refresh_bookmarks();nb.select(body)
 def browse():
  p=filedialog.askopenfilename(initialdir=RECORDINGS,filetypes=[('Запись гонки SQLite','*.sqlite')])
  if p:open_replay(p)
 def live():
  global replay_active,playing
- replay_active=False;playing=False;render_player()
+ replay_active=False;playing=False;refresh_bookmarks();render_player()
 def play():
  global playing,replay_last
  if not replay_active:return
@@ -343,6 +387,13 @@ profile=tk.Frame(replay_tab,bg=BG);profile.pack(fill='x',padx=20,pady=(8,0))
 for title,cmd in [('Закрепить Legacy за пилотом',assign_selected_legacy),
                   ('Открепить Legacy',unassign_selected_legacy)]:
  ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
+bookmarks_panel=tk.Frame(replay_tab,bg=BG);bookmarks_panel.pack(fill='x',padx=20,pady=(8,0))
+lab(bookmarks_panel,'ЗАКЛАДКИ  /  ОТМЕЧЕННЫЕ МОМЕНТЫ',11,B,BG).pack(anchor='w')
+bookmarks_list=tk.Listbox(bookmarks_panel,bg=P,fg=FG,height=3,selectbackground=COLORS['surface_high'])
+bookmarks_list.pack(side='left',fill='x',expand=True,pady=4)
+for title,command in [('＋',add_replay_bookmark),('Перейти',go_replay_bookmark),('Удалить',remove_replay_bookmark)]:
+ ttk.Button(bookmarks_panel,text=title,command=command,style='Ghost.TButton').pack(side='left',padx=3)
+bookmarks_list.bind('<Double-Button-1>',lambda _e:go_replay_bookmark())
 legacytools=tk.Frame(replay_tab,bg=BG);legacytools.pack(fill='x',padx=20,pady=(4,0))
 for title,cmd in [('Экспорт только Legacy',profile_export),('Импорт только в Legacy',profile_import)]:
  ttk.Button(legacytools,text=title,command=cmd).pack(side='left',padx=3)
@@ -432,14 +483,18 @@ def tick():
     pending_rewind=event[1];live_rows[:]=[x for x in live_rows if x[0]<pending_rewind];safety=live_rows[-1][1]["data"].get("safety",0) if live_rows else 0;data.clear();stamps.clear();baseline=None;delta=None;tick.boundary=False
    elif pending_rewind is not None and live_clock<=pending_rewind+1:pending_rewind=None
    if b[6]==3 and b[29:33]==b"SCAR" and len(b)>34:safety=0 if b[34]==3 else b[33]
-   count+=1;last=now;d=decode(b);data.update(d);stamps.update({k:now for k in d});captured[b[6]]=b.hex();fd=field_packet(b)
+   count+=1;last=now;d=decode(b)
+   if d:packet_health.record(now)
+   data.update(d);stamps.update({k:now for k in d});captured[b[6]]=b.hex();fd=field_packet(b)
    if 'names' in fd:fd['names']=merge_participant_names(field.get('names'),fd['names'])
    field.update(fd);fieldstamps.update({k:now for k in fd})
   status.config(text='LIVE  •  2026' if now-last<2 else 'НЕТ СИГНАЛА',fg=G if now-last<2 else M)
+  health_state=packet_health.status(now)
   source_indicator.config(
-   text='F1 25  •  UDP 20777  •  ТЕЛЕМЕТРИЯ LIVE' if now-last<2
-   else 'F1 25  •  UDP 20777  •  ОЖИДАНИЕ ПАКЕТОВ',
-   fg=G if now-last<2 else M)
+   text=('F1 25  •  UDP 20777  •  '+health_state['state']
+         + (f"  •  {health_state['rate']:.0f} пак/с  •  {health_state['age']:.1f} с"
+            if health_state['state']=='LIVE' else '')),
+   fg=G if health_state['state']=='LIVE' else M)
   foot.config(text=f'Болид {idx}   •   Пакеты {count:,}   •   * Новые поля предварительные   •   Стратегия: оценка • голос отключён')
  fresh=dict(data) if now-last>=2 else {k:v for k,v in data.items() if now-stamps[k]<3}
  if now-last>=2 and data:status.config(text='ПАУЗА / НЕТ ПОТОКА',fg=M)
@@ -476,6 +531,8 @@ def tick():
    else:delta=None;tick.boundary=False
    baseline=cur
  shown_delta=replay_state.get('delta') if replay_active and replay_state else delta
+ current_lap=last_completed_lap(replay_rows, replay_index) if replay_active else last_completed_lap(live_rows)
+ lap_summary_label.config(text=lap_text(current_lap,ms))
 
 
  key=(replay_active,id(replay_rows),replay_index) if replay_active else (False,len(live_rows),live_clock if pending_rewind is not None else 0)
