@@ -13,8 +13,11 @@ import update_crypto as c
 
 def main():
     out=ROOT/'out';out.mkdir(parents=True,exist_ok=True)
-    app={name:(APP/name).read_bytes() for name in c.APP_FILES if name!='version.json'}
     meta=json.loads((APP/'version.json').read_text('utf-8'))
+    protocol=meta.get('bundle_protocol',1)
+    app_names=(set(c.APP_FILES)-{'version.json'}) if protocol==1 else set(meta['sha256'])
+    if protocol not in (1,2) or (protocol==2 and (not c.APP_FILES-{'version.json'} <= app_names or not all(c.safe_app_member(n) for n in app_names))):raise RuntimeError('invalid package protocol/members')
+    app={name:(APP/name).read_bytes() for name in app_names}
     if meta['product']!='AI Race Engineer' or meta.get('data_schema',1)!=1:raise RuntimeError('invalid app metadata')
     if set(meta['sha256'])!=set(app):raise RuntimeError('invalid hash list')
     if any(hashlib.sha256(b).hexdigest()!=meta['sha256'][n] for n,b in app.items()):raise RuntimeError('app source hashes mismatch')
@@ -37,7 +40,9 @@ def main():
     expected=json.loads((ROOT/'keys'/'release-public.json').read_text('utf-8'))['primary']
     actual=base64.b64encode(key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)).decode()
     if expected!=actual:raise RuntimeError('Signing key and registered public key mismatch')
-    signed={'product':'AI Race Engineer','tag':tag,'filename':c.ASSET,'sha256':c.sha256(payload),'size':payload.stat().st_size,'key_id':'primary','data_schema':1,'min_manager':'1.5'}
+    signed={'product':'AI Race Engineer','tag':tag,'filename':c.ASSET,'sha256':c.sha256(payload),'size':payload.stat().st_size,'key_id':'primary','data_schema':1,'min_manager':'1.5' if protocol==1 else c.MANAGER_VERSION}
+    if protocol==2:
+        signed.update(bundle_protocol=2,app_members=sorted(app),manager_members=sorted(files))
     sig=base64.b64encode(key.sign(c.canonical(signed))).decode()
     doc={'signed':signed,'signature':sig}
     (out/c.MANIFEST).write_text(json.dumps(doc,ensure_ascii=False,indent=2),encoding='utf-8')
