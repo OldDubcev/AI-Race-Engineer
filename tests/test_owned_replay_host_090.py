@@ -3,10 +3,12 @@
 Never inspect real user data; synthetic recordings are tiny temporary files.
 """
 from pathlib import Path
+import gc
 from tempfile import TemporaryDirectory
 import sys
 import time
 import tkinter as tk
+from tkinter import ttk
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
@@ -141,13 +143,38 @@ class OwnedReplayTkTests(unittest.TestCase):
         shell.select("replay")
         browser = shell.content.winfo_children()[0]
         buttons = [widget for widget in browser.winfo_children()
-                   if isinstance(widget, __import__("tkinter").ttk.Button)]
+                   if isinstance(widget, ttk.Button)]
+        dropdowns = [widget for widget in browser.winfo_children()
+                     if isinstance(widget, ttk.Combobox)]
         self.assertEqual(len(buttons), 1)
+        self.assertEqual(len(dropdowns), 1)
+        self.assertEqual(bridge.sources(), (("one.sqlite", self.path),))
+        # Screen factories have returned. Force collection of temporary Tk
+        # variables: the selected Replay must remain selected on Windows.
+        gc.collect()
+        self.assertEqual(dropdowns[0].current(), 0)
+        self.assertFalse(buttons[0].instate(["disabled"]))
         buttons[0].invoke()
         self.assertEqual(len(fake_controller.open_calls), 1)
         self.assertEqual(fake_controller.open_calls[0][0],
                          (self.profile.profile_id, self.path))
         self.assertEqual(shell.current_section, "overview")
+        bridge.close()
+
+    def test_browser_selection_survives_widget_lifecycle_and_screen_return(self):
+        shell = AppShell090(self.root)
+        fake_controller = FakeController()
+        bridge = OwnedReplayHost090(
+            shell, self.store, is_recording_active=lambda path: False,
+            controller=fake_controller)
+        for _ in range(3):
+            shell.select("replay")
+            browser = shell.content.winfo_children()[0]
+            box = next(w for w in browser.winfo_children()
+                       if isinstance(w, ttk.Combobox))
+            gc.collect()
+            self.assertEqual(box.current(), 0)
+            self.assertEqual(box.get(), "01 / one.sqlite")
         bridge.close()
 
     def test_real_worker_model_reaches_approved_dashboard(self):
