@@ -62,6 +62,12 @@ class ReplayOverviewWorker:
                 raise PermissionError("Запись недоступна выбранному профилю")
             result = self._build(self._load(path, clean=True),
                                  selected_laps=selected_laps)
+            # Ownership and writer status may change while a large Replay is
+            # being decoded. Never publish a model after authorization was
+            # revoked midway through the read. The controller's generation
+            # token independently discards old UI selections.
+            if self._validate(profile_id, path) is not True:
+                raise PermissionError("Доступ к Replay изменился при загрузке")
             message = ("ready", result)
         except Exception:
             # Never propagate exception details containing local file paths
