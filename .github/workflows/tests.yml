@@ -39,8 +39,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $items = @(
-            @{ Path = 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe'; Description = 'AI Race Engineer Launcher'; Version = '1.8.0.0' },
-            @{ Path = 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe'; Description = 'AI Race Engineer Race Control'; Version = '0.8.5.0' }
+            @{ Path = 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe'; Description = 'AI Race Launcher'; Version = '1.8.1.0' },
+            @{ Path = 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe'; Description = 'AI Race Engineer'; Version = '0.8.4.0' }
           )
           foreach ($item in $items) {
             $exe = Get-Item $item.Path
