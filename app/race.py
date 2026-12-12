@@ -78,6 +78,9 @@ def select_identity():
  if archive.db:
   messagebox.showwarning('Смена профиля','Сначала завершите приложение и текущую запись. Владелец начатой сессии не меняется.')
   return
+ # A long ZIP backup must not compete with Replay playback/analysis.
+ playing=False
+ if replay_active:render_player()
  chosen=choose_profile(r,profile_store,protected_profile_id=identity.profile_id)
  if chosen is None:return
  previous=identity.profile_id
@@ -134,6 +137,7 @@ def refresh():
  selection['values']=[x[1] for x in choices]
  if choices:selection.current(0)
  else:selection.set('')
+ update_replay_export_state()
 def fmt_time(t):
  t=max(0,int(t));return f'{t//60:02}:{t%60:02}'
 def render_player():
@@ -193,21 +197,57 @@ def advance():
   if target>=replay_times[-1]:playing=False
   render_player()
  r.after(100,advance)
+def selected_replay_path():
+ # Export what is selected in the Replay library, not the last opened race.
+ i=selection.current()
+ if not 0 <= i < len(choices):return None
+ return pathlib.Path(choices[i][0])
+def update_replay_export_state(_event=None):
+ if 'replay_export_button' in globals():
+  replay_export_button.configure(state='normal' if selected_replay_path() else 'disabled')
 def export():
  import zipfile
- if not replay_path:return
- if archive.db and pathlib.Path(replay_path)==archive.path:
-  messagebox.showwarning('Replay','Нельзя экспортировать незавершённую текущую запись.');return
- p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
+ chosen=selected_replay_path()
+ if chosen is None:
+  messagebox.showinfo('Экспорт Replay','Сначала выберите гонку в списке.');return
+ if archive.db and chosen == archive.path:
+  messagebox.showwarning('Экспорт Replay','Текущая сессия ещё записывается. Завершите её перед экспортом.');return
+ allowed={archive.root.resolve(),RECORDINGS.resolve()}
+ if chosen.is_symlink() or chosen.resolve().parent not in allowed:
+  messagebox.showerror('Экспорт Replay','Запись находится за пределами разрешённого архива.');return
+ if chosen.resolve().parent==RECORDINGS.resolve():
+  permitted={p.resolve() for p in profile_store.owned_legacy(identity.profile_id)}
+  permitted.update(p.resolve() for p in profile_store.unassigned_legacy())
+  if chosen.resolve() not in permitted:
+   messagebox.showerror('Экспорт Replay','Legacy-запись принадлежит другому профилю.');return
+ p=filedialog.asksaveasfilename(defaultextension='.zip',initialfile=chosen.stem+'.zip',filetypes=[('ZIP','*.zip')])
  if p:
+  previous_playing=playing
   try:
+   # The renderer must not repeatedly traverse a large Replay during compression.
+   globals()['playing']=False
+   if replay_active:render_player()
    def make_zip(progress):
-    progress('Подготовка ZIP текущей записи…')
-    with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
-     z.write(replay_path,pathlib.Path(replay_path).name)
-    progress('Проверка завершения экспорта…')
+    progress('Проверка выбранной гонки…')
+    if not chosen.is_file():raise FileNotFoundError('Запись Replay не найдена')
+    progress('Сжатие выбранной гонки в ZIP…')
+    target=pathlib.Path(p)
+    temporary=target.with_name(target.name+'.part-'+os.urandom(8).hex())
+    try:
+     with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+      z.write(chosen,chosen.name)
+     os.replace(temporary,target)
+    finally:
+     if temporary.exists():temporary.unlink()
+    progress('ZIP сохранён')
    run_operation(r,'Экспорт записи Replay',make_zip)
   except Exception as exc:messagebox.showerror('Экспорт Replay',str(exc))
+  finally:
+   # Resume explicitly only if the user was already playing Replay.
+   globals()['playing']=previous_playing
+   if replay_active:
+    globals()['replay_last']=time.monotonic()
+    render_player()
 ttk.Button(replay_tab,text='▶ Смотреть гонку',command=open_replay).pack(fill='x',padx=20,pady=12)
 selection.bind('<Return>',lambda e:open_replay())
 buttons=tk.Frame(replay_tab,bg=BG);buttons.pack(fill='x',padx=20)
@@ -218,7 +258,11 @@ def toggle_legacy():
  refresh()
 legacy_button=ttk.Button(buttons,text='Показать непривязанные',command=toggle_legacy)
 legacy_button.pack(side='left',padx=3)
-for title,cmd in [('Обновить архив',refresh),('Открыть SQLite',browse),('Экспорт записи ZIP',export),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
+for title,cmd in [('Обновить архив',refresh),('Открыть SQLite',browse),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
+replay_export_button=ttk.Button(buttons,text='Экспорт выбранной гонки ZIP',command=export,state='disabled')
+replay_export_button.pack(side='left',padx=3)
+selection.bind('<<ComboboxSelected>>',update_replay_export_state)
+update_replay_export_state()
 def profile_export():
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
  if p:
