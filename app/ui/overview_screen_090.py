@@ -6,6 +6,7 @@ start threads, or make up placeholders resembling real telemetry.
 """
 import tkinter as tk
 from ui.design_system import PALETTE, TYPE_SCALE
+from ui.dashboard_090 import RaceDashboard090
 from ui.overview_presentation_090 import build_chart_geometry, read_overview
 
 
@@ -95,4 +96,4 @@ def register_replay_overview(shell, model):
     """Explicit opt-in; registration never reads files or starts work."""
     if read_overview(model)["status"] != "ready":
         raise ValueError("Нет подтверждённой Replay-аналитики для подключения")
-    shell.register_screen("overview", lambda parent: ReplayOverview090(parent, model))
+    shell.register_screen("overview", lambda parent: RaceDashboard090(parent, model))
