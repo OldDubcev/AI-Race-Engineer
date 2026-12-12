@@ -62,13 +62,16 @@ def make_packets(elapsed):
         q = 29 + i*57
         struct.pack_into("<I", timing, q, 94_000 + i*135)
         struct.pack_into("<I", timing, q+4, nowlap)
-        # Collision-free synthetic classification, no invalid 0/24 positions.
-        timing[q+32] = i+1
+        # Every 20 seconds the two leading drivers exchange positions.
+        # Classifications stay unique and stable between updates.
+        change = int(elapsed // 20) % 2
+        position = (i ^ 1) + 1 if change and i < 2 else i + 1
+        timing[q+32] = position
         timing[q+33] = lap
-        gap = 0 if i == 0 else 850 + i*250
+        gap = 0 if position == 1 else 850 + position*250
         struct.pack_into("<H", timing, q+14, gap)
         timing[q+16] = 0
-        struct.pack_into("<H", timing, q+17, i*1250)
+        struct.pack_into("<H", timing, q+17, (position-1)*1250)
         timing[q+19] = 0
 
     names = _header(4, elapsed)
