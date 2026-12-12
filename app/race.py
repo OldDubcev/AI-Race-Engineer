@@ -50,6 +50,12 @@ def field_packet(b):
   o=29+b[27]*46
   return {'damage':list(b[o+24:o+30]),'engine':list(b[o+38:o+44])}
  return {}
+if '--healthcheck' in sys.argv:
+ # Standalone portable EXE smoke check: no Tk windows, UDP sockets or user profiles.
+ assert APP_VERSION.startswith('v') and APP_VERSION!='версия не определена', 'Version metadata missing'
+ assert callable(decode) and callable(analyse) and callable(load) and callable(ProfileStore)
+ sys.exit(0)
+
 if '--test' in sys.argv:
  for path in sys.argv[2:]:
   for line in open(path,encoding='utf-8'):
@@ -103,7 +109,7 @@ def lab(f,t='',size=11,color=FG,bg=P):
 status,identity_label=header(r,APP_VERSION,identity,select_identity)
 playerbar=tk.Frame(r,bg=P);playerbar.pack(side='bottom',fill='x',padx=18,pady=8)
 nb=ttk.Notebook(r);nb.pack(fill='both',expand=True,padx=18,pady=8)
-body=tk.Frame(nb,bg=BG);nb.add(body,text='01  /  БОЛИД')
+body=tk.Frame(nb,bg=BG);nb.add(body,text='01  /  RACE CONTROL')
 wall=tk.Frame(nb,bg=BG);nb.add(wall,text='02  /  ПЕЛОТОН')
 lab(wall,'LIVE TIMING   /   ПЕЛОТОН',19,B,BG).pack(fill='x',padx=12,pady=8)
 cols=('pos','name','lap','gap','leader','last','tyre','age');tree=ttk.Treeview(wall,columns=cols,show='headings',height=22)
@@ -350,20 +356,27 @@ render_player();refresh();r.after(100,advance)
 
 
 for j in range(4):body.columnconfigure(j,weight=1,uniform='x')
-body.rowconfigure(1,weight=1);body.rowconfigure(2,weight=1)
+body.rowconfigure(2,weight=1);body.rowconfigure(3,weight=1)
+control_header=tk.Frame(body,bg=COLORS['surface_header'],height=62)
+control_header.grid(row=0,column=0,columnspan=4,sticky='ew',padx=5,pady=(5,10))
+control_header.grid_propagate(False)
+control_title=lab(control_header,'RACE CONTROL  /  ПАНЕЛЬ ПИЛОТА',16,FG,COLORS['surface_header'])
+control_title.pack(side='left',padx=14,pady=14)
+source_indicator=lab(control_header,'F1 25  •  UDP 20777  •  ожидание сигнала',10,M,COLORS['surface_header'])
+source_indicator.pack(side='right',padx=14)
 values={}
 def panel(row,col,span=1,rs=1):
  f=tk.Frame(body,bg=P);f.grid(row=row,column=col,columnspan=span,rowspan=rs,sticky='nsew',padx=5,pady=5);return f
 def metric(f,k,t,fmt,size=23):
  lab(f,t,10,M).pack(fill='x',padx=14,pady=(8,0));v=lab(f,'—',size);v.pack(fill='x',padx=14,pady=(0,7));values[k]=(v,fmt)
-for j,(k,t,fmt) in enumerate([('speed','СКОРОСТЬ',lambda x:f'{x} км/ч'),('gear','ПЕРЕДАЧА',str),('rpm','ОБОРОТЫ',lambda x:f'{x:,} об/мин'.replace(',',' ')),('position','ПОЗИЦИЯ*',lambda x:f'P{x}' if x else '—')]):metric(panel(0,j),k,t,fmt)
-f=panel(1,0,2,2);lab(f,'01   /   ШИНЫ',13,B).pack(fill='x',padx=14,pady=8);c=tk.Canvas(f,bg=P,highlightthickness=0);c.pack(fill='both',expand=True)
+for j,(k,t,fmt) in enumerate([('speed','СКОРОСТЬ',lambda x:f'{x} км/ч'),('gear','ПЕРЕДАЧА',str),('rpm','ОБОРОТЫ',lambda x:f'{x:,} об/мин'.replace(',',' ')),('position','ПОЗИЦИЯ*',lambda x:f'P{x}' if x else '—')]):metric(panel(1,j),k,t,fmt)
+f=panel(2,0,2,2);lab(f,'01   /   ШИНЫ',13,B).pack(fill='x',padx=14,pady=8);c=tk.Canvas(f,bg=P,highlightthickness=0);c.pack(fill='both',expand=True)
 compound=lab(f,'—',12,B);compound.pack(fill='x',padx=14,pady=8)
-f=panel(1,2);lab(f,'02   /   ЭНЕРГИЯ*',13,B).pack(fill='x',padx=14,pady=6)
+f=panel(2,2);lab(f,'02   /   ЭНЕРГИЯ*',13,B).pack(fill='x',padx=14,pady=6)
 metric(f,'ers','ЗАРЯД ERS',lambda x:f'{x:.0f}%',20);metric(f,'fuel','ТОПЛИВО',lambda x:f'{x:.2f} кг',20);metric(f,'reserve','ЗАПАС',lambda x:f'{x:+.2f} кр.',18)
-f=panel(1,3);lab(f,'03   /   СЕССИЯ',13,B).pack(fill='x',padx=14,pady=6)
+f=panel(2,3);lab(f,'03   /   СЕССИЯ',13,B).pack(fill='x',padx=14,pady=6)
 metric(f,'track','ТРАССА',lambda x:f'{x} °C',20);metric(f,'air','ВОЗДУХ',lambda x:f'{x} °C',20);metric(f,'lap','ТЕКУЩИЙ КРУГ*',str,18)
-f=panel(2,2,2);lab(f,'04   /   ХРОНОМЕТРАЖ*',13,B).pack(fill='x',padx=14,pady=6)
+f=panel(3,2,2);lab(f,'04   /   ХРОНОМЕТРАЖ*',13,B).pack(fill='x',padx=14,pady=6)
 def ms(x):return f'{x//60000}:{x//1000%60:02}.{x%1000:03}' if x else '—'
 metric(f,'current','ТЕКУЩЕЕ ВРЕМЯ',ms,23);metric(f,'lastlap','ПРЕДЫДУЩИЙ КРУГ',ms,23)
 foot=lab(r,'* Новые поля проверяются. Стратегия: оценка • голос отключён.',10,M,BG);foot.pack(fill='x',padx=24,pady=(0,10))
@@ -417,6 +430,10 @@ def tick():
    if 'names' in fd:fd['names']=merge_participant_names(field.get('names'),fd['names'])
    field.update(fd);fieldstamps.update({k:now for k in fd})
   status.config(text='LIVE  •  2026' if now-last<2 else 'НЕТ СИГНАЛА',fg=G if now-last<2 else M)
+  source_indicator.config(
+   text='F1 25  •  UDP 20777  •  ТЕЛЕМЕТРИЯ LIVE' if now-last<2
+   else 'F1 25  •  UDP 20777  •  ОЖИДАНИЕ ПАКЕТОВ',
+   fg=G if now-last<2 else M)
   foot.config(text=f'Болид {idx}   •   Пакеты {count:,}   •   * Новые поля предварительные   •   Стратегия: оценка • голос отключён')
  fresh=dict(data) if now-last>=2 else {k:v for k,v in data.items() if now-stamps[k]<3}
  if now-last>=2 and data:status.config(text='ПАУЗА / НЕТ ПОТОКА',fg=M)
@@ -428,6 +445,7 @@ def tick():
 
  if replay_active and replay_state:
   fresh=replay_state['data'];livefield=replay_state['field'];status.config(text='REPLAY',fg='#e9bc54');foot.config(text='REPLAY • Записанные данные, не текущая гонка')
+  source_indicator.config(text='REPLAY  •  ЗАПИСАННЫЕ ДАННЫЕ',fg=COLORS['warning'])
   for k in ('names','laps','tyres'):
    if k in livefield:livefield[k]={int(i):v for i,v in livefield[k].items()}
  display_idx=replay_state['idx'] if replay_active and replay_state else idx
