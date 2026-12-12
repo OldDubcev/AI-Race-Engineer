@@ -1,1 +1,8 @@
-PASS: Python compilation; Linux Xvfb real Antonelli replay start, pause, seek +10s, persistent panel on three tabs, return LIVE. Windows and Bahrain pending.
+AI Race Engineer v0.5.0 — Strategy Intelligence Acceptance Preview
+
+Linux local unit tests: 13/13 strategy-specific synthetic tests PASS. (No real race files uploaded.)
+Original Antonelli recording: SQLite integrity OK; Replay after Flashback 388 snapshots; tyre full laps 3; fuel full laps 3; fuel rate ~1.02 kg/lap; FL wear rate ~3.45 percentage points/lap; no caution flags in these 3 laps.
+Original Bahrain race recording: SQLite integrity OK; Replay after Flashback 2889 snapshots; fuel valid green laps 21; current tyre set green full laps 4; detected tyre set changes 3; observed neutralized intervals excluded 6; fuel ~1.29 kg/lap; FL wear ~3.76 percentage points/lap; finish line crossing detected, end fuel ~5.53 kg.
+These are regression descriptions, NOT calibrated strategy recommendations or evidence of correct session classification.
+
+Known limitations: no automatic pit-window/undercut model; SC/VSC classification depends on telemetry event capture; no Windows on-user-machine validation for this release yet. Local Python code compilation and GUI strategy readout must be validated in GitHub CI and by user before Stable status.
