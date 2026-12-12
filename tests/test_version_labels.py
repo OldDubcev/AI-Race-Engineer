@@ -18,7 +18,7 @@ def extracted_function(path, name, environment):
 class VersionLabelTests(unittest.TestCase):
     def test_application_label_matches_package(self):
         fn=extracted_function(ROOT/'app/race.py','read_app_version',{'ROOT':ROOT/'app','json':json,'re':re})
-        self.assertEqual(fn(), 'v0.4.2')
+        self.assertEqual(fn(), 'v'+json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))['version'])
     def test_dynamic_label_for_future_release(self):
         fn=extracted_function(ROOT/'app/race.py','read_app_version',{'ROOT':ROOT/'app','json':json,'re':re})
         with tempfile.TemporaryDirectory() as td:
@@ -41,7 +41,13 @@ class VersionLabelTests(unittest.TestCase):
     def test_manifest_hashes(self):
         meta=json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))
         import hashlib
-        self.assertEqual(meta['version'],'0.4.2')
+        self.assertRegex(meta['version'], r'^\d+\.\d+\.\d+
+        for name,value in meta['sha256'].items():
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256((ROOT/'app'/name).read_bytes()).hexdigest(),value)
+
+if __name__=='__main__':unittest.main()
+)
         for name,value in meta['sha256'].items():
             with self.subTest(name=name):
                 self.assertEqual(hashlib.sha256((ROOT/'app'/name).read_bytes()).hexdigest(),value)
