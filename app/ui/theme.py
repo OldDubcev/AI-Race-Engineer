@@ -7,14 +7,14 @@ import tkinter as tk
 from tkinter import ttk
 
 COLORS = {
-    'background':'#0B1220',
-    'surface':'#1A2232',
-    'surface_high':'#2B3648',
+    'background':'#0b1220',
+    'surface':'#1a2232',
+    'surface_high':'#2b3648',
     'surface_header':'#101b2a',
     'border':'#35475f',
     'text':'#f0f6ff',
     'muted':'#a8b9cf',
-    'blue':'#4DC8FF',
+    'blue':'#4dc8ff',
     'success':'#55d6a0',
     'warning':'#f1c36d',
     'danger':'#ed8293',
