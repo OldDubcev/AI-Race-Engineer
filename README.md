@@ -1,3 +1,21 @@
+## v0.8.4 — active development branch (NOT RELEASED)
+
+User-approved visual concept: **Option B — Precision Monogram, ARE**. Original source design is brand/are-monogram.svg. A pure-Python Windows ICO/PNG generator is in ci/generate_brand_assets.py and both frozen builders are configured to embed the icon. No claim of verified Windows Explorer appearance yet.
+
+**New in draft branch, not user accepted:**
+- FEAT-005 Replay bookmarks: sidecar-based create, seek, delete with no original SQLite edits. Profile ZIP portability and rename UI pending.
+- FEAT-006 factual last completed lap: observed lap time and compound only; no invented fuel/wear/ERS. Precomputed Replay prefix index; incremental LIVE.
+- FEAT-007 passive UDP freshness/rate from current validated packets; replay override.
+- FEAT-008 selected-recording details: file date, frames, current recorded lap. Session type/circuit explicitly unknown until source metadata is confirmed.
+- FEAT-009 gentle graphite/icy-blue theme, ARE title on existing Race Control shell.
+- BUG-012 hidden GitHub CLI child console fix and initial FEAT-004 allowlisted diagnostic preview continue in this branch.
+
+**Unresolved shipping gates:** FEAT-003 screenshot clipboard+private upload, FEAT-004 event diagnostics, FEAT-005 transfer, FEAT-001 frozen launcher binary upgrade or explicitly approved manual transition, Windows LIVE/Replay acceptance and signed release CI. Latest public-for-user private GitHub tag remains v0.8.3. Branch and draft PR are NOT a release.
+
+Tracking: [release Issue #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31), [WIP PR #22](https://github.com/OldDubcev/AI-Race-Engineer/pull/22), [CI review PR #32](https://github.com/OldDubcev/AI-Race-Engineer/pull/32). The design mockups do not authorize voice, strategy predictor or re-layout.
+
+---
+
 ## Next feature-batched release — WIP branch, NOT RELEASED
 
 - BUG-012: hide Windows child GitHub CLI consoles for automatic update checks and bug-report issue submission. The update status remains visible in Launcher. Regression tests exercise Windows create-no-window flag; real Windows acceptance still pending.
