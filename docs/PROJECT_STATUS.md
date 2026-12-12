@@ -1,3 +1,15 @@
+## CURRENT PRODUCTION STATUS — 12 December 2026
+
+**Published:** [ARE v0.8.4](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.8.4) including frozen Launcher 1.8.0. [PR #36](https://github.com/OldDubcev/AI-Race-Engineer/pull/36) merged to main; official [release Actions #48996533025](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/48996533025) completed 4/4 jobs SUCCESS, six release assets uploaded. This supersedes WIP status below.
+
+**Human acceptance:** Windows 11 / PS5 real-user testing PENDING; v0.8.3 is the last fully user-accepted release. [Windows checklist](ACCEPTANCE_V08_QOL_IDENTITY.md), [tracking #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) remains open until user QA.
+
+**Upgrade:** frozen Launcher 1.7.0 cannot self-update. Download *entire* AI-Race-Launcher-v0.8.4-Windows.zip from private official release, extract into a NEW folder, retain old folder and profile backup for rollback, and run Launcher 1.8.0. Signed Race Control bundle update may then proceed with explicit consent. FEAT-001 binary self-update stays open.
+
+**Bug:** BUG-015 #35 CI hang/packaging issue closed after bounded historical-launch smoke, Pillow and dynamic module bundling fixes. Original CI run #48992288865 was manually cancelled; official v0.8.4 release CI completed SUCCESS.
+
+---
+
 ## v0.8.4 release integration — ARE QoL & Identity
 
 - User approved grouped feature release and Option B brand, and requested production deployment. Release code assembled in `release/v0.8.4-integrated` from latest `main`, with app/version.json 0.8.4 and aligned core app/manager. User's old v0.8.3 profile and Replay acceptance are preserved.
