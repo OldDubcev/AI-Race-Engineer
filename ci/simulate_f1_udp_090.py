@@ -86,7 +86,7 @@ def make_packets(elapsed):
     q = 29+PLAYER*59
     struct.pack_into("<f", tyres, q+5, fuel)
     struct.pack_into("<f", tyres, q+13, 1.5)
-    struct.pack_into("<f", tyres, q+37, 45_000 + 20_000*math.sin(phase))
+    struct.pack_into("<f", tyres, q+37, 1_800_000 + 1_000_000*math.sin(phase))
 
     damage = _header(10, elapsed)
     q = 29+PLAYER*46
