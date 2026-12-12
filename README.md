@@ -1,3 +1,13 @@
+## ARE 0.9.0 — безопасный Replay worker и защита от смены профиля
+
+Следующий stacked draft срез поверх PR #58. `app/ui/replay_overview_worker.py` содержит **единственный фоновой worker** (не более одной активной загрузки) для `replay.load(clean=True)` + измеренного `build_overview`. До чтения запись обязана пройти **предоставленный host-ом thread-safe validator доступа** (ownership, выбранный profile ID, разрешённая директория, отсутствие активной записи, отсутствие symlink); непройденная проверка исключает чтение. Worker **никогда не вызывает Tk**, а в UI возвращает только нейтральные ошибки без раскрытия локальных путей.
+
+`app/ui/replay_overview_controller.py` доставляет результат через `shell.after` на Tk main thread. При смене профиля или записи `invalidate()` отбрасывает устаревшие результаты, отменяет pending UI callbacks и **удаляет `overview` factory вместе с уже показанными данными предыдущего пилота** через новый `AppShell090.unregister_screen`. При закрытии `shutdown(wait=False)`, не блокирует UI. Добавлено 13 тестов `test_replay_overview_worker_090.py` и `test_replay_overview_controller_090.py`.
+
+**Границы:** всё ещё opt-in, основной `app/race.py` не переключён; host-привязка `validate_access` к ProfileStore и текущему источнику Replay пока не подключена; actual Windows GUI, DPI, F1 25 LIVE/Replay и end-to-end защиту папок следует проверять отдельно. Существующий ARE 0.8.4 / Launcher 1.8.1 не изменяются. Если GitHub Actions не выдаёт логов или jobs обрываются до тестов, CI статус остаётся **BLOCKED**, не PASS.
+
+---
+
 ## ARE 0.9.0 — первый достоверный график темпа в модульном AppShell
 
 Stacked draft PR поверх PR #57; **не релиз и не включение в действующий ARE 0.8.4**.
