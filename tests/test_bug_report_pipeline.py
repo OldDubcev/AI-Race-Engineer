@@ -9,7 +9,8 @@ import sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'app'))
 from bug_reports import (ReportError, create_report, read_report,
-                         submit_report, issue_body, list_reports)
+                         submit_report, issue_body, list_reports,
+                         attach_screenshots, remove_pending_screenshots)
 
 
 class BugReportTests(unittest.TestCase):
@@ -78,6 +79,55 @@ class BugReportTests(unittest.TestCase):
         with self.assertRaises(ReportError):
             create_report('x','y','z','0.8.3',self.base,
                           diagnostics='{"schema":"invalid"}')
+
+    def test_feat003_clipboard_image_normalization_is_small(self):
+        from PIL import Image
+        from screenshots import normalize, ScreenshotError
+        image = Image.new('RGB', (2400, 1200), 'navy')
+        payload, extension = normalize(image)
+        self.assertIn(extension, ('png','jpg'))
+        self.assertLessEqual(len(payload), 850*1024)
+        self.assertIn(payload[:2], (bytes.fromhex('8950'),bytes.fromhex('ffd8')))
+        with self.assertRaises(ScreenshotError):
+            normalize('not an image')
+
+    def test_feat003_offline_image_delete_before_send(self):
+        item=self.create()
+        screenshot=(bytes.fromhex('89504e470d0a1a0a')+b'0001', 'png')
+        attached=attach_screenshots(item['receipt_id'],[screenshot],self.base)
+        self.assertEqual(len(attached['screenshots']),1)
+        self.assertTrue((self.base/item['receipt_id']/'01.png').is_file())
+        deleted=remove_pending_screenshots(item['receipt_id'],self.base)
+        self.assertFalse(deleted['screenshots'])
+        self.assertFalse((self.base/item['receipt_id']/'01.png').exists())
+        self.assertEqual(read_report(item['receipt_id'],self.base)['status'],'pending')
+
+    def test_feat003_private_upload_and_idempotent_issue(self):
+        item=self.create()
+        screenshot=(bytes.fromhex('89504e470d0a1a0a')+b'0002','png')
+        attach_screenshots(item['receipt_id'],[screenshot],self.base)
+        calls=[]
+        def runner(args,**kwargs):
+            calls.append((args,kwargs))
+            if args[1]=='api' and '--method' not in args:
+                return types.SimpleNamespace(returncode=1,stdout='',stderr='404')
+            if args[1]=='api':
+                self.assertIn('feedback-attachments',kwargs['input'])
+                return types.SimpleNamespace(returncode=0,stdout=(
+                    '{"content":{"path":"report-attachments/'+item['receipt_id']+
+                    '/01.png"}}'),stderr='')
+            return types.SimpleNamespace(
+                returncode=0,stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/44',
+                stderr='')
+        sent=submit_report(item['receipt_id'],self.base,gh='gh',runner=runner)
+        self.assertEqual(sent['status'],'submitted')
+        self.assertTrue(sent['screenshots'][0]['uploaded'])
+        self.assertIn('blob/feedback-attachments',issue_body(sent))
+        with self.assertRaises(ReportError):
+            remove_pending_screenshots(item['receipt_id'],self.base)
+        self.assertEqual(submit_report(item['receipt_id'],self.base,gh='gh',runner=runner),
+                         sent)
+        self.assertEqual(len(calls),3)  # GET, private PUT, issue create
 
     def test_receipt_saved_offline_without_network(self):
         item=self.create()
