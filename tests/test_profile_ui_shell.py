@@ -42,6 +42,34 @@ class ProfileShellTests(unittest.TestCase):
         garage=(APP/'ui/onboarding.py').read_text(encoding='utf-8')
         self.assertIn("store.profile_title(person.profile_id)",garage)
 
+    def test_replay_export_uses_selected_recording_without_loading(self):
+        race=(APP/'race.py').read_text(encoding='utf-8')
+        start=race.index('def export():')
+        end=race.index("ttk.Button(replay_tab,text='▶ Смотреть гонку'",start)
+        section=race[start:end]
+        self.assertIn('chosen=selected_replay_path()',section)
+        self.assertIn("state='normal' if selected_replay_path() else 'disabled'",race)
+        self.assertIn("selection.bind('<<ComboboxSelected>>',update_replay_export_state)",race)
+        self.assertIn('z.write(chosen,chosen.name)',section)
+        self.assertNotIn('load(',section)
+        self.assertIn("if archive.db and chosen == archive.path:",section)
+        self.assertIn("allowed={archive.root.resolve(),RECORDINGS.resolve()}",section)
+        self.assertIn("os.replace(temporary,target)",section)
+
+    def test_replay_is_paused_while_profile_manager_is_open(self):
+        race=(APP/'race.py').read_text(encoding='utf-8')
+        start=race.index('def select_identity():')
+        end=race.index('def lab(',start)
+        self.assertIn('playing=False',race[start:end])
+        self.assertIn('if replay_active:render_player()',race[start:end])
+        self.assertIn('chosen=choose_profile(',race[start:end])
+
+    def test_sqlite_export_has_time_bounded_backup(self):
+        src=(APP/'profile_portability.py').read_text(encoding='utf-8')
+        self.assertIn('def bounded_progress(status, remaining, total):',src)
+        self.assertIn('time.monotonic() - started > 120',src)
+        self.assertIn('pages=256, progress=bounded_progress',src)
+
     def test_large_transfers_do_not_run_on_tk_main_thread(self):
         src=(APP/'ui/profile_transfer.py').read_text(encoding='utf-8')
         self.assertIn('threading.Thread(target=worker', src)
