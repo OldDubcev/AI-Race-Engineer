@@ -6,6 +6,7 @@ that requires existing local GitHub CLI authentication for the private repo.
 import tkinter as tk
 from tkinter import ttk, messagebox
 from bug_reports import ReportError, create_report, submit_report, list_reports
+from diagnostics import preview as diagnostic_preview
 from ui.profile_transfer import run_operation
 from ui.theme import COLORS
 
@@ -94,8 +95,8 @@ def show_report_dialog(parent, version):
     c = COLORS
     dialog = tk.Toplevel(parent)
     dialog.title('AI Race Engineer — Сообщить об ошибке')
-    dialog.geometry('680x655')
-    dialog.minsize(630, 590)
+    dialog.geometry('730x720')
+    dialog.minsize(680, 645)
     dialog.configure(bg=c['background'])
     dialog.transient(parent)
     frame = tk.Frame(dialog, bg=c['background'])
@@ -135,12 +136,29 @@ def show_report_dialog(parent, version):
 
     details = body_field('Что произошло *', 5)
     steps = body_field('Как воспроизвести *', 4)
+    # Capture a tiny allowlisted diagnostic snapshot once per report dialog.
+    # This never touches SQLite, UUIDs, game packets or network resources.
+    diagnostic_text = diagnostic_preview(version)
+    include_diagnostics = tk.BooleanVar(value=True)
+    diagnostics_row = tk.Frame(frame, bg=c['background'])
+    diagnostics_row.pack(fill='x', pady=(8, 0))
+    ttk.Checkbutton(
+        diagnostics_row, variable=include_diagnostics,
+        text='Добавить техническую сводку (версия, Windows, среда запуска)'
+    ).pack(side='left')
+    ttk.Button(
+        diagnostics_row, text='Предпросмотр',
+        command=lambda: messagebox.showinfo(
+            'Техническая сводка — без личных данных',
+            diagnostic_text, parent=dialog),
+        style='Ghost.TButton'
+    ).pack(side='right')
     tk.Label(frame,
-             text='Не вставляйте пароли, токены, личные данные или приватную '
-                  'телеметрию. Никакие файлы и логи не прикрепляются автоматически.',
-             bg=c['background'], fg=c['warning'],
+             text='Без профилей, UUID, SQLite, записей гонок и сырых UDP. '
+                  'Состав сводки можно посмотреть и исключить до отправки.',
+             bg=c['background'], fg=c['muted'],
              wraplength=600, justify='left',
-             font=('Segoe UI', 9)).pack(anchor='w', pady=(12, 4))
+             font=('Segoe UI', 9)).pack(anchor='w', pady=(5, 2))
     receipt_info = tk.StringVar(value='Отчёт ещё не сохранён')
     tk.Label(frame, textvariable=receipt_info,
              bg=c['background'], fg=c['muted'],
@@ -154,7 +172,10 @@ def show_report_dialog(parent, version):
             return state['receipt_id']
         try:
             item = create_report(title.get(), details.get('1.0', 'end-1c'),
-                                 steps.get('1.0', 'end-1c'), version)
+                                 steps.get('1.0', 'end-1c'), version,
+                                 diagnostics=(diagnostic_text
+                                              if include_diagnostics.get()
+                                              else None))
         except (ReportError, OSError) as exc:
             messagebox.showerror('Отчёт', str(exc), parent=dialog)
             return None
