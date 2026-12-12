@@ -47,7 +47,9 @@ def command():
         'cryptography','update_center','update_crypto','update_worker',
         'subprocess','traceback','platform',
         'qol','bookmarks','diagnostics','screenshots',
-        'session_metadata',
+        'session_metadata','replay','storage','strategy','profiles',
+        'profile_portability','ui.theme','ui.onboarding','ui.profile_transfer',
+        'ui.bug_report',
         'PIL.Image','PIL.ImageGrab','PIL.ImageTk', 'PIL.ImageOps',
         'tkinter.simpledialog',
     ):
