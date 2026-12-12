@@ -1,0 +1,136 @@
+"""Opt-in ARE 0.9 owned Replay browser -> async controller bridge.
+
+The actual ProfileStore is authoritative. Only session ledger rows for the
+currently active pilot are offered, and the worker independently checks them.
+No SQLite reading, hashing, profile mutation, telemetry work, or threads on
+Tk callbacks. The host MUST supply a real active-writer predicate and call
+before_profile_change() synchronously before switching the selected pilot.
+
+Legacy archives intentionally remain outside this first browser stage;
+they require separate explicitly-owned, bounded async enumeration.
+"""
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+
+from ui.design_system import PALETTE
+from ui.replay_access_guard_090 import ReplayAccessGuard
+from ui.replay_overview_controller import ReplayOverviewController
+
+
+class OwnedReplayHost090:
+    """Bind the existing shell's screen registry to an authorized Replay worker."""
+
+    def __init__(self, shell, store, *, is_recording_active, controller=None):
+        if not callable(is_recording_active):
+            raise TypeError("Требуется проверка незавершённой записи Replay")
+        for method in ("register_screen", "unregister_screen", "set_source_status", "select"):
+            if not callable(getattr(shell, method, None)):
+                raise TypeError("Требуется совместимый AppShell090")
+        if not callable(getattr(store, "active", None)) or not callable(
+                getattr(store, "sessions", None)):
+            raise TypeError("Требуется ProfileStore с реестром сессий")
+        self.shell = shell
+        self.store = store
+        self._closed = False
+        self._paths = ()
+        self.guard = ReplayAccessGuard(
+            store, is_recording_active=is_recording_active)
+        self.controller = controller or ReplayOverviewController(shell, self.guard)
+        self.shell.register_screen("replay", self._build_browser)
+
+    def sources(self):
+        """Return bounded active pilot session labels; no unowned file scanning.
+
+        This runs only when opening the browser (small ledger query); actual
+        reading and access checking happen in ReplayOverviewWorker.
+        """
+        if self._closed:
+            raise RuntimeError("Replay host закрыт")
+        try:
+            active = self.store.active()
+            if active is None:
+                return ()
+            root = Path(self.store.data_root)
+            home = Path(self.store.recording_dir(active.profile_id, create=False))
+            if root.is_symlink() or home.is_symlink():
+                return ()
+            records = self.store.sessions(active.profile_id)
+            if len(records) > 500:
+                # Not silently truncating active profile data (security/UX):
+                # fail closed until the library supports pagination.
+                return ()
+            result = []
+            for (relative,) in records:
+                if not isinstance(relative, str):
+                    continue
+                path = root / relative
+                if (path.suffix.lower() == ".sqlite" and not path.is_symlink()
+                        and path.is_file() and path.parent.resolve() == home.resolve()
+                        and not any(p.is_symlink() for p in path.parents)):
+                    result.append((path.name, path))
+            return tuple(result)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return ()
+
+    def _build_browser(self, parent):
+        frame = tk.Frame(parent, bg=PALETTE["canvas"])
+        tk.Label(frame, text="Мои записи Replay",
+                 bg=PALETTE["canvas"], fg=PALETTE["text"],
+                 font=("Segoe UI", 18, "bold"), anchor="w").pack(
+                     fill="x", pady=(8, 8))
+        tk.Label(frame,
+                 text="Только завершённые записи текущего профиля. "
+                      "Legacy-архив подключается отдельно.",
+                 bg=PALETTE["canvas"], fg=PALETTE["muted"],
+                 font=("Segoe UI", 10), anchor="w").pack(
+                     fill="x", pady=(0, 16))
+        sources = self.sources()
+        self._paths = tuple(path for _, path in sources)
+        choices = [f"{i + 1:02d} / {title}" for i, (title, _) in enumerate(sources)]
+        selected = tk.StringVar(master=frame)
+        dropdown = ttk.Combobox(frame, textvariable=selected, values=choices,
+                                state="readonly", width=64)
+        dropdown.pack(fill="x", pady=(0, 12))
+        if choices:
+            dropdown.current(0)
+        else:
+            tk.Label(frame, text="Доступных завершённых записей нет.",
+                     bg=PALETTE["canvas"], fg=PALETTE["muted"],
+                     anchor="w").pack(fill="x", pady=(0, 12))
+
+        def open_selected():
+            index = dropdown.current()
+            if self._closed or index < 0 or index >= len(self._paths):
+                return
+            try:
+                active = self.store.active()
+                if active is None:
+                    return
+                # A profile change after the list was drawn is rejected by
+                # worker guard, not inherited from the earlier combobox.
+                self.controller.open(active.profile_id, self._paths[index])
+            except (OSError, RuntimeError, TypeError, ValueError):
+                self.shell.set_source_status("REPLAY · не удалось открыть запись")
+                return
+            self.shell.select("overview")
+
+        button = ttk.Button(frame, text="Открыть Replay", command=open_selected,
+                            state="normal" if choices else "disabled")
+        button.pack(anchor="w")
+        return frame
+
+    def before_profile_change(self):
+        """MUST run before the host calls ProfileStore.choose()/deletes a profile."""
+        if self._closed:
+            return
+        self.controller.invalidate()
+        self._paths = ()
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        self._paths = ()
+        self.controller.close()
+        self.shell.unregister_screen("replay")
