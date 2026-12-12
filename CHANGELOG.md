@@ -1,3 +1,10 @@
+## Next grouped v0.8.x release — development candidate, NOT RELEASED
+
+- BUG-012: prevent gh.exe console flashes during Windows update checks and report submission via explicit process creation flags. UI check already reports update state.
+- FEAT-004 phase 1: strictly allowlisted, size-bounded diagnostic context preview; user can uncheck inclusion before local save and confirmed private Issue submission. No database scans or raw telemetry.
+- Tests for Windows hidden child console, allowlisted diagnostics, no opt-in behavior and report persistence. FEAT-003 screenshots and complete diagnostic event logger remain in progress.
+- Release only with meaningful new functionality and a combined QA checklist, not one trivial BUG per version. Current branch deliberately not merged to main or signed-released.
+
 ## v0.8.3 — BUG-014 Ctrl+A selection hotfix (released; user acceptance pending)
 
 - BUG-014: Ctrl+A selects all existing text in all report fields, with both Russian and English keyboard layouts. Right-click “Выделить всё” shares the same behavior; disabled fields remain protected.
