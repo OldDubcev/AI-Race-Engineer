@@ -11,7 +11,7 @@
     "profiles.py": "b5ebabcaaa4ba20248a4e1500bf1f1f302359d46b38752a1ad78464039a00ff4",
     "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
     "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
-    "ui/onboarding.py": "41b53cebcbea1ff265ae2bfd926a4d8b8152b19b03d80c8b2703850638fa407c",
+    "ui/onboarding.py": "f8957a8dfb943d7dcb900b89c0f430de849b9efc304c96dbe2ba2c5b8c0b617f",
     "profile_portability.py": "f7f87c675485d74d1437f4e2cc1b85007bf8561113ab556fa4d459541c75550d",
     "ui/profile_transfer.py": "6d098f2b1385c828571bbae07f5680735170633ded440f329a058c4e9324577b"
   },
