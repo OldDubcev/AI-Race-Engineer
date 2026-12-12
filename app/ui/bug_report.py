@@ -38,6 +38,21 @@ def paste_text_from_clipboard(widget):
     return 'break'
 
 
+def select_all_text(widget):
+    """Select all editable report text on Windows with any keyboard layout."""
+    if str(widget.cget('state')) != 'normal':
+        return 'break'
+    widget.focus_set()
+    if isinstance(widget, tk.Text):
+        widget.tag_add('sel', '1.0', 'end-1c')
+        widget.mark_set('insert', '1.0')
+        widget.see('1.0')
+    else:
+        widget.selection_range(0, 'end')
+        widget.icursor('end')
+    return 'break'
+
+
 def wire_text_clipboard(widget):
     """Explicit paste shortcut and context-menu, per editable widget."""
     def ctrl_key(event):
@@ -45,8 +60,15 @@ def wire_text_clipboard(widget):
         # Keysym fallback also handles other Tk implementations.
         is_v = (event.keycode == 86 or
                 event.keysym.lower() in ('v', 'cyrillic_em'))
-        if is_v and event.state & 0x4:
+        if not (event.state & 0x4):
+            return None
+        if is_v:
             return paste_text_from_clipboard(widget)
+        # Ctrl+A must use the physical key on RU keyboard layouts as well.
+        is_a = (event.keycode == 65 or
+                event.keysym.lower() in ('a', 'cyrillic_ef'))
+        if is_a:
+            return select_all_text(widget)
         return None
 
     widget.bind('<Control-KeyPress>', ctrl_key)
@@ -56,10 +78,7 @@ def wire_text_clipboard(widget):
     menu = tk.Menu(widget, tearoff=False)
     menu.add_command(label='Вставить', command=lambda: paste_text_from_clipboard(widget))
     menu.add_command(label='Выделить всё',
-                     command=lambda: (widget.focus_set(),
-                                      widget.tag_add('sel', '1.0', 'end-1c')
-                                      if isinstance(widget, tk.Text)
-                                      else widget.selection_range(0, 'end')))
+                     command=lambda: select_all_text(widget))
 
     def popup(event):
         if str(widget.cget('state')) == 'normal':
