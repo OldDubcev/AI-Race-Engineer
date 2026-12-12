@@ -1,3 +1,10 @@
+## Next feature-batched release — WIP branch, NOT RELEASED
+
+- BUG-012: hide Windows child GitHub CLI consoles for automatic update checks and bug-report issue submission. The update status remains visible in Launcher. Regression tests exercise Windows create-no-window flag; real Windows acceptance still pending.
+- FEAT-004 (first functional slice): optional, previewable safe diagnostic summary (application version, Windows family/release, packaged/python runtime and timestamp). Strict allowlist; no SQLite, game packets, recordings, UUID, username or paths. Max 100 KiB diagnostic text, normally under 1 KiB. Only saved in REPORT and sent inside a private GitHub issue when the user has left the checkbox enabled and explicitly approves sending. Full event/exception/Replay context is still to be implemented; FEAT-004 not completed.
+- FEAT-003 screenshot Ctrl+V and signed frozen Launcher binary updater still open; the next release will be feature-batched, not a BUG-only patch.
+- All prior accepted Windows tests remain accepted. This branch is not merged/released; v0.8.3 stays user-distributed.
+
 ## v0.8.3 (published, user acceptance pending) — BUG-014 Ctrl+A Select All
 
 - Main Windows PC acceptance: **v0.8.1 initially 11/16 PASS, now 16/16 after the 5 remaining checks**, additional v0.8.1/v0.8.2 **8/8 PASS**, no failed checklist items. Previously untested base items remain untested; BUG-013 Ctrl+V accepted on Windows.
