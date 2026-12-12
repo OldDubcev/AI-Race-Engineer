@@ -120,7 +120,7 @@ def release_notes(key):
     return display(v)+'\n\n'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
 
 def main():
-    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Version Manager 1.6 · Auto Update'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
+    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Launcher (Version Manager 1.6)'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
     def label(t): return tk.Label(root,text=t,bg='#101722',fg='#e4edff')
     title=label(''); title.config(font=('Segoe UI',18)); title.pack(pady=12)
     label('Основная версия • общее хранилище').pack()
@@ -140,11 +140,11 @@ def main():
         if p:
             key=package(p); activate(key); log('Обновление '+verify(LIB/key)['version']); refresh()
     button('Установить обновление из файла',update)
-    online_status=tk.StringVar(value='GitHub: обновления проверяются вручную')
+    online_status=tk.StringVar(value='GitHub: проверка обновлений при запуске…')
     tk.Label(root,textvariable=online_status,bg='#101722',fg='#85b6ff').pack(pady=3)
     online_events=queue.Queue()
     busy={'value':False}
-    def start_worker(action):
+    def start_worker(action, automatic=False):
         if busy['value']:return
         busy['value']=True
         def task():
@@ -158,7 +158,7 @@ def main():
                     assert action=='download'
                     pkg,mf=stage_download(available['release']['tag'],BASE)
                     online_events.put(('prepared',(pkg,mf,available['release']['tag'])))
-            except Exception as e:online_events.put(('error',str(e)))
+            except Exception as e:online_events.put(('error-auto' if automatic else 'error',str(e)))
         threading.Thread(target=task,daemon=True).start()
         online_status.set('GitHub: проверка...' if action=='check' else 'GitHub: скачивание и проверка подписи...')
     poll_task={'id':None}
@@ -185,9 +185,9 @@ def main():
         try:
             while True:
                 kind,data=online_events.get_nowait();busy['value']=False
-                if kind=='error':
-                    online_status.set('GitHub: ошибка подключения или проверки')
-                    messagebox.showerror('Онлайн-обновления',data)
+                if kind in ('error','error-auto'):
+                    online_status.set('GitHub: проверка недоступна — можно попробовать вручную')
+                    if kind=='error':messagebox.showerror('Онлайн-обновления',data)
                 elif kind=='found':
                     if data is None:online_status.set('Установлена последняя стабильная версия')
                     else:
@@ -209,6 +209,7 @@ def main():
     button('Проверить наличие обновлений (GitHub)',lambda:start_worker('check'))
     button('Откатить последнее онлайн-обновление',lambda:spawn_worker('--rollback',BASE))
     poll_task['id']=root.after(160,poll_online)
+    root.after(1000,lambda:start_worker('check',automatic=True))
     status=BASE/'update_status.json'
     if status.exists():
         try:
