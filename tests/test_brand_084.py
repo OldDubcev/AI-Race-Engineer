@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'ci'))
 import generate_brand_assets as brand
+from windows_version_info import build_version_file
 
 
 class BrandingTests(unittest.TestCase):
@@ -32,6 +33,32 @@ class BrandingTests(unittest.TestCase):
                 self.assertTrue((path.parent / 'ARE-256.png').is_file())
             finally:
                 brand.OUT = original
+
+    def test_windows_version_resources_include_explorer_details(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for filename, version in (
+                ('AI Race Launcher.exe', '1.8.0'),
+                ('AI Race Engineer.exe', '0.8.4'),
+            ):
+                target = build_version_file(
+                    pathlib.Path(tmp), product='AI Race Engineer',
+                    description='AI Race Engineer Launcher' if 'Launcher' in filename else 'AI Race Engineer Race Control',
+                    original_filename=filename, version=version)
+                data = target.read_text(encoding='utf-8')
+                self.assertIn('VSVersionInfo(', data)
+                self.assertIn("StringStruct('ProductName', 'AI Race Engineer')", data)
+                self.assertIn("StringStruct('OriginalFilename', %r)" % filename, data)
+                self.assertIn("StringStruct('FileVersion', %r)" % (version + '.0'), data)
+                self.assertIn('LegalCopyright', data)
+                self.assertIn('Translation', data)
+
+    def test_both_windows_packagers_embed_icon_and_version_file(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        for name in ('ci/build_windows_launcher.py', 'ci/build_windows_exe.py'):
+            source = (root / name).read_text(encoding='utf-8')
+            self.assertIn("'--icon'", source)
+            self.assertIn("'--version-file'", source)
+            self.assertIn('build_version_file(', source)
 
     def test_master_logo_is_original_svg(self):
         root = pathlib.Path(__file__).resolve().parents[1]
