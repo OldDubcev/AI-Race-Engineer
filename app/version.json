@@ -2,7 +2,7 @@
   "product": "AI Race Engineer",
   "version": "0.6.0",
   "sha256": {
-    "race.py": "4182b701d4065ad3aa68f4812a70d7690e50c27236ce3da467ded420c4cfa34c",
+    "race.py": "fe30a9e515c3a23ca9fb033c52395d1d6ff1094ecd3e4d7a1945df949a73a48f",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
     "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
