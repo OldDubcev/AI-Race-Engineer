@@ -98,10 +98,12 @@ def export_pilot(parent, store, profile_id):
             lambda progress: export_profile_archive(
                 store, profile_id, path, progress=progress))
         messagebox.showinfo('Профиль экспортирован',
-                            f'Профиль: {store.profile_title(profile_id)}\\nПилот: {who.pilot_name}\nИнженер: {who.engineer_name}\n'
+                            f'Профиль: {store.profile_title(profile_id)}\n'
+                            f'Пилот: {who.pilot_name}\n'
+                            f'Инженер: {who.engineer_name}\n'
                             f'Записей в архиве: {count}\n\n'
-                            'Архив включает личные данные и не зашифрован. '
-                            'Храните его в безопасном месте.',
+                            'Архив содержит записи и текущие настройки, '
+                            'но не будущую AI-память инженера. ZIP не зашифрован.',
                             parent=parent)
     except (OSError, PortabilityError, ProfileError, ValueError) as exc:
         messagebox.showerror('Экспорт профиля', str(exc), parent=parent)
