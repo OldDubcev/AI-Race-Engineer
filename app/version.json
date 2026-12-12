@@ -2,23 +2,25 @@
   "product": "AI Race Engineer",
   "version": "0.8.4",
   "sha256": {
-    "race.py": "7c6cdd99b57c1e1f28dff8f739eee20d6d9c59a892e57056bf6b2439f6b97e56",
+    "race.py": "7faeaea8b6b09f6c84540b65d9481ff79c92abba592121205cf7d738841e6704",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
-    "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
+    "replay.py": "dc4a7f513a8333c91bd8a7a1d0c36742c3f2c14feabf7131401075603bc1c534",
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
     "README.txt": "e59ce9dd37c994a570fa0a4d3f9ff868c87f823c54c902add7c46998ecc1cd94",
     "QA_REPORT.txt": "4e4416be5371d0542471e5302b41c52d388def29b6fa79d4f7b679ddf2439096",
     "profiles.py": "fea16a216202af8601bcd90695392d5b81439688966a32e0af39d373720e7063",
     "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
-    "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
+    "ui/theme.py": "c2913bd639937f46f92fd79c50e9d2a8a8b57360b092824fa7e8a8f7fb67c79f",
     "ui/onboarding.py": "70370c53bfcbdf767871dd41b61b44f6f744b7169d7c3cd8cbf18df6fa6afa37",
     "profile_portability.py": "387555086f5805b5462dec961e796474701dfb806c31ba81d7d6b4f5bce789cc",
     "ui/profile_transfer.py": "b29bc8811d66ffc604fcd9641ca7adec754c6505c94d5605152bad2cabf5649a",
     "bug_reports.py": "7911366db7cfe1c14fa9d299a60bf73020a4e28d6fc5e3cbe975be71e24aeaaa",
     "ui/bug_report.py": "e3c852480c960dd5fe9cb99ab83fe14fd17bcca61ec6cb838d3116c483cd18a6",
-    "diagnostics.py": "8e1004c62b645d36f55cf19f3b2da955147e38dacb1ed9773a40792a357a0f06"
+    "diagnostics.py": "8e1004c62b645d36f55cf19f3b2da955147e38dacb1ed9773a40792a357a0f06",
+    "qol.py": "05a773c8c61d56b1d530f65b91df3d7c51cfc3bf245f41fadfb223ad1ba9c34a",
+    "bookmarks.py": "5e4d1a89b191a89616f9dd595a0859b42ab9a52f2722561d0a00da5c2c8bb708"
   },
   "data_schema": 1,
-  "release_notes": "Кандидат следующего общего обновления, НЕ ВЫПУЩЕН: BUG-012 скрытие окон gh.exe; FEAT-004 частичная компактная диагностическая сводка с предпросмотром и отключением. Скриншоты FEAT-003 и обновление бинарного Launcher.exe ещё в разработке.",
+  "release_notes": "v0.8.4 — рабочий кандидат: ARE Precision Monogram, Replay-закладки, фактическая сводка завершённого круга, UDP-индикатор и сводка записей; BUG-012 и первый этап FEAT-004. НЕ ОПУБЛИКОВАНО: необходимы полные тесты, работа со скриншотами, проверка экспорта закладок и пользовательская Windows-приёмка.",
   "bundle_protocol": 2
 }
