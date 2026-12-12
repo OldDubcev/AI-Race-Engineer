@@ -37,6 +37,11 @@ class ProtocolTests(unittest.TestCase):
         (self.base/'update_trust.json').write_text(json.dumps({'primary':base64.b64encode(self.pub).decode()}))
         (self.base/'versions').mkdir()
         original={n:(ROOT/'app'/n).read_bytes() for n in uc.APP_FILES}
+        old_meta=json.loads(original['version.json'])
+        old_meta['version']='0.5.2'
+        old_meta['bundle_protocol']=1
+        old_meta['sha256']={n:hashlib.sha256(v).hexdigest() for n,v in original.items() if n!='version.json'}
+        original['version.json']=json.dumps(old_meta).encode('utf-8')
         hashes={n:hashlib.sha256(b).hexdigest() for n,b in original.items()}
         key=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()[:20]
         dest=self.base/'versions'/key;dest.mkdir()
