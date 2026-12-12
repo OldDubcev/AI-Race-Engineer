@@ -3,6 +3,7 @@
 Uses synthetic packets only. User recordings are never bundled or uploaded.
 """
 import ast
+import contextlib
 import json
 import pathlib
 import sqlite3
@@ -69,7 +70,7 @@ class ParticipantNameTests(unittest.TestCase):
     def test_load_clean_replay_merges_partial_lists(self):
         with tempfile.TemporaryDirectory() as d:
             path=pathlib.Path(d)/'test.sqlite'
-            with sqlite3.connect(path) as db:
+            with contextlib.closing(sqlite3.connect(path)) as db, db:
                 db.execute('create table snapshots (t real,state text)')
                 db.execute('create table packets (t real,b blob)')
                 for i,names in enumerate(({'0':'NORRIS','21':'VERSTAPPEN'}, {'0':'NORRIS'}, {'0':'NORRIS'}),start=1):
