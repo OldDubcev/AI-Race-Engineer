@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from replay import Archive, load, library, rewind, merge_participant_names
+from replay import Archive, load, library, recording_info, rewind, merge_participant_names
 from storage import RECORDINGS, export_profile, import_profile
 from strategy import analyse
 from profiles import ProfileStore, ProfileError
@@ -140,6 +140,20 @@ playing=False; replay_path=None; replay_clock=0; replay_last=0; replay_times=[];
 mode=tk.StringVar(value='clean'); rate=tk.StringVar(value='1')
 style.configure('TButton',background='#294778',foreground=FG,padding=8,borderwidth=0);style.map('TButton',background=[('active','#36578d')]);style.configure('TCombobox',padding=5)
 choices=[]; legacy_visible=False; selection=ttk.Combobox(replay_tab,state='readonly',width=80);selection.pack(fill='x',padx=20,pady=8)
+library_info_label=lab(replay_tab,'Выберите запись для просмотра сведений.',10,M,BG)
+library_info_label.pack(fill='x',padx=20,pady=(0,6))
+def update_library_info(_event=None):
+ i=selection.current()
+ if not 0<=i<len(choices):
+  library_info_label.config(text='Архив пуст — записей нет.');return
+ try:
+  details=recording_info(choices[i][0])
+  library_info_label.config(text=(f"Сессия: {details['session']}  •  Трасса: {details['circuit']}  •  "
+      f"Дата: {details['date']}  •  Последний записанный круг: {details['current_lap'] or '—'}  •  "
+      f"Кадры: {details['frames']}"))
+ except (OSError,ValueError) as exc:
+  library_info_label.config(text='Сведения недоступны: '+str(exc))
+
 def refresh():
  global choices
  owned=library(archive.root)
@@ -155,6 +169,7 @@ def refresh():
  if choices:selection.current(0)
  else:selection.set('')
  update_replay_export_state()
+ update_library_info()
 def refresh_bookmarks():
  bookmarks_list.delete(0, 'end')
  if not replay_active or replay_path is None:return
@@ -326,7 +341,7 @@ legacy_button.pack(side='left',padx=3)
 for title,cmd in [('Обновить архив',refresh),('Открыть SQLite',browse),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
 replay_export_button=ttk.Button(buttons,text='Экспорт выбранной гонки ZIP',command=export,state='disabled')
 replay_export_button.pack(side='left',padx=3)
-selection.bind('<<ComboboxSelected>>',update_replay_export_state)
+selection.bind('<<ComboboxSelected>>',lambda event:(update_replay_export_state(event),update_library_info(event)))
 update_replay_export_state()
 def profile_export():
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
