@@ -1,24 +1,29 @@
 # AI Race Engineer
 
-Personal offline-first F1 race engineering software for Windows 11 / F1 2026 telemetry.
+Offline-first personal race engineering software for Windows 11 / F1 25 with 2026 UDP telemetry, connected to a PS5 via the same LAN. Russian UI, offline analytics, signed GitHub Releases and per-user profiles planned.
 
-## Project status
+## Verified status (12 December 2026)
 
-- **Current user-accepted app:** v0.4.0 (Windows 11 checklist 7/7).
-- **Current user-accepted Version Manager:** 1.3.
-- **Online updates:** under development; **not available yet**. No downloadable public/private Releases have been published by this setup step.
-- **GitHub repository:** private. Connection to ChatGPT does not automatically authorize the installed Windows app to download from private releases.
+- **Latest user-accepted app:** `v0.5.1` — live telemetry, Replay, initial Strategy Intelligence, fixed participant names.
+- **Version Manager:** signed automatic updates from this private GitHub repo, Windows user-tested.
+- **Current limitation:** pilot profiles and independent engineers **do not exist yet**. «Владимир» is a hardcoded text prefix in `app/strategy.py`.
+- **Next planned feature release:** `v0.6.0` — Profile Foundation & Personal Engineers, including safe legacy recordings ownership.
+- **v1.0 goal:** fully offline and free local race engineer with personal memory, Russian voice, complete weekend support, strategy and coaching. Many components are not yet implemented and require real validation.
 
-## Project docs
+## Product documents
 
+- [**Full Roadmap**](ROADMAP.md)
+- [**Profile & personal engineer design**](docs/PROFILE_ARCHITECTURE.md)
 - [Changelog](CHANGELOG.md)
-- [Development status and quality rules](docs/PROJECT_STATUS.md)
-- [Secure updater architecture](docs/UPDATE_ARCHITECTURE.md)
+- [Engineering status and rules](docs/PROJECT_STATUS.md)
+- [Signed updater architecture (historical design notes)](docs/UPDATE_ARCHITECTURE.md)
 
-## Privacy
+## Data protection
 
-Pilot telemetry, profiles, race recordings and local settings must not be uploaded into this repository. Do not commit credentials, private signing keys, diagnostic dumps, or SQLite databases.
+Never commit pilot telemetry, SQLite race recordings, profiles, voice/memory data, credentials, signing keys or diagnostic dumps. Recordings and profile archives stay on the user's computer. A separate local backup is recommended before any data migration.
 
-## Planned distribution
+## Distribution
 
-Signed GitHub Release packages, independent self-updating installer, offline fallback, mandatory backups, clear rollback and safe handling of private repository authorization. These are **planned**, not yet ready for installation.
+The private GitHub Releases pipeline signs app/manager bundles and Version Manager can install them through authorized GitHub CLI. Use the already installed Version Manager; do not download raw source into the installed app directory. Stable status depends on actual user acceptance.
+
+The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a dependency of the free offline release.
