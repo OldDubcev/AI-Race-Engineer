@@ -121,47 +121,47 @@ def _installed_manager_version():
 
 
 def _repair_legacy_manager():
-    """One-time, opt-in, signed migration from pre-1.8.1 manager installations.
+    """Opt-in repair of a legacy manager using the already-published signed v0.8.4 bundle.
 
-    Keep both installed app and manager untouched if consent, trust, download,
-    signed validation or the transactional updater fails. Existing user Data/
-    is never part of the signed bundle or installation transaction.
+    A new frozen Launcher host alone does not replace signed on-disk modules.
+    Never bypass the manifest's minimum manager check or alter customer Data.
     """
-    if _installed_manager_version()>=(1,8,1):
+    if _installed_manager_version() >= (1, 8, 0):
         return
-    window=tk.Tk()
+    window = tk.Tk()
     window.withdraw()
     try:
-        approved=messagebox.askyesno(
-            'Обновление Launcher 1.8.1',
-            'Найден устаревший менеджер Launcher.\\n\\n'
-            'Для запуска нового Race Control требуется переход на '
-            'совместимый менеджер и приложение из подписанного GitHub Release.\\n\\n'
-            'После вашего согласия пакет будет проверен по Ed25519, '
-            'а прежние файлы и версия приложения сохранены для отката. '
-            'Профили и записи гонок не затрагиваются.\\n\\n'
-            'Продолжить обновление?')
+        approved = messagebox.askyesno(
+            'Launcher 1.8.1 — восстановление обновления',
+            'Обнаружен старый менеджер Launcher 1.7.\\n\\n'
+            'Для установки Race Control 0.8.4 необходимо сначала обновить '
+            'его подписанные модули.\\n\\n'
+            'Будет загружен официальный релиз v0.8.4 и проверена подпись '
+            'Ed25519. Перед заменой файлов будет создана резервная копия. '
+            'Данные профилей и записи гонок не затрагиваются.\\n\\n'
+            'Установить совместимый менеджер и Race Control 0.8.4?')
     finally:
         window.destroy()
     if not approved:
-        raise RuntimeError('Обновление отменено. Старые версии и пользовательские данные сохранены.')
+        # Keep the older installed manager usable when the user declines.
+        return
 
-    # Frozen bootstrap's validated modules are loaded BEFORE on-disk manager.
-    from update_center import find_update,stage_download,version
-    from update_crypto import validate_bundle,load_trusted_keys
+    # These imports resolve to the frozen, verified bootstrap modules, not
+    # to the old installed source. Never execute an unverified download.
+    from update_center import stage_download
+    from update_crypto import validate_bundle, load_trusted_keys
     from update_worker import apply
-    trusted=load_trusted_keys(packaged_source('release-public.json'))
-    installed_trust=load_trusted_keys(BASE/'update_trust.json')
-    if installed_trust!=trusted:
-        raise RuntimeError('Ключ доверия установленного менеджера отличается от ключа Launcher. Обновление остановлено.')
-    available=find_update('0.0.0')
-    if not available or version(available['tag'])<(0,8,5):
-        raise RuntimeError('Подходящий подписанный hotfix не опубликован. Данные не изменены.')
-    archive,manifest=stage_download(available['tag'],BASE)
-    validate_bundle(archive,manifest.read_bytes(),trusted,available['tag'])
-    apply(BASE,archive,manifest,available['tag'])
-    if _installed_manager_version()<(1,8,1):
-        raise RuntimeError('Подписанный пакет не обновил менеджер. Обратитесь к журналу установки.')
+    trusted = load_trusted_keys(packaged_source('release-public.json'))
+    installed_trust = load_trusted_keys(BASE/'update_trust.json')
+    if trusted != installed_trust:
+        raise RuntimeError('Ключ доверия не соответствует встроенному. Обновление запрещено.')
+    tag = 'v0.8.4'
+    archive, manifest = stage_download(tag, BASE)
+    validate_bundle(archive, manifest.read_bytes(), trusted, tag)
+    apply(BASE, archive, manifest, tag)
+    if _installed_manager_version() < (1, 8, 0):
+        raise RuntimeError('Новый менеджер не установлен. Проверьте резервную копию.')
+
 
 
 def main():
