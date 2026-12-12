@@ -145,10 +145,19 @@ class RaceDashboard090(tk.Frame):
         points = state["chart"]["points"]
         if not points:
             return
-        geometry = build_chart_geometry(points, width=width-24,
-                                        height=height-14, padding=38)
+        # Reproject validated model geometry into this canvas' plot region.
+        # Both dots and line segments use the *same* transformation, so
+        # resizing cannot put measured values outside labeled axes.
+        geometry = build_chart_geometry(points, width=width,
+                                        height=height, padding=38)
         low, high = geometry["range_ms"]
         lo_lap, hi_lap = geometry["lap_range"]
+        span_lap = max(1, hi_lap - lo_lap)
+        span_time = max(1, high - low)
+        def x_at(lap):
+            return left + (lap - lo_lap) * (right-left) / span_lap
+        def y_at(ms):
+            return top + (high - ms) * (bottom-top) / span_time
         # Real axis values only, calculated from retained completed-lap data.
         from ui.overview_presentation_090 import format_lap_ms
         for n in range(5):
@@ -161,12 +170,20 @@ class RaceDashboard090(tk.Frame):
             x = left + (right-left)*n/4
             c.create_text(x, bottom+14, text=str(lap), fill=MUTED,
                           font=("Segoe UI", 8))
-        for segment in geometry["segments"]:
-            coords = [item for pair in segment for item in pair]
-            if len(coords) >= 4:
-                c.create_line(*coords, fill=ACCENT, width=2, smooth=False)
+        # Adjacent measured laps only. Gaps explicitly break the polyline.
+        run = []
+        last_lap = None
         for point in geometry["points"]:
-            x, y = point["x"], point["y"]
+            if last_lap is not None and point["lap"] != last_lap + 1:
+                if len(run) > 1:
+                    c.create_line(*run, fill=ACCENT, width=2, smooth=False)
+                run = []
+            run.extend((x_at(point["lap"]), y_at(point["time_ms"])))
+            last_lap = point["lap"]
+        if len(run) > 2:
+            c.create_line(*run, fill=ACCENT, width=2, smooth=False)
+        for point in geometry["points"]:
+            x, y = x_at(point["lap"]), y_at(point["time_ms"])
             c.create_oval(x-2, y-2, x+2, y+2, fill=ACCENT, outline="")
         c.create_text(right-3, 9, text=f"Лучший: {state['best']}",
                       anchor="ne", fill=ACCENT, font=("Segoe UI", 10, "bold"))
