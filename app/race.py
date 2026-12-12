@@ -6,6 +6,7 @@ from strategy import analyse
 from profiles import ProfileStore, ProfileError
 from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
+from ui.profile_transfer import export_pilot,import_pilot
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -114,7 +115,7 @@ archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); r
 registered_paths=set()
 replay_tab=tk.Frame(nb,bg=BG);nb.add(replay_tab,text='04 / RACE REPLAY')
 lab(replay_tab,'RACE REPLAY  /  МОИ ЗАЕЗДЫ И LEGACY',20,B,BG).pack(fill='x',padx=20,pady=16)
-replay_label=lab(replay_tab,'Сначала видны только ваши записи. Старый архив — отдельно по кнопке «Показать Legacy».',12,FG,BG);replay_label.pack(fill='x',padx=20,pady=10)
+replay_label=lab(replay_tab,'Личные записи и закреплённые Legacy доступны сразу. Непривязанные — отдельно.',12,FG,BG);replay_label.pack(fill='x',padx=20,pady=10)
 playing=False; replay_path=None; replay_clock=0; replay_last=0; replay_times=[]; replay_index=0
 mode=tk.StringVar(value='clean'); rate=tk.StringVar(value='1')
 style.configure('TButton',background='#294778',foreground=FG,padding=8,borderwidth=0);style.map('TButton',background=[('active','#36578d')]);style.configure('TCombobox',padding=5)
@@ -123,8 +124,13 @@ def refresh():
  global choices
  owned=library(archive.root)
  choices=[(path,'МОЙ ПРОФИЛЬ  /  '+label) for path,label in owned]
- if legacy_visible:
-  choices.extend((path,'НЕ ПРИВЯЗАНО  /  '+label) for path,label in library(RECORDINGS))
+ legacy_index={p for p in profile_store.owned_legacy(identity.profile_id)}
+ unassigned={p for p in profile_store.unassigned_legacy()}
+ for path,label in library(RECORDINGS):
+  if path in legacy_index:
+   choices.append((path,'МОЙ ПРОФИЛЬ / LEGACY  /  '+label))
+  elif legacy_visible and path in unassigned:
+   choices.append((path,'НЕ ПРИВЯЗАНО  /  '+label))
  selection['values']=[x[1] for x in choices]
  if choices:selection.current(0)
  else:selection.set('')
@@ -148,9 +154,15 @@ def open_replay(path=None):
   if i<0:messagebox.showinfo('Replay','Выберите запись');return
   path=choices[i][0]
  if archive.db and pathlib.Path(path)==archive.path:messagebox.showinfo('Replay','Дождитесь завершения записи текущей сессии.');return
+ path=pathlib.Path(path)
  allowed={archive.root.resolve(),RECORDINGS.resolve()}
- if pathlib.Path(path).resolve().parent not in allowed:
-  messagebox.showerror('Replay','Можно открывать записи текущего профиля и старый непривязанный архив.');return
+ if path.is_symlink() or path.resolve().parent not in allowed:
+  messagebox.showerror('Replay','Можно открывать записи текущего профиля и разрешённый Legacy-архив.');return
+ if path.resolve().parent==RECORDINGS.resolve():
+  permitted={p.resolve() for p in profile_store.owned_legacy(identity.profile_id)}
+  permitted.update(p.resolve() for p in profile_store.unassigned_legacy())
+  if path.resolve() not in permitted:
+   messagebox.showerror('Replay','Эта Legacy-запись принадлежит другому профилю.');return
  try:rows=load(path,True)
  except Exception as e:messagebox.showerror('Race Replay',str(e));return
  if not rows:messagebox.showinfo('Race Replay','В записи нет кадров');return
@@ -191,11 +203,11 @@ buttons=tk.Frame(replay_tab,bg=BG);buttons.pack(fill='x',padx=20)
 def toggle_legacy():
  global legacy_visible
  legacy_visible=not legacy_visible
- legacy_button.config(text='Скрыть Legacy' if legacy_visible else 'Показать Legacy')
+ legacy_button.config(text='Скрыть непривязанные' if legacy_visible else 'Показать непривязанные')
  refresh()
-legacy_button=ttk.Button(buttons,text='Показать Legacy',command=toggle_legacy)
+legacy_button=ttk.Button(buttons,text='Показать непривязанные',command=toggle_legacy)
 legacy_button.pack(side='left',padx=3)
-for title,cmd in [('Обновить архив',refresh),('Открыть Legacy SQLite',browse),('Экспорт ZIP',export),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
+for title,cmd in [('Обновить архив',refresh),('Открыть SQLite',browse),('Экспорт записи ZIP',export),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
 def profile_export():
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
  if p:
@@ -208,9 +220,42 @@ def profile_import():
  if p:
   try:messagebox.showinfo('Legacy-архив',f'Добавлено непривязанных записей: {import_profile(p)}');refresh()
   except Exception as e:messagebox.showerror('Профиль',str(e))
-profile=tk.Frame(replay_tab,bg=BG);profile.pack(fill='x',padx=20)
-for title,cmd in [('Экспорт Legacy-архива',profile_export),('Импорт в Legacy-архив',profile_import)]:ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
-lab(profile,'Legacy: общий непривязанный архив. Привязка гонок к профилю — в следующем релизе.',9,M,BG).pack(side='left')
+def assign_selected_legacy():
+ if archive.db:
+  messagebox.showwarning('Закрепление записи','Сначала завершите текущую запись.');return
+ i=selection.current()
+ if i<0:messagebox.showinfo('Закрепление записи','Выберите непривязанную запись.');return
+ path,label=choices[i]
+ if not label.startswith('НЕ ПРИВЯЗАНО'):
+  messagebox.showinfo('Закрепление записи','Выберите запись из списка «НЕ ПРИВЯЗАНО».');return
+ if not messagebox.askyesno('Закрепить гонку за пилотом',
+   f'Пилот: {identity.pilot_name}\nИнженер: {identity.engineer_name}\n\n'
+   f'Закрепить файл {path.name} за этим профилем?\n'
+   'Исходная SQLite останется на своём месте и не будет переписана.'):
+  return
+ try:
+  profile_store.assign_legacy(identity.profile_id,path.name)
+  refresh()
+  messagebox.showinfo('Готово','Гонка закреплена. Она теперь находится в личном Replay.')
+ except (ProfileError,OSError) as exc:messagebox.showerror('Закрепление записи',str(exc))
+def personal_export():
+ if archive.db:
+  messagebox.showwarning('Экспорт профиля','Сначала завершите текущую запись.');return
+ export_pilot(r,profile_store,identity.profile_id)
+def personal_import():
+ if archive.db:
+  messagebox.showwarning('Импорт профиля','Сначала завершите текущую запись.');return
+ result=import_pilot(r,profile_store)
+ if result:refresh()
+profile=tk.Frame(replay_tab,bg=BG);profile.pack(fill='x',padx=20,pady=(8,0))
+for title,cmd in [('Закрепить Legacy за пилотом',assign_selected_legacy),
+                  ('Экспорт личного профиля ZIP',personal_export),
+                  ('Импорт профиля ZIP',personal_import)]:
+ ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
+legacytools=tk.Frame(replay_tab,bg=BG);legacytools.pack(fill='x',padx=20,pady=(4,0))
+for title,cmd in [('Экспорт только Legacy',profile_export),('Импорт только в Legacy',profile_import)]:
+ ttk.Button(legacytools,text=title,command=cmd).pack(side='left',padx=3)
+lab(legacytools,'Legacy остаётся неизменным при закреплении.',9,M,BG).pack(side='left',padx=8)
 player_info=lab(playerbar,'LIVE / Ожидание телеметрии',12,FG,P);player_info.pack(fill='x',padx=10,pady=4)
 slider=tk.Scale(playerbar,from_=0,to=0,resolution=.01,orient='horizontal',command=seek,bg=P,fg=FG,highlightthickness=0,showvalue=False,troughcolor='#294778');slider.pack(fill='x',padx=10)
 controls=tk.Frame(playerbar,bg=P);controls.pack(fill='x',padx=10,pady=4)
