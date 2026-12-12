@@ -4,7 +4,7 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 
 ## Verified status (12 December 2026)
 
-- **Latest user-accepted app:** `v0.5.2`; **latest signed candidate:** `v0.6.0` (Windows UI acceptance pending) — live telemetry, Replay, initial Strategy Intelligence, fixed participant names.
+- **Latest user-accepted app:** `v0.5.2`; **latest signed candidate:** `v0.6.1` (Windows UI acceptance pending) — live telemetry, Replay, initial Strategy Intelligence, fixed participant names.
 - **Version Manager:** signed automatic updates from this private GitHub repo, Windows user-tested.
 - **v0.6.0 implemented:** offline pilot UUID profiles, independently named engineers, owned new recordings, opt-in unassigned Legacy archive and premium dark UI shell. **Not yet user-accepted**. Engineer memory and full personal archive migration still do not exist.
 - **Next planned feature release:** `v0.7.0` — Profile Data & Migration, explicit assignment of legacy recordings and profile export/import. Internal screen redesign follows in separate releases.
@@ -15,6 +15,7 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 - [**Full Roadmap**](ROADMAP.md)
 - [**Staged UI + Profiles release and regression plan**](docs/UI_PROFILES_ROLLOUT.md)
 - [**v0.6.0 user acceptance checklist**](docs/PROFILE_ACCEPTANCE_V060.md)
+- [**v0.6.1 deletion + engineer persona acceptance checklist**](docs/PROFILE_MANAGEMENT_V061.md)
 - [**Profile & personal engineer design**](docs/PROFILE_ARCHITECTURE.md)
 - [**Game context, career car development & future F1 compatibility**](docs/GAME_CONTEXT_AND_COMPATIBILITY.md)
 - [**Setup Engineering — free-practice tuning and telemetry-guided A/B tests**](docs/SETUP_ENGINEERING.md)
