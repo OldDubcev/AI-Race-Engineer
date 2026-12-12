@@ -20,6 +20,9 @@ def command():
     if os.name!='nt':
         raise RuntimeError('Launcher EXE requires Windows build host')
     meta=json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))
+    delivery=json.loads((ROOT/'release/project-delivery.json').read_text(encoding='utf-8'))
+    if meta['version']!=delivery['app_version']:
+        raise RuntimeError('Project delivery/app version mismatch')
     if not meta['version'].startswith('0.8.'):
         raise RuntimeError('0.8.x packaging gate')
     key=ROOT/'keys'/'release-public.json'
@@ -29,7 +32,7 @@ def command():
     version_file=build_version_file(
         OUT/'resources', product='AI Race Engineer',
         description='AI Race Engineer Launcher',
-        original_filename='AI Race Launcher.exe', version='1.8.1')
+        original_filename='AI Race Launcher.exe', version=delivery['launcher_version'])
     argv=[
         sys.executable,'-m','PyInstaller',
         '--icon',str(icon),
