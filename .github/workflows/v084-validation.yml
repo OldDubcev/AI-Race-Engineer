@@ -1,0 +1,56 @@
+name: ARE v0.8.4 integration validation (no release)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/v084-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/batched-update-ux-diagnostics
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Check syntax and all unit tests
+        run: |
+          python -m compileall -q app client ci updater tests
+          python -m unittest discover -s tests -v
+      - name: Check signed source manifest hashes (before release)
+        run: |
+          python -c "import json,hashlib,pathlib; m=json.loads(pathlib.Path('app/version.json').read_text(encoding='utf-8')); assert all(hashlib.sha256((pathlib.Path('app')/n).read_bytes()).hexdigest()==h for n,h in m['sha256'].items())"
+  frozen:
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/batched-update-ux-diagnostics
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python ci/build_windows_exe.py
+      - run: python ci/build_windows_launcher.py
+      - name: Validate frozen executables without user data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'ARE-v084-validation'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $race=(Resolve-Path 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          $launcher=(Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $a=Start-Process -FilePath $race -ArgumentList '--healthcheck' -Wait -PassThru
+          $b=Start-Process -FilePath $launcher -ArgumentList '--healthcheck' -Wait -PassThru
+          if ($a.ExitCode -ne 0 -or $b.ExitCode -ne 0) { throw 'Frozen EXE smoke failed' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) { throw 'Healthcheck touched user profile' }
