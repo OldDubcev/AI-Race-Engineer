@@ -1,0 +1,61 @@
+name: Synchronize Detailed GitHub Release Notes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/release-notes/**"
+      - ".github/workflows/sync-release-notes.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    name: Apply versioned release descriptions (metadata only)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update existing release descriptions without touching signed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(docs/release-notes/v*.md)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No versioned release notes were found"
+            exit 1
+          fi
+          count=0
+          for file in "${files[@]}"; do
+            tag="$(basename "$file" .md)"
+            if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Invalid release notes filename: $file"
+              exit 1
+            fi
+            if [[ ! -s "$file" ]]; then
+              echo "::error::Empty release notes: $file"
+              exit 1
+            fi
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::notice::Release $tag not published yet; notes are ready for a future release"
+              continue
+            fi
+            current="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')"
+            desired="$(cat "$file")"
+            if [[ "$current" != "$desired" ]]; then
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$file"
+              echo "Updated release description: $tag"
+              count=$((count + 1))
+            else
+              echo "Already up-to-date: $tag"
+            fi
+          done
+          echo "Release descriptions updated: $count"
+          echo "No tags or release assets were modified"
