@@ -56,6 +56,8 @@ jobs:
           $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
           $check = Start-Process -FilePath $exe -ArgumentList "--run-version $key --healthcheck" -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Frozen historical version runner failed: $($check.ExitCode)" }
+          $manager = Start-Process -FilePath $exe -ArgumentList '--manager-healthcheck' -Wait -PassThru
+          if ($manager.ExitCode -ne 0) { throw "Frozen manager self-check failed: $($manager.ExitCode)" }
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
             throw 'Test runner touched pilot data'
           }
