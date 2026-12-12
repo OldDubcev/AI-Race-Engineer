@@ -139,7 +139,7 @@ def show_report_dialog(parent, version):
                         insertbackground=c['text'], relief='flat',
                         font=('Segoe UI', 10))
         field.pack(fill='x')
-        wire_text_clipboard(field)
+        wire_text_clipboard(field, on_image=lambda: paste_screenshot())
         return field
 
     details = body_field('Что произошло *', 5)
@@ -311,8 +311,11 @@ def show_report_dialog(parent, version):
                                     parent=win)
                 return
             report = pending[selected[0]]
+            count = len(report.get('screenshots') or [])
             body = ('Отправить сохранённый отчёт ' + report['receipt_id'] +
-                    ' в приватные GitHub Issues?\\nНичего не прикрепляется автоматически.')
+                    f' в приватный GitHub Issues?\nСкриншотов: {count}. '
+                    'Подтверждённые изображения сохраняются в приватной ветке '
+                    'GitHub и истории репозитория.\nНикакой скрытой отправки.')
             if not messagebox.askyesno('Подтвердите отправку', body, parent=win):
                 return
             try:
