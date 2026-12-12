@@ -244,7 +244,7 @@ def export():
         if not chunk:break
         entry.write(chunk);copied+=len(chunk)
         if copied==size or copied//(64*1024*1024)!=(copied-len(chunk))//(64*1024*1024):
-         progress(f'Сжатие Replay: {copied//(1024*1024)} из {(size+1024*1024-1)//(1024*1024)} МиБ…')
+         progress(f'Сжатие Replay: {copied/(1024*1024):.1f} из {size/(1024*1024):.1f} МиБ…')
      os.replace(temporary,target)
     finally:
      if temporary.exists():temporary.unlink()
