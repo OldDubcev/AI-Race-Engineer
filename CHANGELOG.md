@@ -1,3 +1,11 @@
+## v0.8.0 — Race Control & Windows portable EXE (candidate; not released)
+
+- Race Control dashboard: visible LIVE UDP / Replay source and refreshed main telemetry header, without altering calculations or recording ownership.
+- Windows PyInstaller onedir GUI EXE without Python/BAT/CMD; CI healthcheck before UI initialization; separate portable ZIP and SHA-256 release attachments.
+- Existing signed Version Manager bundle remains unchanged. EXE has no Authenticode signature, installer, desktop shortcut or EXE auto-update yet.
+- User acceptance required on the main Windows PC with profile ZIP transfer; no existing pilot recordings embedded in EXE.
+- v0.7.4 accepted 6/6; 760 MB export in 30 sec. v0.7.3 accepted 11/11.
+
 ## v0.7.4 — Replay export selection and responsive archive completion (signed release published; Windows user acceptance pending)
 
 - Кнопка «Экспорт выбранной гонки ZIP» работает с выбранным в Replay файлом без предварительного «Смотреть гонку»; выключается, если выбор отсутствует. Проверка владельца Legacy сохранена.

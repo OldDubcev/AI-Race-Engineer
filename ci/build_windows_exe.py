@@ -1,0 +1,45 @@
+"""Build the portable Windows onedir application (not an installer).
+
+Called by GitHub Actions on Windows. The EXE is not Authenticode-signed.
+User data lives in LOCALAPPDATA, never inside dist or the ZIP.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+APP = ROOT / 'app'
+OUT = ROOT / 'out' / 'windows-exe'
+
+
+def command():
+    if os.name != 'nt':
+        raise RuntimeError('Portable Windows executable must be built on Windows')
+    version = json.loads((APP / 'version.json').read_text(encoding='utf-8'))['version']
+    if not version.startswith('0.8.'):
+        raise RuntimeError('This CI packager currently targets v0.8.x')
+    return [
+        sys.executable, '-m', 'PyInstaller',
+        '--noconfirm', '--clean', '--onedir', '--windowed',
+        '--name', 'AI Race Engineer',
+        '--distpath', str(OUT / 'dist'),
+        '--workpath', str(OUT / 'build'),
+        '--specpath', str(OUT / 'spec'),
+        '--add-data', f'{APP / "version.json"}{os.pathsep}.',
+        str(APP / 'race.py'),
+    ]
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    subprocess.run(command(), check=True, cwd=ROOT)
+    exe = OUT / 'dist' / 'AI Race Engineer' / 'AI Race Engineer.exe'
+    if not exe.is_file():
+        raise RuntimeError('PyInstaller did not produce the expected EXE')
+    print('PORTABLE_EXE_BUILT:', exe)
+
+
+if __name__ == '__main__':
+    main()

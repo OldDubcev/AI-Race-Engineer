@@ -21,3 +21,26 @@ jobs:
         run: python -m pip install 'cryptography>=43,<47'
       - run: python -m compileall -q updater tests
       - run: python -m unittest discover -s tests -v
+
+  portable-exe-pr:
+    name: Portable EXE build smoke (PR only)
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0'
+      - run: python ci/build_windows_exe.py
+      - name: Smoke-test frozen EXE
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-test-isolated'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "EXE smoke check failed: $($check.ExitCode)" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
+            throw 'Healthcheck must not initialize a user profile database'
+          }

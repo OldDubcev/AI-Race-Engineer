@@ -70,3 +70,65 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "AI Race Engineer $TAG" \
             --notes-file "$NOTES"
+
+  portable-windows:
+    name: Build and smoke-test portable Windows EXE
+    if: github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the released source commit
+        uses: actions/checkout@v4
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install frozen app packager
+        run: python -m pip install 'pyinstaller==6.16.0'
+      - name: Build portable EXE
+        run: python ci/build_windows_exe.py
+      - name: Run EXE health check without touching customer data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-smoke-test'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "EXE smoke check failed: $($check.ExitCode)" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
+            throw 'Healthcheck must not initialize a user profile database'
+          }
+      - name: Zip portable app and generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content 'app/version.json' -Raw | ConvertFrom-Json).version
+          $zip = "AI-Race-Engineer-v${v}-Windows-portable.zip"
+          $readme = @(
+            "AI Race Engineer v$v - Windows 11 portable application"
+            '1. Extract the entire ZIP into a folder, not only the .exe.'
+            '2. Run AI Race Engineer.exe. No BAT/CMD and no Python installation required.'
+            '3. Your personal data is saved at %LOCALAPPDATA%\AI Race Engineer\Data'
+            '4. To import a profile from another PC, open the garage and use Import profile ZIP.'
+            '5. This EXE is not Authenticode-signed. It may show a SmartScreen warning.'
+            '6. Do not copy personal ZIP/SQLite files into the app folder or upload them to GitHub.'
+            '7. The signed source update bundle remains managed by Version Manager separately.'
+          ) -join [Environment]::NewLine
+          Set-Content -Path 'out/windows-exe/dist/AI Race Engineer/README-PORTABLE.txt' -Value $readme -Encoding UTF8
+          Compress-Archive -Path 'out/windows-exe/dist/AI Race Engineer' -DestinationPath $zip -CompressionLevel Optimal
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $zip" | Set-Content -Path "$zip.sha256" -Encoding ASCII
+          Write-Host "WINDOWS_PORTABLE_OK $zip SHA256=$sha"
+      - name: Attach portable EXE and checksum to immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Get-Content 'app/version.json' -Raw | ConvertFrom-Json).version
+          $zip = "AI-Race-Engineer-v${v}-Windows-portable.zip"
+          gh release upload "v$v" "$zip" "$zip.sha256" --repo "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to upload portable EXE assets' }
