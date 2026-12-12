@@ -112,7 +112,7 @@ class ProtocolTests(unittest.TestCase):
         from test_autoupdater import bundle
         payload,manifest=bundle(self.private)
         pkg=self.base/'legacy.bundle.zip';pkg.write_bytes(payload)
-        signed=uc.validate_bundle(pkg,manifest,{'primary':self.pub},'v'+json.loads((ROOT/'app/version.json').read_text())['version'])
+        signed=uc.validate_bundle(pkg,manifest,{'primary':self.pub},'v'+json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))['version'])
         self.assertNotIn('bundle_protocol',signed['signed'])
     def test_duplicate_windows_names_rejected(self):
         pkg,mf=self.fixture(names_override=sorted(list(uc.APP_FILES)+['ui/theme.py','ui/THEME.py']))
