@@ -26,7 +26,7 @@ def decode_packet(packet):
     """
     if not isinstance(packet, bytes) or len(packet) < 29:
         return None
-    if (packet[:2] != b"\\xea\\x07" or packet[5] != 1
+    if (packet[:2] != b"\xea\x07" or packet[5] != 1
             or len(packet) != EXPECTED.get(packet[6])
             or packet[27] >= 24
             or not any(packet[7:15])):
@@ -64,7 +64,7 @@ def decode_packet(packet):
             own = dict(wear=list(struct.unpack_from("<4f", packet, offset)))
     if p == 4:
         field["names"] = {
-            i: packet[40+i*60:72+i*60].split(b"\\0")[0].decode(
+            i: packet[40+i*60:72+i*60].split(b"\0")[0].decode(
                 "utf-8", "replace")
             for i in range(min(packet[29], 24))
         }
