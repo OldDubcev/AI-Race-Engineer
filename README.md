@@ -1,3 +1,11 @@
+## ARE 0.9.0 — Replay profile ownership security gate (FEAT-012)
+
+В stacked draft PR после #59 добавлен `app/ui/replay_access_guard_090.py`: реальная **неизменяющая данные** интеграция с публичными API существующего `ProfileStore`. Перед чтением `replay.load(clean=True)` допускаются только запись из `sessions(profile_id)` в разрешённой папке пилота или явно привязанная Legacy-запись из `owned_legacy(profile_id)` (с проверкой SHA-256 самим ProfileStore). Отвергаются удалённые/неактивные профили, unassigned Legacy, неизвестные пути, симлинки, незарегистрированные файлы и **активно записываемая гонка**. Для последней обязателен callback `is_recording_active`; без него нельзя создать guard и случайно открыть живой SQLite. Проверка выполняется в фоне перед Replay loader, никогда не вызывает Tk и не меняет реестр.
+
+11 новых тестов `tests/test_replay_access_guard_090.py` используют только временный каталог и fake ProfileStore: проверяют ownership, два профиля, Legacy, реестр, отказ при ошибке и симлинки. **Не объявлять полной защитой до реальной GUI/PS5 приёмки:** host ещё должен подключить guard в `ReplayOverviewController`, обеспечить callback активной записи и инвалидировать controller при смене пилота; возможна гонка TOCTOU между проверкой пути и sqlite3.connect, которая требует отдельного review перед production. GitHub CI #58/#59 ранее не стартовал; новое PASS не заявлено.
+
+---
+
 ## ARE 0.9.0 — безопасный Replay worker и защита от смены профиля
 
 Следующий stacked draft срез поверх PR #58. `app/ui/replay_overview_worker.py` содержит **единственный фоновой worker** (не более одной активной загрузки) для `replay.load(clean=True)` + измеренного `build_overview`. До чтения запись обязана пройти **предоставленный host-ом thread-safe validator доступа** (ownership, выбранный profile ID, разрешённая директория, отсутствие активной записи, отсутствие symlink); непройденная проверка исключает чтение. Worker **никогда не вызывает Tk**, а в UI возвращает только нейтральные ошибки без раскрытия локальных путей.
