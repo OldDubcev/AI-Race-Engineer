@@ -27,7 +27,8 @@ class ProfileShellTests(unittest.TestCase):
         self.assertIn("text='Показать непривязанные'",src)
         self.assertIn('profile_store.owned_legacy(identity.profile_id)',src)
         self.assertIn('profile_store.unassigned_legacy()',src)
-        self.assertIn("if pathlib.Path(path).resolve().parent not in allowed:",src)
+        self.assertIn('if path.is_symlink() or path.resolve().parent not in allowed:',src)
+        self.assertIn('Эта Legacy-запись принадлежит другому профилю',src)
     def test_recording_owner_guard_before_storing_snapshot(self):
         src=(APP/'race.py').read_text(encoding='utf-8')
         self.assertIn("profile_store.register_recording(identity.profile_id,archive.path",src)
