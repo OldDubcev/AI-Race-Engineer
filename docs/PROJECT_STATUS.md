@@ -1,3 +1,9 @@
+## Frozen Launcher proof of concept (in v0.8.1 candidate)
+
+- Implemented frozen Launcher.exe (PyInstaller onedir) with embedded Python, bootstrap key, signed first-install from private GitHub, historical version runner and frozen updater process integration. CI verifies `--healthcheck`, archived game app and installed manager from the launcher EXE without user SQLite.
+- Launcher UI modules update via existing signed bundle; **launcher bootstrap EXE binary itself does not yet self-update**. Signed runtime binary upgrade and fresh-main-PC manual acceptance are the next 0.8.x gate.
+- Race Control bug reports now use local persistent queue, retry, explicit private Issues via GH CLI, and official BUG codes only after central triage.
+
 ## v0.8.x Launcher & Bug Pipeline (candidate, not published)
 
 - User requires main PC to become primary within 0.8.x. Version Manager must be a Launcher with old versions, signed updates for both launcher and app, automatic background check and rollback; needs an actual frozen launcher and safe independent binary updater before acceptance.
