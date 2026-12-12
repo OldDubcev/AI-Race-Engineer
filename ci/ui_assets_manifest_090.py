@@ -24,9 +24,9 @@ def verify_assets(root=ROOT):
         raise FileNotFoundError("Не хватает ассетов ARE 0.9: " + ", ".join(absent))
     for rel in REQUIRED:
         path = base / rel
-        if path.suffix == ".png" and path.read_bytes()[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+        if path.suffix == ".png" and path.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
             raise ValueError(f"Недопустимый PNG: {rel}")
-        if path.suffix == ".ico" and path.read_bytes()[:4] != b"\\x00\\x00\\x01\\x00":
+        if path.suffix == ".ico" and path.read_bytes()[:4] != b"\x00\x00\x01\x00":
             raise ValueError(f"Недопустимый ICO: {rel}")
     return True
 
