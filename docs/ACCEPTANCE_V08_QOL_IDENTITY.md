@@ -1,6 +1,6 @@
 # Combined Windows acceptance — next feature-batched v0.8.x
 
-**Status:** planned test cases only — **NOT YET TESTED.** Release working label v0.8.4. No checkbox below is pre-marked PASS. Mark not applicable/unavailable separately; never count untested as FAIL.
+**Status:** real-user acceptance in progress for ARE 0.8.4 / Launcher 1.8.1. A01 confirmed PASS on 12 December 2026; all other user checks remain untested unless separately recorded. Mark not applicable/unavailable separately; never count untested as FAIL.
 
 ## Prerequisites and preservation
 - Back up `%LOCALAPPDATA%/AI Race Engineer/Data`, keep laptop installation, export a full representative profile ZIP and record original UUID.
@@ -9,7 +9,7 @@
 - Acceptance record must say installed Race Control / Launcher binary / manager versions, Windows version, date, CI run, profile test identity (do not upload personal UUID) and test result per case.
 
 ## A. LIVE / UDP health — FEAT-007
-- [ ] A01 — With PS5 off/no UDP, status says waiting, not connected.
+- [x] A01 — With PS5 off/no UDP, status says waiting, not connected. **PASS (12.12.2026, Windows 11 / ARE 0.8.4 / Launcher EXE 1.8.1):** user confirmed PS5 was off or F1 25 was not launched; ARE screenshot displayed «НЕТ СИГНАЛА» and «ОЖИДАНИЕ UDP». No connection falsely indicated.
 - [ ] A02 — With packets incoming, source LIVE, last-valid-packet age and rolling Hz are plausible and stable.
 - [ ] A03 — Disconnect network or stop game, wait beyond timeout: status becomes stale/lost; reconnect restores without restart.
 - [ ] A04 — Open Replay while network input exists: source is REPLAY and not falsely LIVE.
