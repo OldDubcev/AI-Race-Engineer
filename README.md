@@ -1,3 +1,15 @@
+## NEXT PLANNED RELEASE — AI Race Engineer (ARE) 0.9.0
+
+**Scope approved by user on 12 December 2026; planning only. No implementation started, no ARE 0.9.0 release published.**
+
+The following **six features** are approved: [FEAT-012 #41](https://github.com/OldDubcev/AI-Race-Engineer/issues/41) full redesign and prominent Precision Monogram; [FEAT-014 #45](https://github.com/OldDubcev/AI-Race-Engineer/issues/45) compare two verified laps; [FEAT-015 #46](https://github.com/OldDubcev/AI-Race-Engineer/issues/46) lap pace and consistency; [FEAT-016 #47](https://github.com/OldDubcev/AI-Race-Engineer/issues/47) post-race debrief; [FEAT-017 #48](https://github.com/OldDubcev/AI-Race-Engineer/issues/48) tyre temperatures and wear; [FEAT-018 #49](https://github.com/OldDubcev/AI-Race-Engineer/issues/49) verified current session card. **NEW-05 interactive Replay event timeline and NEW-06 driver-results history are explicitly postponed**, as are local AI, voice and full Setup Laboratory.
+
+**Planning documents:** [ARE 0.9.0 release tracker #50](https://github.com/OldDubcev/AI-Race-Engineer/issues/50) · [Approved release plan](docs/RELEASE_PLAN_ARE_V090.md) · [ROADMAP](ROADMAP.md). Architecture review [FEAT-011 #34](https://github.com/OldDubcev/AI-Race-Engineer/issues/34) and safely removing Replay bookmark UI [FEAT-013 #44](https://github.com/OldDubcev/AI-Race-Engineer/issues/44) precede or accompany development, with existing Replay SQLite, profile data and ZIP compatibility preserved. Before UI implementation, user must approve side-by-side visual mockups.
+
+**Current production state (unchanged):** project delivery `2026.12.12.1`, **ARE 0.8.4**, **AI Race Launcher EXE 1.8.1**. User acceptance of ARE 0.8.4 recorded [23 PASS / 5 FAIL / 15 N/A](docs/ACCEPTANCE_V08_QOL_IDENTITY.md); previous lower-page acceptance descriptions are historical.
+
+---
+
 ## HOTFIX — проектная поставка 2026.12.12.1 (Launcher 1.8.1)
 
 **Три независимые версии:** поставка проекта `2026.12.12.1`, основное приложение **AI Race Engineer (ARE) 0.8.4** (не изменено), **AI Race Launcher 1.8.1** (новый Windows EXE).
