@@ -177,7 +177,20 @@ def export_profile_archive(store, profile_id, target, progress=None):
                     _report(progress, f'Контрольная сумма {index+1} из {len(contents)}…')
                     digest = _digest(snapshot)
                     _report(progress, f'Сжатие гонки {index+1} из {len(contents)}…')
-                    z.write(snapshot, name)
+                    done = 0
+                    with snapshot.open('rb') as source_file, z.open(name, 'w', force_zip64=True) as entry:
+                        while True:
+                            chunk = source_file.read(8 * 1024 * 1024)
+                            if not chunk:
+                                break
+                            entry.write(chunk)
+                            done += len(chunk)
+                            if done == size or done // (64 * 1024 * 1024) != (
+                                    (done - len(chunk)) // (64 * 1024 * 1024)):
+                                _report(progress, (
+                                    f'Сжатие гонки {index+1}/{len(contents)}: '
+                                    f'{done // (1024*1024)} из '
+                                    f'{(size + 1024*1024 - 1) // (1024*1024)} МиБ…'))
                     manifest['records'].append({
                         'path': name,
                         'kind': kind,
