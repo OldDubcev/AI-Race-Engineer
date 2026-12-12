@@ -150,7 +150,8 @@ class ProfilePortabilityTests(unittest.TestCase):
         result=import_profile_archive(self.store,self.zip,mode='copy')
         self.assertNotEqual(result['profile_id'],self.a.profile_id)
         other=self.store.get(result['profile_id'])
-        self.assertEqual(other.pilot_name, 'Никита (копия)')
+        self.assertEqual(other.pilot_name, 'Никита')
+        self.assertEqual(self.store.profile_title(other.profile_id), 'Никита (копия)')
         self.assertEqual(self.store.profile_dates(other.profile_id)['source_created_at'],
                          self.a.created_at)
         self.assertIsNotNone(self.store.profile_dates(other.profile_id)['imported_at'])
@@ -163,10 +164,45 @@ class ProfilePortabilityTests(unittest.TestCase):
         export_profile_archive(self.store,self.a.profile_id,self.zip)
         first=import_profile_archive(self.store,self.zip,mode='copy')
         second=import_profile_archive(self.store,self.zip,mode='copy')
-        self.assertEqual(self.store.get(first['profile_id']).pilot_name, 'Никита (копия)')
-        self.assertEqual(self.store.get(second['profile_id']).pilot_name, 'Никита (копия 2)')
+        self.assertEqual(self.store.profile_title(first['profile_id']), 'Никита (копия)')
+        self.assertEqual(self.store.profile_title(second['profile_id']), 'Никита (копия 2)')
         self.assertNotEqual(first['profile_id'], second['profile_id'])
         self.assertEqual(self.store.get(self.a.profile_id).pilot_name,'Никита')
+        self.unchanged()
+
+    def test_profile_title_distinct_from_pilot_and_zip_roundtrip(self):
+        self.store.set_profile_title(self.a.profile_id, 'TOP F1 Career')
+        export_profile_archive(self.store,self.a.profile_id,self.zip)
+        with zipfile.ZipFile(self.zip) as z:
+            meta=json.loads(z.read('manifest.json'))
+            self.assertEqual(meta['format'],'are-profile-v2')
+            self.assertEqual(meta['profile_title'],'TOP F1 Career')
+            self.assertEqual(meta['profile']['pilot_name'],'Никита')
+        clean=self.fresh()
+        imported=import_profile_archive(clean,self.zip)
+        self.assertEqual(clean.profile_title(imported['profile_id']),'TOP F1 Career')
+        self.assertEqual(clean.get(imported['profile_id']).pilot_name,'Никита')
+        copy=import_profile_archive(self.store,self.zip,mode='copy')
+        self.assertEqual(self.store.profile_title(copy['profile_id']),
+                         'TOP F1 Career (копия)')
+        self.assertEqual(self.store.get(copy['profile_id']).pilot_name,'Никита')
+        self.unchanged()
+
+    def test_legacy_v1_zip_still_imports(self):
+        export_profile_archive(self.store,self.a.profile_id,self.zip)
+        with zipfile.ZipFile(self.zip) as z:
+            content={name:z.read(name) for name in z.namelist()}
+        manifest=json.loads(content['manifest.json'])
+        manifest['format']='are-profile-v1'
+        manifest.pop('profile_title')
+        content['manifest.json']=json.dumps(manifest).encode('utf-8')
+        old=self.base/'legacy_v1.zip'
+        with zipfile.ZipFile(old,'w') as z:
+            for name,payload in content.items():
+                z.writestr(name,payload)
+        target=self.fresh()
+        imported=import_profile_archive(target,old)
+        self.assertEqual(target.profile_title(imported['profile_id']),'Никита')
         self.unchanged()
 
     def test_progress_callback_reports_real_stages_for_export_and_import(self):
