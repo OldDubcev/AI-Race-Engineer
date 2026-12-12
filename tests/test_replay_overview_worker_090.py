@@ -115,6 +115,23 @@ class WorkerTests(unittest.TestCase):
             gate.set()
             worker.close()
 
+    def test_result_queue_cannot_accumulate_unread_replay_models(self):
+        worker = ReplayOverviewWorker(lambda *a: True,
+                                      lambda *a, **k: [1],
+                                      lambda rows, selected_laps: {"rows": rows})
+        try:
+            for index in range(3):
+                worker.request("p1", f"race{index}.sqlite")
+                deadline = time.monotonic() + 2
+                while not worker._future.done():
+                    if time.monotonic() >= deadline:
+                        self.fail("Replay worker did not complete")
+                    time.sleep(.005)
+            self.assertLessEqual(worker._queue.qsize(), 1)
+            self.assertEqual(worker.poll()[0], "ready")
+        finally:
+            worker.close()
+
     def test_close_disables_new_requests_and_drops_results(self):
         worker = ReplayOverviewWorker(lambda *a: True,
                                       lambda *a, **k: [],
