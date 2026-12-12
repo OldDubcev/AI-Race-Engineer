@@ -1,3 +1,9 @@
+## Next grouped 0.8.x development branch — NOT PUBLISHED
+
+- Branch feat/batched-update-ux-diagnostics: BUG-012 gh.exe suppression (Windows CREATE_NO_WINDOW) + FEAT-004 first functional slice (local allowlisted technical context preview with opt-out and explicit consent prior to private GitHub submission).
+- Diagnostic first slice includes app version, OS family/release, runtime and UTC timestamp only. Full event logs and telemetry-specific aggregates are NOT implemented. FEAT-003 screenshots Ctrl+V and signed executable self-update still open. No user test statuses changed by these code edits.
+- Release policy: accumulate ordinary bugs and meaningful features; no more routine microrelease. v0.8.3 remains latest published.
+
 ## BUG-014 — Windows user acceptance complete (12 Dec 2026)
 
 - **4/4 PASS**, no errors: Ctrl+A all three fields (Russian + English), Ctrl+V replaces selection exactly once, right-click «Выделить всё». [BUG-014 / Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20) closed after real user acceptance of v0.8.3.
