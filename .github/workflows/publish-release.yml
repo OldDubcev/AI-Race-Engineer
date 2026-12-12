@@ -106,16 +106,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $v = (Get-Content 'app/version.json' -Raw | ConvertFrom-Json).version
           $zip = "AI-Race-Engineer-v${v}-Windows-portable.zip"
-          $readme = @"
-          AI Race Engineer v$v - Windows 11 portable application
-          1. Extract the entire ZIP into a folder, not only the .exe.
-          2. Run AI Race Engineer.exe. No BAT/CMD and no Python installation required.
-          3. Your personal data is saved at %LOCALAPPDATA%\AI Race Engineer\Data
-          4. To import the pilot exported from a different PC, open the garage and use Import profile ZIP.
-          5. This EXE is not Authenticode-signed. It may show a SmartScreen warning.
-          6. Do not copy private ZIPs/SQLite into the program folder or commit them to GitHub.
-          7. The signed source update bundle remains managed by Version Manager separately.
-          "@
+          $readme = @(
+            "AI Race Engineer v$v - Windows 11 portable application"
+            '1. Extract the entire ZIP into a folder, not only the .exe.'
+            '2. Run AI Race Engineer.exe. No BAT/CMD and no Python installation required.'
+            '3. Your personal data is saved at %LOCALAPPDATA%\AI Race Engineer\Data'
+            '4. To import a profile from another PC, open the garage and use Import profile ZIP.'
+            '5. This EXE is not Authenticode-signed. It may show a SmartScreen warning.'
+            '6. Do not copy personal ZIP/SQLite files into the app folder or upload them to GitHub.'
+            '7. The signed source update bundle remains managed by Version Manager separately.'
+          ) -join [Environment]::NewLine
           Set-Content -Path 'out/windows-exe/dist/AI Race Engineer/README-PORTABLE.txt' -Value $readme -Encoding UTF8
           Compress-Archive -Path 'out/windows-exe/dist/AI Race Engineer' -DestinationPath $zip -CompressionLevel Optimal
           $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
