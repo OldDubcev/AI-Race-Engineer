@@ -1,6 +1,6 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "sha256": {
     "race.py": "5f254123f656fa6549b1e8f0fa0e88d6ef1064ca4c62df1bcebe274c3ac24629",
     "README.txt": "8b4a1e2cf96d23e48678fd66b4fbdabbec84c5e9e41ef667dde17dccb7b2d7a2",
@@ -10,5 +10,5 @@
     "strategy.py": "abfd67e2292dc62bf4e976e6cdbcbe48097c85bdf14675fc43c22f79682946f6"
   },
   "data_schema": 1,
-  "release_notes": "Исправлено отображение версии: заголовок приложения и Race Control теперь читают номер из version.json. Данные и стратегические алгоритмы не изменены."
+  "release_notes": "Исправлены ошибки обновления на Windows: UTF-8 при чтении метаданных версии (BUG-003) и безопасное закрытие Tkinter при запуске независимого установщика (BUG-004). Менеджер версий 1.5.1. Стратегия и телеметрия не изменены."
 }
