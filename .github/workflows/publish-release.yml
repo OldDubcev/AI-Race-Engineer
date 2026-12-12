@@ -95,8 +95,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-smoke-test'
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-          & 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe' --healthcheck
-          if ($LASTEXITCODE -ne 0) { throw "Portable EXE healthcheck failed: $LASTEXITCODE" }
+          $exe = (Resolve-Path 'out/windows-exe/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "EXE smoke check failed: $($check.ExitCode)" }
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
             throw 'Healthcheck must not initialize a user profile database'
           }
