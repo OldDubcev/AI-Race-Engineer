@@ -1,4 +1,4 @@
-## v0.8.0 — Race Control & Windows portable EXE (candidate; not released)
+## v0.8.0 — Race Control & Windows portable EXE (released; user acceptance pending)
 
 - Race Control dashboard: visible LIVE UDP / Replay source and refreshed main telemetry header, without altering calculations or recording ownership.
 - Windows PyInstaller onedir GUI EXE without Python/BAT/CMD; CI healthcheck before UI initialization; separate portable ZIP and SHA-256 release attachments.
