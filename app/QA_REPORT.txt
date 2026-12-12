@@ -1,0 +1,1 @@
+PASS: Python compilation; Linux Xvfb real Antonelli replay start, pause, seek +10s, persistent panel on three tabs, return LIVE. Windows and Bahrain pending.

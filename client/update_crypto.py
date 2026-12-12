@@ -1,0 +1,101 @@
+"""Signed GitHub Release validation. Production trust pins live only on this PC.
+
+No network code and no code execution occurs in this module.
+"""
+import base64
+import hashlib
+import json
+import pathlib
+import stat
+import zipfile
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+ASSET = 'AI-Race-Engineer.bundle.zip'
+MANIFEST = 'are-release.json'
+APP_FILES = frozenset({'version.json','race.py','storage.py','replay.py','strategy.py','README.txt','QA_REPORT.txt'})
+BUNDLE_FILES = frozenset({'app.areupdate','manager.py','update_center.py','update_crypto.py','update_worker.py','release_history.json'})
+MAX_BUNDLE = 20 * 1024 * 1024
+MAX_UNPACKED = 28 * 1024 * 1024
+
+class UpdateError(RuntimeError):
+    pass
+
+def canonical(d):
+    return json.dumps(d,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf-8')
+
+def sha256(path):
+    h=hashlib.sha256()
+    with pathlib.Path(path).open('rb') as f:
+        for part in iter(lambda:f.read(1024*1024),b''):
+            h.update(part)
+    return h.hexdigest()
+
+def validate_manifest(raw, trusted_keys, expected_tag):
+    try:
+        if len(raw)>128*1024: raise ValueError('manifest too large')
+        d=json.loads(raw); signed=d['signed']
+        if set(d)!={'signed','signature'} or set(signed)!={'product','tag','filename','sha256','size','key_id','data_schema','min_manager'}:
+            raise ValueError('schema')
+        if signed['product']!='AI Race Engineer' or signed['tag']!=expected_tag or signed['filename']!=ASSET: raise ValueError('identity')
+        if not isinstance(signed['tag'],str) or not __import__('re').fullmatch(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)',signed['tag']): raise ValueError('tag')
+        if type(signed['size']) is not int or not 1<=signed['size']<=MAX_BUNDLE: raise ValueError('size')
+        if signed['data_schema']!=1 or signed['min_manager'] != '1.5': raise ValueError('compatibility')
+        if not isinstance(signed['sha256'],str) or len(signed['sha256'])!=64 or any(c not in '0123456789abcdef' for c in signed['sha256']): raise ValueError('sha')
+        key=trusted_keys[signed['key_id']]
+        if len(key)!=32: raise ValueError('key')
+        sig=base64.b64decode(d['signature'],validate=True)
+        if len(sig)!=64: raise ValueError('signature length')
+        Ed25519PublicKey.from_public_bytes(key).verify(sig,canonical(signed))
+        return signed
+    except (ValueError,TypeError,KeyError,UnicodeError,InvalidSignature) as exc:
+        raise UpdateError('Подлинность или совместимость обновления не подтверждена') from exc
+
+def _read_zip(data, expected, limit):
+    import io
+    try:
+        with zipfile.ZipFile(io.BytesIO(data),'r') as z:
+            items=z.infolist()
+            names=[x.filename for x in items]
+            if set(names)!=expected or len(items)!=len(expected): raise ValueError('wrong file list')
+            if sum(x.file_size for x in items)>limit: raise ValueError('zip bomb')
+            for i in items:
+                if i.is_dir() or i.flag_bits & 1 or i.file_size>limit or '/' in i.filename or '\\' in i.filename or (i.create_system==3 and stat.S_ISLNK(i.external_attr>>16)):
+                    raise ValueError('unsafe file')
+            return {name:z.read(name) for name in names}
+    except (zipfile.BadZipFile,RuntimeError,ValueError,KeyError) as exc:
+        raise UpdateError('Внутренняя структура архива недопустима') from exc
+
+def validate_bundle(path,manifest_raw,trusted_keys,tag):
+    p=pathlib.Path(path)
+    signed=validate_manifest(manifest_raw,trusted_keys,tag)
+    if not p.is_file() or p.is_symlink() or p.stat().st_size!=signed['size'] or sha256(p)!=signed['sha256']:
+        raise UpdateError('Повреждён загруженный пакет обновления')
+    files=_read_zip(p.read_bytes(),BUNDLE_FILES,MAX_UNPACKED)
+    app=_read_zip(files['app.areupdate'],APP_FILES,MAX_UNPACKED)
+    try:
+        meta=json.loads(app['version.json'])
+        if meta['product']!='AI Race Engineer' or meta['version']!=tag[1:] or meta.get('data_schema',1)!=1: raise ValueError('app metadata')
+        if set(meta['sha256'])!=APP_FILES-{'version.json'}: raise ValueError('app hash listing')
+        for name,h in meta['sha256'].items():
+            if hashlib.sha256(app[name]).hexdigest()!=h:raise ValueError('app hash mismatch '+name)
+        for name in files:
+            if name.endswith('.py'): compile(files[name],name,'exec')
+        for name in app:
+            if name.endswith('.py'): compile(app[name],name,'exec')
+        notes=json.loads(files['release_history.json'])
+        if not isinstance(notes,dict): raise ValueError('release notes')
+    except (ValueError,KeyError,TypeError,UnicodeDecodeError) as exc:
+        raise UpdateError('Внутренняя проверка обновления не пройдена') from exc
+    return {'signed':signed,'manager_files':{k:v for k,v in files.items() if k!='app.areupdate'},'app_files':app,'notes':notes}
+
+def load_trusted_keys(path):
+    try:
+        obj=json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
+        if set(obj)!={'primary'}: raise ValueError('unexpected trusted keys')
+        keys={name:base64.b64decode(value,validate=True) for name,value in obj.items()}
+        if any(len(v)!=32 for v in keys.values()):raise ValueError('public key length')
+        return keys
+    except (OSError,ValueError,TypeError,KeyError) as exc:
+        raise UpdateError('Нет корректного доверенного ключа выпуска. Выполните настройку GitHub.') from exc
