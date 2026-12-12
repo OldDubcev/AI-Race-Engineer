@@ -8,6 +8,14 @@
 - Keep your backup while checking the new release. Don't run two Race Engineer processes on the same Data folder.
 - Install signed v0.7.0 via Version Manager.
 
+## v0.7.3 additional acceptance checks (pending signed release)
+
+1. Set independent profile title `TOP F1 Career`, keep pilot `Никита`, engineer unchanged; restart and verify names/UUID/owned races.
+2. Export this profile, verify title/identity and old race in the ZIP after importing on a temporary clean profile store. The v2 archive must retain title. Older are-profile-v1 ZIPs must also import.
+3. Open large Bahrain Replay via «Смотреть гонку»; the UI must remain responsive and show shared loading dialog. Validate laps 17/27 VERSTAPPEN and Flashback state remain unchanged.
+4. Check Replay recording ZIP and Legacy ZIP import/export show the same modal and never block the UI. Do not delete the original profile or test with the sole copy of a race.
+5. Keep remaining duplicate merge, damaged archive and temporary-profile recovery checks open. No artificial memory / engineer history claim.
+
 ## v0.7.2 additional focused checks
 
 1. Export a large ZIP (previously ~700 MB) and confirm the GUI remains responsive, shows truthful stages and finishes or displays an error. Measure time and resulting ZIP size; do not assume speed gain without a benchmark.
