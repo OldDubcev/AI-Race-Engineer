@@ -7,7 +7,8 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 - **Latest user-accepted app:** `v0.6.1` (user confirmed 5/5 profile-management checks); **latest signed release:** `v0.7.0` Profile Data & Migration (Windows user acceptance pending) — live telemetry, Replay, initial Strategy Intelligence, fixed participant names.
 - **Version Manager:** signed automatic updates from this private GitHub repo, Windows user-tested.
 - **v0.6.x accepted:** offline UUID profiles and individual engineers, owned new recordings, opt-in unassigned Legacy archive, dark UI shell, exact-name reversible deletion and engineer personality descriptions. True AI memory still does not exist.
-- **v0.7.0 published:** non-destructive ownership of legacy SQLite and per-profile ZIP exports/imports (preserve/copy/merge), with user acceptance still pending. Internal screen redesign follows in separate releases.
+- **v0.7.0 published:** non-destructive ownership of legacy SQLite and per-profile ZIP exports/imports (preserve/copy/merge). Windows user acceptance is **partially complete: 12/23 checks passed**, covering persistence, Legacy assignment and personal Replay. Export was not discoverable in the profile screen, blocking portability checks.
+- **v0.7.1 proposed patch (not released):** colocates personal-profile ZIP export/import in «Ваш гараж / Профили»; Replay retains Legacy-recording controls. Signed packaging, real Windows acceptance and release are still pending.
 - **v1.0 goal:** fully offline and free local race engineer with personal memory, Russian voice, complete weekend support, strategy and coaching. Many components are not yet implemented and require real validation.
 
 ## Product documents
@@ -17,7 +18,7 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 - [**v0.6.0 user acceptance checklist**](docs/PROFILE_ACCEPTANCE_V060.md)
 - [**v0.6.1 deletion + engineer persona acceptance checklist**](docs/PROFILE_MANAGEMENT_V061.md)
 - [**v0.7.0 profile data architecture**](docs/PROFILE_DATA_V070.md)
-- [**v0.7.0 acceptance checklist**](docs/PROFILE_ACCEPTANCE_V070.md)
+- [**v0.7.0 / proposed v0.7.1 acceptance checklist**](docs/PROFILE_ACCEPTANCE_V070.md)
 - [**Profile & personal engineer design**](docs/PROFILE_ARCHITECTURE.md)
 - [**Game context, career car development & future F1 compatibility**](docs/GAME_CONTEXT_AND_COMPATIBILITY.md)
 - [**Setup Engineering — free-practice tuning and telemetry-guided A/B tests**](docs/SETUP_ENGINEERING.md)
