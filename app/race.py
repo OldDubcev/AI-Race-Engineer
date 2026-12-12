@@ -8,7 +8,7 @@ from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
 from ui.profile_transfer import run_operation
 from ui.bug_report import show_report_dialog
-from qol import PacketHealth, last_completed_lap, lap_text
+from qol import PacketHealth, completed_lap_index, lap_text
 from bookmarks import read as read_bookmarks, add as add_bookmark, delete as delete_bookmark, BookmarkError
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
@@ -83,7 +83,7 @@ if identity is None:
 r.deiconify()
 
 def select_identity():
- global identity,archive,replay_active,playing,replay_state,replay_rows,replay_times,uid,idx,registered_paths,analysis_cache,baseline,delta,safety,last,logged,count
+ global identity,archive,replay_active,playing,replay_state,replay_rows,replay_times,replay_lap_summaries,uid,idx,registered_paths,analysis_cache,baseline,delta,safety,last,logged,count
  if archive.db:
   messagebox.showwarning('Смена профиля','Сначала завершите приложение и текущую запись. Владелец начатой сессии не меняется.')
   return
@@ -96,12 +96,12 @@ def select_identity():
  identity=chosen
  identity_label.configure(text=identity_text(identity))
  if chosen.profile_id != previous:
-  replay_active=False;playing=False;replay_state=None;replay_rows=[];replay_times=[]
+  replay_active=False;playing=False;replay_state=None;replay_rows=[];replay_times=[];replay_lap_summaries=[]
   archive=Archive(profile_store.recording_dir(identity.profile_id,create=True))
   registered_paths=set()
   uid=None;idx=None;baseline=None;delta=None;safety=0;last=0;logged=0;count=0;analysis_cache=None
   data.clear();stamps.clear();field.clear();fieldstamps.clear();captured.clear()
-  live_rows.clear()
+  live_rows.clear();live_lap_summaries.clear()
   refresh()
   render_player()
  status.configure(text='ОЖИДАНИЕ',fg=B)
@@ -129,9 +129,9 @@ healthtext=lab(health,'—',15,FG,BG);healthtext.pack(fill='x',padx=18,pady=8)
 analysistext=lab(health,'Ожидание полного круга',15,FG,BG);analysistext.pack(fill='x',padx=18,pady=12)
 lap_summary_label=lab(health,'ПОСЛЕДНИЙ ЗАВЕРШЁННЫЙ КРУГ: нет данных',12,B,BG)
 lap_summary_label.pack(fill='x',padx=18,pady=8)
-field={};fieldstamps={};baseline=None;delta=None; live_rows=[]; live_clock=0; pending_rewind=None; analysis_cache=None; safety=0
+field={};fieldstamps={};baseline=None;delta=None; live_rows=[]; live_lap_summaries=[]; live_clock=0; pending_rewind=None; analysis_cache=None; safety=0
 packet_health=PacketHealth()
-archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); replay_rows=[]; replay_active=False; replay_state=None
+archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); replay_rows=[]; replay_lap_summaries=[]; replay_active=False; replay_state=None
 registered_paths=set()
 replay_tab=tk.Frame(nb,bg=BG);nb.add(replay_tab,text='04 / RACE REPLAY')
 lab(replay_tab,'RACE REPLAY  /  МОИ ЗАЕЗДЫ И LEGACY',20,B,BG).pack(fill='x',padx=20,pady=16)
@@ -208,7 +208,7 @@ def seek(v):
  if replay_active and replay_rows:
   replay_clock=max(replay_times[0],min(replay_times[-1],float(v)+replay_times[0]));replay_index=max(0,bisect.bisect_right(replay_times,replay_clock)-1);replay_state=replay_rows[replay_index][1];replay_last=time.monotonic();render_player()
 def open_replay(path=None):
- global replay_rows,replay_active,replay_path,playing,replay_times,replay_name
+ global replay_rows,replay_active,replay_path,playing,replay_times,replay_name,replay_lap_summaries
  if path is None:
   i=selection.current()
   if i<0:messagebox.showinfo('Replay','Выберите запись');return
@@ -229,7 +229,7 @@ def open_replay(path=None):
    load(path,True))[1])
  except Exception as e:messagebox.showerror('Race Replay',str(e));return
  if not rows:messagebox.showinfo('Race Replay','В записи нет кадров');return
- replay_path=path;replay_rows=rows;replay_times=[x[0] for x in rows];replay_name=next((x[1].split(' | ')[0] for x in choices if x[0]==pathlib.Path(path)),pathlib.Path(path).stem);replay_active=True;playing=True
+ replay_path=path;replay_rows=rows;replay_lap_summaries=completed_lap_index(rows);replay_times=[x[0] for x in rows];replay_name=next((x[1].split(' | ')[0] for x in choices if x[0]==pathlib.Path(path)),pathlib.Path(path).stem);replay_active=True;playing=True
  slider.config(state='normal',to=max(.001,replay_times[-1]-replay_times[0]));slider.set(0);seek(0);refresh_bookmarks();nb.select(body)
 def browse():
  p=filedialog.askopenfilename(initialdir=RECORDINGS,filetypes=[('Запись гонки SQLite','*.sqlite')])
@@ -476,11 +476,11 @@ def tick():
      status.config(text='ОШИБКА ЗАПИСИ',fg=COLORS['danger'])
      messagebox.showerror('Защита профиля','Не удалось закрепить запись за выбранным пилотом. Приём UDP остановлен.\n'+str(e))
      break
-   if (uid,idx)!=(b[7:15],b[27]):live_rows.clear();pending_rewind=None;safety=0;data.clear();stamps.clear();field.clear();fieldstamps.clear();captured.clear();baseline=None;delta=None;tick.boundary=False;uid,idx=b[7:15],b[27];logged=0
+   if (uid,idx)!=(b[7:15],b[27]):live_rows.clear();live_lap_summaries.clear();pending_rewind=None;safety=0;data.clear();stamps.clear();field.clear();fieldstamps.clear();captured.clear();baseline=None;delta=None;tick.boundary=False;uid,idx=b[7:15],b[27];logged=0
    live_clock=struct.unpack_from("<f",b,15)[0]
    event=rewind(b)
    if event:
-    pending_rewind=event[1];live_rows[:]=[x for x in live_rows if x[0]<pending_rewind];safety=live_rows[-1][1]["data"].get("safety",0) if live_rows else 0;data.clear();stamps.clear();baseline=None;delta=None;tick.boundary=False
+    pending_rewind=event[1];live_rows[:]=[x for x in live_rows if x[0]<pending_rewind];live_lap_summaries[:]=completed_lap_index(live_rows);safety=live_rows[-1][1]["data"].get("safety",0) if live_rows else 0;data.clear();stamps.clear();baseline=None;delta=None;tick.boundary=False
    elif pending_rewind is not None and live_clock<=pending_rewind+1:pending_rewind=None
    if b[6]==3 and b[29:33]==b"SCAR" and len(b)>34:safety=0 if b[34]==3 else b[33]
    count+=1;last=now;d=decode(b)
@@ -501,7 +501,7 @@ def tick():
  fresh["safety"]=safety
  livefield=dict(field) if now-last>=2 else {k:v for k,v in field.items() if now-fieldstamps[k]<(float('inf') if k=='names' else 3)}
  if fresh and now-last<2 and now-logged>=1 and archive.db and pending_rewind is None:
-  state=dict(data=fresh,field=livefield,idx=idx,delta=delta);archive.snapshot(now,state);live_rows.append((live_clock,state));logged=now
+  state=dict(data=fresh,field=livefield,idx=idx,delta=delta);archive.snapshot(now,state);live_rows.append((live_clock,state));live_lap_summaries[:]=completed_lap_index(live_rows);logged=now
  live_data=fresh
 
  if replay_active and replay_state:
@@ -531,7 +531,8 @@ def tick():
    else:delta=None;tick.boundary=False
    baseline=cur
  shown_delta=replay_state.get('delta') if replay_active and replay_state else delta
- current_lap=last_completed_lap(replay_rows, replay_index) if replay_active else last_completed_lap(live_rows)
+ current_lap=(replay_lap_summaries[replay_index] if replay_active and replay_lap_summaries else
+              live_lap_summaries[-1] if live_lap_summaries else None)
  lap_summary_label.config(text=lap_text(current_lap,ms))
 
 
