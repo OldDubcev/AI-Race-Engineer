@@ -49,7 +49,9 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(a['tyres']['pp_per_lap'],[2.0]*4)
         self.assertGreater(a['tyres']['to_reference_laps'],1)
         self.assertLess(a['fuel']['forecast_kg'],50)
-        self.assertIn('Владимир:',analyse(rows))
+        self.assertIn('Инженер:',analyse(rows))
+        self.assertIn('Алекс:',analyse(rows,'Алекс'))
+        self.assertNotIn('Владимир:',analyse(rows,'Алекс'))
 
     def test_green_fuel_independent_from_same_compound_pit(self):
         x=laps(10)
