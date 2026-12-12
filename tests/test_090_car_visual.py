@@ -1,0 +1,59 @@
+"""Car-centric live dashboard integration and wheel-order safeguards."""
+from pathlib import Path
+import sys
+import tkinter as tk
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from ui.car_schematic_090 import CarSchematic090, wheel_fields
+from ui.live_screens_090 import RaceControl090
+
+
+class CarWheelMappingTests(unittest.TestCase):
+    def test_f1_packet_order_rearranged_into_visual_front_rear(self):
+        car = {"compound": "Soft", "age": 2,
+               "wear": (13.1, 13.6, 12.1, 12.6),
+               "surface": (81, 83, 82, 85),
+               "inner": (89, 91, 90, 92)}
+        mapped = wheel_fields(car)
+        self.assertEqual([x["label"] for x in mapped], ["ПЛ", "ПП", "ЗЛ", "ЗП"])
+        self.assertEqual([x["wear"] for x in mapped], [12.1, 12.6, 13.1, 13.6])
+        self.assertEqual([x["surface"] for x in mapped], [82, 85, 81, 83])
+        self.assertEqual([x["inner"] for x in mapped], [90, 92, 89, 91])
+        self.assertTrue(all(x["compound"] == "Soft" for x in mapped))
+
+    def test_missing_fields_never_invent_wheel_values(self):
+        rows = wheel_fields({"wear": (5, 6), "age": None})
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(x["wear"] is None for x in rows))
+        self.assertTrue(all(x["surface"] is None for x in rows))
+
+
+class CarTkTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+            self.root.withdraw()
+        except tk.TclError:
+            self.skipTest("Desktop display unavailable")
+        self.addCleanup(self.root.destroy)
+
+    def test_screen_updates_real_widgets_and_car_without_fake_fallback(self):
+        view = RaceControl090(self.root)
+        view.pack(fill="both", expand=True)
+        self.assertIsInstance(view.car_view, CarSchematic090)
+        state = {"source": "live-f1-25",
+                 "car": {"speed": 269, "gear": 6, "rpm": 11918,
+                         "compound": "Soft", "age": 2,
+                         "wear": (13.1, 13.6, 12.1, 12.6)}}
+        view.render(state, simulated=True)
+        self.assertIn("269", view.values["speed"][0].cget("text"))
+        self.assertEqual(view.car_view.car["wear"], (13.1, 13.6, 12.1, 12.6))
+        self.assertIn("СИМУЛЯЦИЯ", view.state.cget("text"))
+        view.render({"source":"unavailable"}, simulated=True)
+        self.assertEqual(view.values["speed"][0].cget("text"), "—")
+        self.assertEqual(view.car_view.car, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
