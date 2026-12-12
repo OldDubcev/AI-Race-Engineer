@@ -191,6 +191,8 @@ def _inspect_archive(source):
             if len(records) > MAX_FILES or set(names) != {
                     'manifest.json'} | {r['path'] for r in records}:
                 raise PortabilityError('Несовпадение списка файлов')
+            if len({r['path'] for r in records}) != len(records):
+                raise PortabilityError('Дублирующиеся записи в манифесте')
             for item in records:
                 if set(item) != {'path', 'kind', 'original', 'session', 'sha256', 'size'}:
                     raise PortabilityError('Неверные поля записи')
@@ -210,6 +212,12 @@ def _inspect_archive(source):
         if isinstance(exc, PortabilityError):
             raise
         raise PortabilityError('ZIP-профиль повреждён или несовместим') from exc
+
+
+def inspect_profile_archive(source):
+    """Display identity and count before making a user-controlled import choice."""
+    person, records = _inspect_archive(source)
+    return person, len(records)
 
 
 def import_profile_archive(store, source, mode='preserve', target_profile_id=None):
