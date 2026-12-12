@@ -108,7 +108,7 @@ class TestAutoUpdate(unittest.TestCase):
         mocked=[{'tag_name':TEST_TAG,'prerelease':False,'assets':[{'name':uc.ASSET},{'name':uc.MANIFEST}]},{'tag_name':'v0.5.0','draft':True},{'tag_name':'v0.4.4','prerelease':True,'assets':[{'name':uc.ASSET},{'name':uc.MANIFEST}]}]
         with mock.patch.object(center,'run_gh',return_value=json.dumps(mocked).encode()):
             self.assertEqual(center.find_update('v0.4.0')['tag'],TEST_TAG)
-            self.assertEqual(center.find_update('v0.4.0','preview')['tag'],'v0.4.4')
+            self.assertEqual(center.find_update('v0.4.0','preview')['tag'],max((TEST_TAG,'v0.4.4'),key=center.version))
     def test_no_update(self):
         with mock.patch.object(center,'run_gh',return_value=b'[]'):self.assertIsNone(center.find_update(TEST_TAG))
     def test_stage_download_mock(self):
