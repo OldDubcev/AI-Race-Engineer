@@ -1,0 +1,47 @@
+"""Static UI guardrails for v0.6.0; GUI appearance awaits Windows user acceptance."""
+import ast
+import pathlib
+import sys
+import unittest
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+APP=ROOT/'app'
+
+
+class ProfileShellTests(unittest.TestCase):
+    def test_ui_python_modules_compile(self):
+        for name in ('profiles.py','ui/__init__.py','ui/theme.py','ui/onboarding.py','race.py'):
+            path=APP/name
+            with self.subTest(path=name):
+                compile(path.read_text(encoding='utf-8'),str(path),'exec')
+    def test_engineer_not_hardcoded_in_strategy(self):
+        source=(APP/'strategy.py').read_text(encoding='utf-8')
+        self.assertNotIn("'Владимир:'",source)
+        self.assertIn("def analyse(rows, engineer_name=",source)
+        race=(APP/'race.py').read_text(encoding='utf-8')
+        self.assertIn("identity.engineer_name",race)
+    def test_legacy_not_shown_until_user_opts_in(self):
+        src=(APP/'race.py').read_text(encoding='utf-8')
+        self.assertIn("legacy_visible=False",src)
+        self.assertIn("if legacy_visible:",src)
+        self.assertIn("text='Показать Legacy'",src)
+        self.assertIn("if pathlib.Path(path).resolve().parent not in allowed:",src)
+    def test_recording_owner_guard_before_storing_snapshot(self):
+        src=(APP/'race.py').read_text(encoding='utf-8')
+        self.assertIn("profile_store.register_recording(identity.profile_id,archive.path",src)
+        self.assertIn("if archive.db:",src)
+        self.assertIn("archive=Archive(profile_store.recording_dir(identity.profile_id,create=True))",src)
+    def test_design_token_contract(self):
+        sys.path.insert(0,str(APP))
+        from ui.theme import COLORS
+        self.assertEqual(len(COLORS),11)
+        for key in ('background','surface','surface_high','border','text','muted','blue','success','warning','danger'):
+            self.assertRegex(COLORS[key],r'^#[0-9a-f]{6}$')
+    def test_no_fake_rnd_or_ai(self):
+        shell=(APP/'ui/onboarding.py').read_text(encoding='utf-8')
+        self.assertIn('Характер (будущие реплики)',shell)
+        self.assertNotIn('chatgpt',shell.lower())
+        self.assertNotIn('api_key',shell.lower())
+
+
+if __name__=='__main__':unittest.main()

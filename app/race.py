@@ -3,6 +3,9 @@ from tkinter import ttk, filedialog, messagebox
 from replay import Archive, load, library, rewind, merge_participant_names
 from storage import RECORDINGS, export_profile, import_profile
 from strategy import analyse
+from profiles import ProfileStore, ProfileError
+from ui.theme import configure_theme, header, identity_text, COLORS
+from ui.onboarding import choose_profile
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -52,12 +55,48 @@ if '--test' in sys.argv:
    a=json.loads(line);d=decode(bytes.fromhex(a['hex']));print(a['key'],d,field_packet(bytes.fromhex(a['hex'])))
  assert decode(b'')=={}
  sys.exit()
-BG='#0b1019';P='#151e2c';FG='#edf3ff';M='#91a2bc';B='#719aff';G='#55d6a0'
-r=tk.Tk();r.title(f'AI Race Engineer | {APP_VERSION}');r.geometry('1200x780');r.minsize(940,650);r.configure(bg=BG)
-def lab(f,t='',size=11,color=FG,bg=P):return tk.Label(f,text=t,font=('Segoe UI',size),fg=color,bg=bg,anchor='w')
-head=tk.Frame(r,bg=BG);head.pack(fill='x',padx=22,pady=14);lab(head,'AI  /  RACE ENGINEER',24,FG,BG).pack(side='left');status=lab(head,'ОЖИДАНИЕ',12,B,BG);status.pack(side='right')
-lab(r,f'RACE CONTROL     /     F1 2026     /     {APP_VERSION}',10,M,BG).pack(fill='x',padx=24)
-style=ttk.Style();style.theme_use('clam');style.configure('TNotebook',background=BG,borderwidth=0);style.configure('TNotebook.Tab',background=P,foreground=FG,padding=(18,9));style.map('TNotebook.Tab',background=[('selected','#294778')]);style.configure('Treeview',background=P,fieldbackground=P,foreground=FG,rowheight=25,borderwidth=0);style.configure('Treeview.Heading',background='#263650',foreground=FG,font=('Segoe UI',10,'bold'))
+BG=COLORS['background'];P=COLORS['surface'];FG=COLORS['text'];M=COLORS['muted'];B=COLORS['blue'];G=COLORS['success']
+r=tk.Tk();r.title(f'AI Race Engineer | {APP_VERSION}');r.geometry(f'{min(1220,r.winfo_screenwidth()-80)}x{min(780,r.winfo_screenheight()-90)}');r.minsize(940,630);r.configure(bg=BG)
+style=configure_theme(r)
+try:
+ profile_store=ProfileStore()
+ r.withdraw()
+ identity=choose_profile(r,profile_store,initial=True)
+except (ProfileError,OSError) as exc:
+ r.deiconify()
+ messagebox.showerror('Профили','Безопасное открытие профилей невозможно. Данные не изменены.\n'+str(exc))
+ r.destroy()
+ sys.exit(1)
+if identity is None:
+ r.destroy()
+ sys.exit(0)
+r.deiconify()
+
+def select_identity():
+ global identity,archive,replay_active,playing,replay_state,replay_rows,replay_times,uid,idx,registered_paths,analysis_cache,baseline,delta,safety,last,logged,count
+ if archive.db:
+  messagebox.showwarning('Смена профиля','Сначала завершите приложение и текущую запись. Владелец начатой сессии не меняется.')
+  return
+ chosen=choose_profile(r,profile_store)
+ if chosen is None:return
+ previous=identity.profile_id
+ identity=chosen
+ identity_label.configure(text=identity_text(identity))
+ if chosen.profile_id != previous:
+  replay_active=False;playing=False;replay_state=None;replay_rows=[];replay_times=[]
+  archive=Archive(profile_store.recording_dir(identity.profile_id,create=True))
+  registered_paths=set()
+  uid=None;idx=None;baseline=None;delta=None;safety=0;last=0;logged=0;count=0;analysis_cache=None
+  data.clear();stamps.clear();field.clear();fieldstamps.clear();captured.clear()
+  live_rows.clear()
+  refresh()
+  render_player()
+ status.configure(text='ОЖИДАНИЕ',fg=B)
+
+def lab(f,t='',size=11,color=FG,bg=P):
+ return tk.Label(f,text=t,font=('Segoe UI',size),fg=color,bg=bg,anchor='w')
+
+status,identity_label=header(r,APP_VERSION,identity,select_identity)
 playerbar=tk.Frame(r,bg=P);playerbar.pack(side='bottom',fill='x',padx=18,pady=8)
 nb=ttk.Notebook(r);nb.pack(fill='both',expand=True,padx=18,pady=8)
 body=tk.Frame(nb,bg=BG);nb.add(body,text='01  /  БОЛИД')
@@ -71,18 +110,24 @@ lab(health,'СОСТОЯНИЕ БОЛИДА  /  предварительные �
 healthtext=lab(health,'—',15,FG,BG);healthtext.pack(fill='x',padx=18,pady=8)
 analysistext=lab(health,'Ожидание полного круга',15,FG,BG);analysistext.pack(fill='x',padx=18,pady=12)
 field={};fieldstamps={};baseline=None;delta=None; live_rows=[]; live_clock=0; pending_rewind=None; analysis_cache=None; safety=0
-archive=Archive(RECORDINGS); replay_rows=[]; replay_active=False; replay_state=None
+archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); replay_rows=[]; replay_active=False; replay_state=None
+registered_paths=set()
 replay_tab=tk.Frame(nb,bg=BG);nb.add(replay_tab,text='04 / RACE REPLAY')
-lab(replay_tab,'RACE REPLAY  /  АРХИВ ЗАЕЗДОВ',20,B,BG).pack(fill='x',padx=20,pady=16)
-replay_label=lab(replay_tab,'Выберите гонку и нажмите «Смотреть гонку». Управление доступно на всех вкладках.',12,FG,BG);replay_label.pack(fill='x',padx=20,pady=10)
+lab(replay_tab,'RACE REPLAY  /  МОИ ЗАЕЗДЫ И LEGACY',20,B,BG).pack(fill='x',padx=20,pady=16)
+replay_label=lab(replay_tab,'Сначала видны только ваши записи. Старый архив — отдельно по кнопке «Показать Legacy».',12,FG,BG);replay_label.pack(fill='x',padx=20,pady=10)
 playing=False; replay_path=None; replay_clock=0; replay_last=0; replay_times=[]; replay_index=0
 mode=tk.StringVar(value='clean'); rate=tk.StringVar(value='1')
 style.configure('TButton',background='#294778',foreground=FG,padding=8,borderwidth=0);style.map('TButton',background=[('active','#36578d')]);style.configure('TCombobox',padding=5)
-choices=[]; selection=ttk.Combobox(replay_tab,state='readonly',width=80);selection.pack(fill='x',padx=20,pady=8)
+choices=[]; legacy_visible=False; selection=ttk.Combobox(replay_tab,state='readonly',width=80);selection.pack(fill='x',padx=20,pady=8)
 def refresh():
  global choices
- choices=library(archive.root);selection['values']=[x[1] for x in choices]
+ owned=library(archive.root)
+ choices=[(path,'МОЙ ПРОФИЛЬ  /  '+label) for path,label in owned]
+ if legacy_visible:
+  choices.extend((path,'НЕ ПРИВЯЗАНО  /  '+label) for path,label in library(RECORDINGS))
+ selection['values']=[x[1] for x in choices]
  if choices:selection.current(0)
+ else:selection.set('')
 def fmt_time(t):
  t=max(0,int(t));return f'{t//60:02}:{t%60:02}'
 def render_player():
@@ -103,13 +148,16 @@ def open_replay(path=None):
   if i<0:messagebox.showinfo('Replay','Выберите запись');return
   path=choices[i][0]
  if archive.db and pathlib.Path(path)==archive.path:messagebox.showinfo('Replay','Дождитесь завершения записи текущей сессии.');return
+ allowed={archive.root.resolve(),RECORDINGS.resolve()}
+ if pathlib.Path(path).resolve().parent not in allowed:
+  messagebox.showerror('Replay','Можно открывать записи текущего профиля и старый непривязанный архив.');return
  try:rows=load(path,True)
  except Exception as e:messagebox.showerror('Race Replay',str(e));return
  if not rows:messagebox.showinfo('Race Replay','В записи нет кадров');return
  replay_path=path;replay_rows=rows;replay_times=[x[0] for x in rows];replay_name=next((x[1].split(' | ')[0] for x in choices if x[0]==pathlib.Path(path)),pathlib.Path(path).stem);replay_active=True;playing=True
  slider.config(state='normal',to=max(.001,replay_times[-1]-replay_times[0]));slider.set(0);seek(0);nb.select(body)
 def browse():
- p=filedialog.askopenfilename(initialdir=archive.root,filetypes=[('Запись гонки SQLite','*.sqlite')])
+ p=filedialog.askopenfilename(initialdir=RECORDINGS,filetypes=[('Запись гонки SQLite','*.sqlite')])
  if p:open_replay(p)
 def live():
  global replay_active,playing
@@ -140,22 +188,29 @@ def export():
 ttk.Button(replay_tab,text='▶ Смотреть гонку',command=open_replay).pack(fill='x',padx=20,pady=12)
 selection.bind('<Return>',lambda e:open_replay())
 buttons=tk.Frame(replay_tab,bg=BG);buttons.pack(fill='x',padx=20)
-for title,cmd in [('Обновить архив',refresh),('Импорт SQLite',browse),('Экспорт ZIP',export),('Папка записей',lambda:os.startfile(str(RECORDINGS)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
+def toggle_legacy():
+ global legacy_visible
+ legacy_visible=not legacy_visible
+ legacy_button.config(text='Скрыть Legacy' if legacy_visible else 'Показать Legacy')
+ refresh()
+legacy_button=ttk.Button(buttons,text='Показать Legacy',command=toggle_legacy)
+legacy_button.pack(side='left',padx=3)
+for title,cmd in [('Обновить архив',refresh),('Открыть Legacy SQLite',browse),('Экспорт ZIP',export),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
 def profile_export():
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
  if p:
   try:
    if archive.db:archive.db.commit()
-   export_profile(p);messagebox.showinfo('Профиль','Архив сохранён')
+   export_profile(p);messagebox.showinfo('Legacy-архив','Старые непривязанные записи экспортированы. Это ещё не экспорт профиля.')
   except Exception as e:messagebox.showerror('Профиль',str(e))
 def profile_import():
  p=filedialog.askopenfilename(filetypes=[('ZIP','*.zip')])
  if p:
-  try:messagebox.showinfo('Профиль',f'Добавлено записей: {import_profile(p)}');refresh()
+  try:messagebox.showinfo('Legacy-архив',f'Добавлено непривязанных записей: {import_profile(p)}');refresh()
   except Exception as e:messagebox.showerror('Профиль',str(e))
 profile=tk.Frame(replay_tab,bg=BG);profile.pack(fill='x',padx=20)
-for title,cmd in [('Экспорт всех гонок',profile_export),('Импорт архива гонок',profile_import)]:ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
-lab(profile,str(RECORDINGS),9,M,BG).pack(side='left')
+for title,cmd in [('Экспорт Legacy-архива',profile_export),('Импорт в Legacy-архив',profile_import)]:ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
+lab(profile,'Legacy: общий непривязанный архив. Привязка гонок к профилю — в следующем релизе.',9,M,BG).pack(side='left')
 player_info=lab(playerbar,'LIVE / Ожидание телеметрии',12,FG,P);player_info.pack(fill='x',padx=10,pady=4)
 slider=tk.Scale(playerbar,from_=0,to=0,resolution=.01,orient='horizontal',command=seek,bg=P,fg=FG,highlightthickness=0,showvalue=False,troughcolor='#294778');slider.pack(fill='x',padx=10)
 controls=tk.Frame(playerbar,bg=P);controls.pack(fill='x',padx=10,pady=4)
@@ -208,7 +263,7 @@ try:
  sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);sock.bind(('0.0.0.0',20777));sock.setblocking(False)
 except OSError as e:status.config(text='ОШИБКА UDP');foot.config(text=str(e));sock=None
 def tick():
- global count,last,uid,idx,logged,baseline,delta,log,writer,live_clock,pending_rewind,analysis_cache,safety
+ global count,last,uid,idx,logged,baseline,delta,log,writer,live_clock,pending_rewind,analysis_cache,safety,sock
  now=time.monotonic()
  if sock:
   for _ in range(2000):
@@ -217,6 +272,16 @@ def tick():
    if len(b)<29 or b[:2]!=b'\xea\x07':continue
    if not any(b[7:15]):continue
    archive.add(b,now)
+   if archive.db and archive.path not in registered_paths:
+    try:
+     profile_store.register_recording(identity.profile_id,archive.path,b[7:15].hex(),int.from_bytes(b[:2],'little'),b[27])
+     registered_paths.add(archive.path)
+    except Exception as e:
+     archive.close()
+     sock.close();sock=None
+     status.config(text='ОШИБКА ЗАПИСИ',fg=COLORS['danger'])
+     messagebox.showerror('Защита профиля','Не удалось закрепить запись за выбранным пилотом. Приём UDP остановлен.\n'+str(e))
+     break
    if (uid,idx)!=(b[7:15],b[27]):live_rows.clear();pending_rewind=None;safety=0;data.clear();stamps.clear();field.clear();fieldstamps.clear();captured.clear();baseline=None;delta=None;tick.boundary=False;uid,idx=b[7:15],b[27];logged=0
    live_clock=struct.unpack_from("<f",b,15)[0]
    event=rewind(b)
@@ -267,7 +332,7 @@ def tick():
 
  key=(replay_active,id(replay_rows),replay_index) if replay_active else (False,len(live_rows),live_clock if pending_rewind is not None else 0)
  if key!=analysis_cache:
-  analysis_cache=key;analysistext.config(text=analyse(replay_rows[:replay_index+1] if replay_active else live_rows))
+  analysis_cache=key;analysistext.config(text=analyse(replay_rows[:replay_index+1] if replay_active else live_rows,identity.engineer_name))
  r.after(100,tick)
 def close():
  archive.close()

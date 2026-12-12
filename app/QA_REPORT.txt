@@ -1,14 +1,14 @@
-AI Race Engineer v0.5.2 — Strategy Intelligence Acceptance Preview
+AI Race Engineer v0.6.0 — Profile Identity & Design Foundation
 
-Linux local unit tests: 13/13 strategy-specific synthetic tests PASS. (No real race files uploaded.)
-Original Antonelli recording: SQLite integrity OK; Replay after Flashback 388 snapshots; tyre full laps 3; fuel full laps 3; fuel rate ~1.02 kg/lap; FL wear rate ~3.45 percentage points/lap; no caution flags in these 3 laps.
-Original Bahrain race recording: SQLite integrity OK; Replay after Flashback 2889 snapshots; fuel valid green laps 21; current tyre set green full laps 4; detected tyre set changes 3; observed neutralized intervals excluded 6; fuel ~1.29 kg/lap; FL wear ~3.76 percentage points/lap; finish line crossing detected, end fuel ~5.53 kg.
-These are regression descriptions, NOT calibrated strategy recommendations or evidence of correct session classification.
+Область изменений:
+- profiles.py: новый отдельный SQLite-реестр с локальными UUID пилотов и инженеров, именами/характером, записью owner для новых SQLite.
+- ui/onboarding.py: выбор профиля и настройка персонального инженера до запуска UDP.
+- ui/theme.py: общий визуальный каркас и дизайн-токены.
+- race.py: отдельные каталоги новых сессий, сохранение owner по UID и маршруту, guard переключения профилей во время записи, подпись личного инженера.
+- Replay: по умолчанию только личные гонки; старые legacy/unassigned открываются отдельной кнопкой. Старые SQLite не перемещаются и не переписываются.
 
-Known limitations: no automatic pit-window/undercut model; SC/VSC classification depends on telemetry event capture; no Windows on-user-machine validation for this release yet. Local Python code compilation and GUI strategy readout must be validated in GitHub CI and by user before Stable status.
+Без изменения формата уже существующих записей и UDP-разбора. data_schema приложения остаётся 1; реестр профилей — отдельный новый registry.sqlite user_version=1. При обнаружении незнакомой версии реестра запуск безопасно блокируется.
 
-PATCH v0.5.1 / BUG-005: F1 participant packets may shrink from 22 to 20 after retirements, while active player index remains 21. Preserve previously known names for LIVE, and rebuild per-frame cache on clean Replay retained timeline. Synthetic name tests: 7/7 PASS. Bahrain raw 3196 snapshots, clean 2889; VERSTAPPEN restored at lap 17, lap 27 and final frame. Original SQLite read-only and unmodified. Acceptance on user Windows 11 pending.
+Покрытие: unit tests профилей, безопасных путей, двух независимых инженеров, отказа присваивать legacy, UUID, владельца сессии, динамической строки инженера; набор GitHub CI Windows/Linux. Пользовательская Windows-приёмка и живой PS5-тест ещё не завершены.
 
-BUG-006: SQLite connections in Replay load() and library() are now explicitly closed. The synthetic temporary-database test exercises this and must pass on Windows CI as well as Linux.
-
-BRIDGE v0.5.2: Signed legacy v1 manifest remains accepted for first upgrade from Version Manager 1.5.1. New Version Manager 1.6 supports reviewed modular v2 app members (Python UI modules and static resources), with signature/hash/path checks. Explicitly blocks data_schema !=1. Local v1/v2 compatibility, tampering, traversal, rollback, nested install and data sentinel tests pass. Production Windows acceptance pending; no migration is performed.
+Ограничения: персональный экспорт/импорт, привязка legacy SQLite, реальные R&D/карьерные контексты, память, голоса и полный редизайн внутренних панелей НЕ реализованы. Изоляция логическая в приложении, НЕ криптографическая защита от другого пользователя Windows. Новый профиль не наследует старые заезды или память. Нельзя считать старые legacy-заезды частью личного профиля автоматически.

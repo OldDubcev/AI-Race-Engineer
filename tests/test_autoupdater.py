@@ -11,7 +11,10 @@ from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 
 
 def bundle(priv,tag=TEST_TAG):
-    app={n:(ROOT/'app'/n).read_bytes() for n in uc.APP_FILES}
+    meta=json.loads((ROOT/'app'/'version.json').read_text(encoding='utf-8'))
+    protocol=meta.get('bundle_protocol',1)
+    members=uc.APP_FILES if protocol==1 else frozenset(meta['sha256'])|{'version.json'}
+    app={n:(ROOT/'app'/n).read_bytes() for n in members}
     if tag!=TEST_TAG:
         d=json.loads(app['version.json']);d['version']=tag[1:];app['version.json']=json.dumps(d).encode()
     buf=io.BytesIO()
@@ -23,7 +26,9 @@ def bundle(priv,tag=TEST_TAG):
     with zipfile.ZipFile(buf,'w',compression=zipfile.ZIP_DEFLATED) as z:
         for n,b in files.items():z.writestr(n,b)
     pkg=buf.getvalue()
-    signed={'product':'AI Race Engineer','tag':tag,'filename':uc.ASSET,'sha256':hashlib.sha256(pkg).hexdigest(),'size':len(pkg),'key_id':'primary','data_schema':1,'min_manager':'1.5'}
+    signed={'product':'AI Race Engineer','tag':tag,'filename':uc.ASSET,'sha256':hashlib.sha256(pkg).hexdigest(),'size':len(pkg),'key_id':'primary','data_schema':1,'min_manager':'1.5' if protocol==1 else '1.6'}
+    if protocol==2:
+        signed.update(bundle_protocol=2,app_members=sorted(app),manager_members=sorted(files))
     signature=base64.b64encode(priv.sign(uc.canonical(signed))).decode()
     manifest=json.dumps({'signed':signed,'signature':signature}).encode()
     return pkg,manifest
