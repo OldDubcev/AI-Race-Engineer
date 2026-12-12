@@ -1,12 +1,19 @@
 # v0.7.0 — Windows acceptance (Profile Data & Migration)
 
-**Candidate release:** signed v0.7.0, Windows 11 user acceptance **partially completed** (12/23 interactive checks confirmed; profile ZIP transfer untested). The profile-button placement change is proposed for v0.7.1 and is not published yet. No new race required.
+**Current status:** signed v0.7.1 is installed; 19/25 expanded Windows acceptance checks completed. Export, import-as-copy, replay validation passed, while duplicate imports, merge, corrupt ZIP and restore remain untested. v0.7.2 is a candidate (not released). No new race required.
 
 ## Before install
 
 - Close AI Race Engineer and Version Manager, then back up **the whole `%LOCALAPPDATA%/AI Race Engineer/Data`** somewhere else (including `registry.sqlite` and `recordings/`), not only the two famous SQLite files.
 - Keep your backup while checking the new release. Don't run two Race Engineer processes on the same Data folder.
 - Install signed v0.7.0 via Version Manager.
+
+## v0.7.2 additional focused checks
+
+1. Export a large ZIP (previously ~700 MB) and confirm the GUI remains responsive, shows truthful stages and finishes or displays an error. Measure time and resulting ZIP size; do not assume speed gain without a benchmark.
+2. Import in copy mode again; new labels should be distinct (`Имя (копия)`, `Имя (копия 2)`), both with different UUID. Existing duplicate labels from v0.7.1 can be renamed manually with immutable IDs intact.
+3. Garage must display creation, import and last modification date and short ID. Edit a copied profile name and engineer, restart app, confirm no races move and dates persist.
+4. Check merge duplicate ZIP adds zero extra races, corrupt ZIP is rejected without damaging source, temporary profile deletion/restore and rollback safeguards. Do not remove the original pilot.
 
 ## Seven short acceptance actions
 
