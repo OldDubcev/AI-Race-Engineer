@@ -56,7 +56,7 @@ def select_all_text(widget):
     return 'break'
 
 
-def wire_text_clipboard(widget, on_image=None):
+def wire_text_clipboard(widget):
     """Explicit paste shortcut and context-menu, per editable widget."""
     def ctrl_key(event):
         # Windows physical V key = keycode 86, even on Russian layout.
@@ -69,6 +69,7 @@ def wire_text_clipboard(widget, on_image=None):
             try:
                 value = widget.clipboard_get()
             except tk.TclError:
+                on_image = getattr(widget, '_are_on_image', None)
                 if on_image is not None:
                     on_image()
                 return 'break'
@@ -126,7 +127,8 @@ def show_report_dialog(parent, version):
                          bg=c['surface'], fg=c['text'],
                          insertbackground=c['text'], relief='flat')
         field.pack(fill='x', ipady=8)
-        wire_text_clipboard(field, on_image=lambda: paste_screenshot())
+        field._are_on_image = lambda: paste_screenshot()
+        wire_text_clipboard(field)
         return field
 
     title = entry('Краткое описание *')
@@ -139,7 +141,8 @@ def show_report_dialog(parent, version):
                         insertbackground=c['text'], relief='flat',
                         font=('Segoe UI', 10))
         field.pack(fill='x')
-        wire_text_clipboard(field, on_image=lambda: paste_screenshot())
+        field._are_on_image = lambda: paste_screenshot()
+        wire_text_clipboard(field)
         return field
 
     details = body_field('Что произошло *', 5)
