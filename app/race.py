@@ -77,7 +77,7 @@ def select_identity():
  if archive.db:
   messagebox.showwarning('Смена профиля','Сначала завершите приложение и текущую запись. Владелец начатой сессии не меняется.')
   return
- chosen=choose_profile(r,profile_store)
+ chosen=choose_profile(r,profile_store,protected_profile_id=identity.profile_id)
  if chosen is None:return
  previous=identity.profile_id
  identity=chosen
