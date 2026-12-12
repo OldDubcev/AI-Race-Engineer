@@ -6,7 +6,6 @@ from strategy import analyse
 from profiles import ProfileStore, ProfileError
 from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
-from ui.profile_transfer import export_pilot,import_pilot
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -254,20 +253,9 @@ def unassign_selected_legacy():
   profile_store.unassign_legacy(identity.profile_id,path.name)
   refresh()
  except (ProfileError,OSError) as exc:messagebox.showerror('Открепить Legacy',str(exc))
-def personal_export():
- if archive.db:
-  messagebox.showwarning('Экспорт профиля','Сначала завершите текущую запись.');return
- export_pilot(r,profile_store,identity.profile_id)
-def personal_import():
- if archive.db:
-  messagebox.showwarning('Импорт профиля','Сначала завершите текущую запись.');return
- result=import_pilot(r,profile_store)
- if result:refresh()
 profile=tk.Frame(replay_tab,bg=BG);profile.pack(fill='x',padx=20,pady=(8,0))
 for title,cmd in [('Закрепить Legacy за пилотом',assign_selected_legacy),
-                  ('Открепить Legacy',unassign_selected_legacy),
-                  ('Экспорт личного профиля ZIP',personal_export),
-                  ('Импорт профиля ZIP',personal_import)]:
+                  ('Открепить Legacy',unassign_selected_legacy)]:
  ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
 legacytools=tk.Frame(replay_tab,bg=BG);legacytools.pack(fill='x',padx=20,pady=(4,0))
 for title,cmd in [('Экспорт только Legacy',profile_export),('Импорт только в Legacy',profile_import)]:
