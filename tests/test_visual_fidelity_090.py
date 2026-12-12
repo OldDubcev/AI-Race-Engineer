@@ -1,0 +1,106 @@
+"""Visual pass 2: real Tk widget and measured-Replay compatibility tests.
+
+These tests do not create user data, require GitHub Actions, or write records.
+Actual Windows screenshot approval and EXE icon verification remain manual.
+"""
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import tkinter as tk
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from ui.app_shell_090 import AppShell090
+from ui.dashboard_090 import RaceDashboard090
+from ui.navigation_icons_090 import draw_navigation_icon
+from ui.overview_model import build_overview
+from ui.overview_screen_090 import register_replay_overview
+
+
+def frame(time, lap, last=0):
+    return (time, {"data": {"lap": lap, "lastlap": last}})
+
+
+class VisualPassTwoTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+            self.root.withdraw()
+        except tk.TclError:
+            self.skipTest("No display server; GUI test requires Windows/Xvfb")
+        self.addCleanup(self.root.destroy)
+
+    def test_sidebar_uses_vector_icon_for_each_approved_screen(self):
+        shell = AppShell090(self.root)
+        self.assertEqual(len(shell._nav_icons), 7)
+        self.assertEqual(set(shell._nav_icons), set(shell._nav_buttons))
+        self.assertTrue(all(icon.type(icon.find_all()[0]) in ("line", "oval")
+                            for icon in shell._nav_icons.values()))
+        shell.select("pace")
+        self.assertEqual(shell.current_section, "pace")
+        self.assertEqual(shell._nav_icons["pace"].cget("bg"),
+                         shell._nav_rows["pace"].cget("bg"))
+
+    def test_status_pill_does_not_claim_fake_live_session(self):
+        shell = AppShell090(self.root)
+        self.assertEqual(shell.top_status.cget("text"), "Источник не подключён")
+        shell.set_source_status("REPLAY · загрузка проверенной записи…")
+        self.assertEqual(shell.top_status.cget("text"),
+                         "REPLAY · загрузка проверенной записи…")
+        self.assertEqual(shell.footer.cget("text"),
+                         "REPLAY · загрузка проверенной записи…")
+
+    def test_empty_screenshot_has_seven_cards_and_no_fabricated_numbers(self):
+        screen = RaceDashboard090(self.root)
+        self.assertEqual(len((screen.pace, screen.session, screen.compare,
+                              screen.telemetry, screen.debrief, screen.tyres,
+                              screen.summary)), 7)
+        screen._draw_pace(SimpleNamespace(widget=screen.chart, width=740, height=180))
+        chart_strings = [screen.chart.itemcget(item, "text")
+                         for item in screen.chart.find_all()
+                         if screen.chart.type(item) == "text"]
+        self.assertTrue(any("Нет подтверждённых кругов" in s for s in chart_strings))
+        self.assertEqual(screen.prepared["status"], "unavailable")
+
+    def test_verified_replay_renders_lap_line_without_fake_second_series(self):
+        model = build_overview(
+            [frame(0, 1), frame(1, 2, 92500),
+             frame(2, 3, 91000), frame(3, 4, 92000)],
+            selected_laps=(1, 2))
+        screen = RaceDashboard090(self.root, model=model)
+        self.assertEqual(screen.prepared["status"], "ready")
+        self.assertEqual(screen.prepared["count"], 3)
+        screen._draw_pace(SimpleNamespace(widget=screen.chart, width=760, height=180))
+        colors = [screen.chart.itemcget(item, "fill")
+                  for item in screen.chart.find_all()
+                  if screen.chart.type(item) == "line"]
+        from ui.design_system import PALETTE
+        self.assertEqual(colors.count(PALETTE["accent"]), 1)
+
+    def test_replay_screen_factory_preserves_full_dashboard(self):
+        class FakeShell:
+            def __init__(self):
+                self.sections = []
+            def register_screen(self, key, factory):
+                self.sections.append((key, factory))
+        shell = FakeShell()
+        model = build_overview([frame(0, 1), frame(1, 2, 91000)])
+        register_replay_overview(shell, model)
+        self.assertEqual(shell.sections[0][0], "overview")
+        widget = shell.sections[0][1](self.root)
+        self.assertIsInstance(widget, RaceDashboard090)
+        self.assertEqual(widget.prepared["count"], 1)
+
+    def test_vector_icon_draws_without_font_glyphs(self):
+        c = tk.Canvas(self.root, width=22, height=22)
+        for key in ("overview", "pace", "compare", "debrief",
+                    "tyres", "replay", "profiles"):
+            with self.subTest(key=key):
+                draw_navigation_icon(c, key)
+                self.assertGreater(len(c.find_all()), 0)
+                self.assertTrue(all(c.type(item) in ("line", "oval", "rectangle")
+                                    for item in c.find_all()))
+
+
+if __name__ == "__main__":
+    unittest.main()
