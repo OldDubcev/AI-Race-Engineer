@@ -1,21 +1,21 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "sha256": {
-    "race.py": "bbbdcdf5683b9768abee64715d28e23cd20d11ca7e80255468edb350d356cee1",
+    "race.py": "d9acc6831ff5d5412f2082cb6a9529e02e522dd3c86ba8b300499706c6a4ce8d",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
     "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
     "README.txt": "e59ce9dd37c994a570fa0a4d3f9ff868c87f823c54c902add7c46998ecc1cd94",
     "QA_REPORT.txt": "4e4416be5371d0542471e5302b41c52d388def29b6fa79d4f7b679ddf2439096",
-    "profiles.py": "b5ebabcaaa4ba20248a4e1500bf1f1f302359d46b38752a1ad78464039a00ff4",
+    "profiles.py": "fea16a216202af8601bcd90695392d5b81439688966a32e0af39d373720e7063",
     "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
     "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
-    "ui/onboarding.py": "f8957a8dfb943d7dcb900b89c0f430de849b9efc304c96dbe2ba2c5b8c0b617f",
-    "profile_portability.py": "f7f87c675485d74d1437f4e2cc1b85007bf8561113ab556fa4d459541c75550d",
-    "ui/profile_transfer.py": "6d098f2b1385c828571bbae07f5680735170633ded440f329a058c4e9324577b"
+    "ui/onboarding.py": "70370c53bfcbdf767871dd41b61b44f6f744b7169d7c3cd8cbf18df6fa6afa37",
+    "profile_portability.py": "1946f0c8071414a1bdea1edbef1699ed94f437d10d61491e8508308ce22d4402",
+    "ui/profile_transfer.py": "b29bc8811d66ffc604fcd9641ca7adec754c6505c94d5605152bad2cabf5649a"
   },
   "data_schema": 1,
-  "release_notes": "Transfer UX: фоновый экспорт/импорт ZIP с реальными этапами без блокировки Tk; понятные уникальные имена копий, дата создания/импорта/изменения и короткий ID; безопасное переименование без изменения UUID. Прежний формат архива, SQLite schema 1.",
+  "release_notes": "Replay/Legacy UX: единый отзывчивый диалог для загрузки Replay, импорта/экспорта ZIP. Название профиля отдельно от имени пилота и инженера, архив are-profile-v2 с названием, поддержка старых ZIP v1. Память инженера и история советов пока не реализованы.",
   "bundle_protocol": 2
 }
