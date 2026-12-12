@@ -1,14 +1,14 @@
-AI Race Engineer v0.6.0 — Profile Identity & Design Foundation
+AI Race Engineer v0.6.1 — QA / Profile Management & UX
 
-Область изменений:
-- profiles.py: новый отдельный SQLite-реестр с локальными UUID пилотов и инженеров, именами/характером, записью owner для новых SQLite.
-- ui/onboarding.py: выбор профиля и настройка персонального инженера до запуска UDP.
-- ui/theme.py: общий визуальный каркас и дизайн-токены.
-- race.py: отдельные каталоги новых сессий, сохранение owner по UID и маршруту, guard переключения профилей во время записи, подпись личного инженера.
-- Replay: по умолчанию только личные гонки; старые legacy/unassigned открываются отдельной кнопкой. Старые SQLite не перемещаются и не переписываются.
+Change set:
+- Existing ProfileStore registry schema remains user_version=1.
+- Additive deleted_profiles table stores UUID identity, engineer settings and session ownership rows as one JSON snapshot; deleting is one SQLite transaction. Raw recording files and their paths do not change.
+- Restore inserts original UUID identity and session rows, checks all original recording paths exist; fails closed if a file is missing or snapshot is malformed, leaving deletion tombstone intact.
+- Exact, case-sensitive full pilot name confirmation. Same-name profiles distinguish by UUID; no deletion by display name alone.
+- UI deletion dialog, recovery dialog, disabled confirm until exact typed match; switcher protects the identity currently loaded into Race Engineer.
+- Persona dropdown now shows separate descriptions and illustrative future dialogue examples.
 
-Без изменения формата уже существующих записей и UDP-разбора. data_schema приложения остаётся 1; реестр профилей — отдельный новый registry.sqlite user_version=1. При обнаружении незнакомой версии реестра запуск безопасно блокируется.
+Test scope: scenarios of wrong name, duplicate pilot names, two engineers, deletion of last profile, restore with all session links, rollback-compatible registry v1, unchanged legacy and owned SQLite bytes, tampered restoration, missing file and UI static guard.
+Windows/Linux GitHub CI and real Windows GUI acceptance pending at source-edit time.
 
-Покрытие: unit tests профилей, безопасных путей, двух независимых инженеров, отказа присваивать legacy, UUID, владельца сессии, динамической строки инженера; набор GitHub CI Windows/Linux. Пользовательская Windows-приёмка и живой PS5-тест ещё не завершены.
-
-Ограничения: персональный экспорт/импорт, привязка legacy SQLite, реальные R&D/карьерные контексты, память, голоса и полный редизайн внутренних панелей НЕ реализованы. Изоляция логическая в приложении, НЕ криптографическая защита от другого пользователя Windows. Новый профиль не наследует старые заезды или память. Нельзя считать старые legacy-заезды частью личного профиля автоматически.
+Not implemented: permanent file purge; export/import of a private pilot profile; legacy assignment; actual persona-specific generated speech; finished interior UI redesign; multi-process access lock for independent launched instances. Database-level backup remains user's responsibility until v0.7.0.
