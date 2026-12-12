@@ -1,3 +1,9 @@
+## ARE 0.9.0 FEAT-012 — минималистичный дизайн утверждён как направление
+
+Пользователь одобрил второй визуальный концепт: flat panels, нет neon/glow, упрощённый ARE monogram, боковые разделы и аналитические карточки. Техническое правило для будущих расширений — [модульный UI contract](docs/ARE_090_MODULAR_UI_CONTRACT.md) с неизменяемыми дизайн-токенами, зарегистрированными экранами и capability-gated панелями. Реализация реальных Tk widgets и Windows screenshots/QA остаются впереди; прежний `app/ui/theme.py` не меняется.
+
+---
+
 ## NEXT APPROVED PRODUCT SCOPE — ARE 0.9.0 (PLANNING ONLY)
 
 **Confirmed by user, 12 December 2026.** This is the next **AI Race Engineer (ARE) application** target, not a release already built/published. The project delivery version, ARE version and AI Race Launcher EXE version remain independent. **No implementation or binary release has begun.**
