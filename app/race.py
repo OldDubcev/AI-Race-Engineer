@@ -8,6 +8,7 @@ from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
 from ui.profile_transfer import run_operation
 from ui.bug_report import show_report_dialog
+from diagnostics import record_event
 from qol import PacketHealth, completed_lap_index, next_completed_lap, lap_text
 from bookmarks import read as read_bookmarks, add as add_bookmark, delete as delete_bookmark, rename as rename_bookmark, BookmarkError
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
@@ -131,6 +132,7 @@ lap_summary_label=lab(health,'ПОСЛЕДНИЙ ЗАВЕРШЁННЫЙ КРУГ
 lap_summary_label.pack(fill='x',padx=18,pady=8)
 field={};fieldstamps={};baseline=None;delta=None; live_rows=[]; live_lap_summaries=[]; live_clock=0; pending_rewind=None; analysis_cache=None; safety=0
 packet_health=PacketHealth()
+packet_state=None
 archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); replay_rows=[]; replay_lap_summaries=[]; replay_active=False; replay_state=None
 registered_paths=set()
 replay_tab=tk.Frame(nb,bg=BG);nb.add(replay_tab,text='04 / RACE REPLAY')
@@ -185,7 +187,7 @@ def add_replay_bookmark():
  from tkinter.simpledialog import askstring
  title=askstring('Закладка Replay','Название момента (до 80 символов):',parent=r)
  if title is None:return
- try:add_bookmark(replay_path,replay_clock,title)
+ try:add_bookmark(replay_path,replay_clock,title);record_event('REPLAY_BOOKMARK')
  except (BookmarkError,OSError) as exc:messagebox.showerror('Закладка',str(exc));return
  refresh_bookmarks()
 
@@ -259,6 +261,7 @@ def open_replay(path=None):
    load(path,True))[1])
  except Exception as e:messagebox.showerror('Race Replay',str(e));return
  if not rows:messagebox.showinfo('Race Replay','В записи нет кадров');return
+ record_event('REPLAY_OPEN')
  replay_path=path;replay_rows=rows;replay_lap_summaries=completed_lap_index(rows);replay_times=[x[0] for x in rows];replay_name=next((x[1].split(' | ')[0] for x in choices if x[0]==pathlib.Path(path)),pathlib.Path(path).stem);replay_active=True;playing=True
  slider.config(state='normal',to=max(.001,replay_times[-1]-replay_times[0]));slider.set(0);seek(0);refresh_bookmarks();nb.select(body)
 def browse():
@@ -266,7 +269,7 @@ def browse():
  if p:open_replay(p)
 def live():
  global replay_active,playing
- replay_active=False;playing=False;refresh_bookmarks();render_player()
+ replay_active=False;playing=False;record_event('REPLAY_CLOSE');refresh_bookmarks();render_player()
 def play():
  global playing,replay_last
  if not replay_active:return
@@ -485,9 +488,9 @@ data={};stamps={};captured={};count=0;last=0;uid=None;idx=None;sock=None;start=t
 log=None;writer=None
 try:
  sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);sock.bind(('0.0.0.0',20777));sock.setblocking(False)
-except OSError as e:status.config(text='ОШИБКА UDP');foot.config(text=str(e));sock=None
+except OSError as e:status.config(text='ОШИБКА UDP');foot.config(text=str(e));sock=None;record_event('UDP_ERROR')
 def tick():
- global count,last,uid,idx,logged,baseline,delta,log,writer,live_clock,pending_rewind,analysis_cache,safety,sock
+ global count,last,uid,idx,logged,baseline,delta,log,writer,live_clock,pending_rewind,analysis_cache,safety,sock,packet_state
  now=time.monotonic()
  if sock:
   for _ in range(2000):
@@ -520,6 +523,11 @@ def tick():
    field.update(fd);fieldstamps.update({k:now for k in fd})
   status.config(text='LIVE  •  2026' if now-last<2 else 'НЕТ СИГНАЛА',fg=G if now-last<2 else M)
   health_state=packet_health.status(now)
+  if health_state['state'] != packet_state:
+   kind={'LIVE':'UDP_LIVE','СИГНАЛ ПОТЕРЯН':'UDP_LOST',
+         'ОЖИДАНИЕ UDP':'UDP_WAITING'}.get(health_state['state'])
+   if kind:record_event(kind)
+   packet_state=health_state['state']
   source_indicator.config(
    text=('F1 25  •  UDP 20777  •  '+health_state['state']
          + (f"  •  {health_state['rate']:.0f} пак/с  •  {health_state['age']:.1f} с"
