@@ -1,3 +1,15 @@
+## HOTFIX — проектная поставка 2026.12.12.1 (Launcher 1.8.1)
+
+**Три независимые версии:** поставка проекта `2026.12.12.1`, основное приложение **AI Race Engineer (ARE) 0.8.4** (не изменено), **AI Race Launcher 1.8.1** (новый Windows EXE).
+
+- Исправление [BUG #39](https://github.com/OldDubcev/AI-Race-Engineer/issues/39): при запуске нового Launcher из новой папки установленный менеджер 1.7 не должен блокировать обновление; после согласия пользователя Launcher выполняет Ed25519-проверенную транзакционную миграцию к подписанному ARE v0.8.4, сохраняя Data и возможность отката.
+- [BUG #37](https://github.com/OldDubcev/AI-Race-Engineer/issues/37): в бинарнике Windows указывается FileVersion 1.8.1.0, корректное описание **AI Race Launcher**; README в ZIP теперь различает версию лаунчера и приложения.
+- **Важное ограничение:** подписанная UI-часть менеджера из v0.8.4 может отображать v1.8.0, хотя версия *бинарника Launcher* — v1.8.1. Не путать эти версии. Самообновление Launcher EXE (FEAT-001) пока не реализовано.
+- Старый релиз ARE v0.8.4 не изменён. Сохраните старую папку лаунчера и резервную копию профиля; распакуйте новый Launcher 1.8.1 в отдельную папку.
+- [Полное руководство по hotfix](docs/release-notes/delivery-2026.12.12.1.md). Реальная Windows/PS5 приёмка пока не подтверждена.
+
+---
+
 ## AI Race Engineer v0.8.4 — ARE Quality of Life & Identity
 
 **Published production release:** v0.8.4 with frozen Launcher v1.8.0. Linux/Windows CI and frozen Windows app/Launcher smoke passed. Real user acceptance on Windows 11 / PS5 is **not yet performed**. Last user-accepted version: **v0.8.3**.
@@ -8,6 +20,8 @@
 - **Important upgrade instruction:** frozen **Launcher v1.8.0** is required; old 1.7.0 binary does **not** self-update. Download and unpack the full new Launcher Windows ZIP from the private GitHub v0.8.4 Release into a NEW folder. Existing Data stays in %LOCALAPPDATA%. Signed manager/app updates require explicit consent. Preserve v0.8.3 and backup your profile first.
 - Frozen Launcher binary self-update (FEAT-001) remains an open separate feature; do not claim this capability in v0.8.4.
 - Follow [release notes](docs/release-notes/v0.8.4.md), [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31), and [Windows acceptance](docs/ACCEPTANCE_V08_QOL_IDENTITY.md). CI is not a substitute for real user PASS.
+
+**Windows EXE metadata follow-up (post-v0.8.4):** The released Launcher 1.8.0 EXE does not populate File Description, File Version, Product Name or copyright in Windows Explorer properties. A proposed next-build fix adds native VERSIONINFO to Launcher and Race Control, with Windows CI assertions. This does **not** change the published v0.8.4 assets, the signing model or user data. The ARE icon is already requested from PyInstaller; Explorer's Python-looking icon needs a rebuilt-EXE check before attributing it to icon cache or packaging.
 
 ---
 

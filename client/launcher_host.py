@@ -111,6 +111,59 @@ def _run_version(key, healthcheck=False):
     return _execute(script,['--healthcheck'] if healthcheck else [])
 
 
+def _installed_manager_version():
+    """Read display-version metadata without executing existing on-disk code."""
+    source=(BASE/'manager.py').read_text(encoding='utf-8')
+    match=re.search(r"(?m)^LAUNCHER_VERSION\s*=\s*['\"](\d+\.\d+\.\d+)['\"]",source)
+    if not match:
+        raise RuntimeError('Не удалось определить версию установленного менеджера. Данные не изменены.')
+    return tuple(int(part) for part in match.group(1).split('.'))
+
+
+def _repair_legacy_manager():
+    """Opt-in repair of a legacy manager using the already-published signed v0.8.4 bundle.
+
+    A new frozen Launcher host alone does not replace signed on-disk modules.
+    Never bypass the manifest's minimum manager check or alter customer Data.
+    """
+    if _installed_manager_version() >= (1, 8, 0):
+        return
+    window = tk.Tk()
+    window.withdraw()
+    try:
+        approved = messagebox.askyesno(
+            'Launcher 1.8.1 — восстановление обновления',
+            'Обнаружен старый менеджер Launcher 1.7.\\n\\n'
+            'Для установки AI Race Engineer 0.8.4 необходимо сначала обновить '
+            'его подписанные модули.\\n\\n'
+            'Будет загружен официальный релиз v0.8.4 и проверена подпись '
+            'Ed25519. Перед заменой файлов будет создана резервная копия. '
+            'Данные профилей и записи гонок не затрагиваются.\\n\\n'
+            'Установить совместимый менеджер и AI Race Engineer 0.8.4?')
+    finally:
+        window.destroy()
+    if not approved:
+        # Keep the older installed manager usable when the user declines.
+        return
+
+    # These imports resolve to the frozen, verified bootstrap modules, not
+    # to the old installed source. Never execute an unverified download.
+    from update_center import stage_download
+    from update_crypto import validate_bundle, load_trusted_keys
+    from update_worker import apply
+    trusted = load_trusted_keys(packaged_source('release-public.json'))
+    installed_trust = load_trusted_keys(BASE/'update_trust.json')
+    if trusted != installed_trust:
+        raise RuntimeError('Ключ доверия не соответствует встроенному. Обновление запрещено.')
+    tag = 'v0.8.4'
+    archive, manifest = stage_download(tag, BASE)
+    validate_bundle(archive, manifest.read_bytes(), trusted, tag)
+    apply(BASE, archive, manifest, tag)
+    if _installed_manager_version() < (1, 8, 0):
+        raise RuntimeError('Новый менеджер не установлен. Проверьте резервную копию.')
+
+
+
 def main():
     args=sys.argv[1:]
     if args==['--healthcheck']:
@@ -134,6 +187,7 @@ def main():
         raise RuntimeError('Недопустимый параметр Launcher')
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
+    _repair_legacy_manager()
     return _run_manager([])
 
 

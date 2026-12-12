@@ -9,6 +9,7 @@ import pathlib
 import subprocess
 import sys
 from generate_brand_assets import build as build_brand_icon
+from windows_version_info import build_version_file
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
@@ -22,9 +23,14 @@ def command():
     if not version.startswith('0.8.'):
         raise RuntimeError('This CI packager currently targets v0.8.x')
     icon = build_brand_icon()
+    version_file = build_version_file(
+        OUT / 'resources', product='AI Race Engineer',
+        description='AI Race Engineer',
+        original_filename='AI Race Engineer.exe', version=version)
     return [
         sys.executable, '-m', 'PyInstaller',
         '--icon', str(icon),
+        '--version-file', str(version_file),
         '--noconfirm', '--clean', '--onedir', '--windowed',
         '--name', 'AI Race Engineer',
         '--distpath', str(OUT / 'dist'),
