@@ -1,15 +1,19 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "sha256": {
-    "race.py": "bd51335f1b28bbc510a6024d5d3364fd88177ffc5703c135d7329719073d0179",
-    "README.txt": "2b1f4f91085746c62f9be5b19955d4520f8b217cb9963acbf77e9f06d5816cd6",
+    "race.py": "4182b701d4065ad3aa68f4812a70d7690e50c27236ce3da467ded420c4cfa34c",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
-    "QA_REPORT.txt": "92122b48efbe24d9ad3314c2bf51d4d15ace6f8b62a1562657585e52965080b5",
     "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
-    "strategy.py": "53a3ea6a315e8f7790d8dab8b3649cae83251e10091abad2cf042adf9f1bf9db"
+    "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
+    "README.txt": "4e3d79f8560154f3e754214aee2f5074d6242e9b6389b907533ec8d538e2efd8",
+    "QA_REPORT.txt": "4fbdd4e2788c75e816c35b0d6f6f76f2ddf28818d3aa0b0b962692244c41db09",
+    "profiles.py": "b128a44775eb1ce7cb96326c47c75c4711f9318b2b453ae39c6de66802e08a80",
+    "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
+    "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
+    "ui/onboarding.py": "a164a13feb912a42f06ddaf65dae050a5df5abeac1e88c5e515c7b17b9c03c8a"
   },
   "data_schema": 1,
-  "release_notes": "Подготовка системы обновлений к новым модулям интерфейса и профилей: менеджер 1.6 проверяет подписанные пакеты v1 и v2, умеет устанавливать вложенные UI-модули и сохраняет старые записи. Функции профилей и редизайн пока не включены.",
-  "bundle_protocol": 1
+  "release_notes": "Profile Identity + Design Foundation: персональные офлайн-профили и инженеры, выбор при запуске, новый тёмный каркас и отдельные каталоги новых сессий с владельцем. Старые гонки остаются непривязанными и неизменными. Экспорт профилей и полный редизайн внутренних экранов — следующие этапы.",
+  "bundle_protocol": 2
 }
