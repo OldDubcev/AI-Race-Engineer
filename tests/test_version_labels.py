@@ -31,7 +31,8 @@ class VersionLabelTests(unittest.TestCase):
         code=(ROOT/'app/race.py').read_text(encoding='utf-8')
         self.assertNotIn('v0.4.0',code)
         self.assertIn("r.title(f'AI Race Engineer | {APP_VERSION}')",code)
-        self.assertIn("lab(r,f'RACE CONTROL     /     F1 2026     /     {APP_VERSION}'",code)
+        self.assertIn('status,identity_label=header(r,APP_VERSION,identity,select_identity)',code)
+        self.assertIn('identity=choose_profile(r,profile_store,initial=True)',code)
     def test_manager_consistent_version_prefix(self):
         fn=extracted_function(ROOT/'client/manager.py','display',{'re':re})
         self.assertEqual(fn('0.4.2'),'v0.4.2')
