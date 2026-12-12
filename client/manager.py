@@ -1,11 +1,12 @@
 import re,datetime,sqlite3,contextlib,os,sys,pathlib,zipfile,json,hashlib,shutil,tempfile,subprocess,tkinter as tk,threading,queue
 from tkinter import messagebox,filedialog
 from update_center import find_update,stage_download
+from update_crypto import safe_app_member
 BASE=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'
 LIB=BASE/'versions'; DATA=BASE/'Data'; ACTIVE=BASE/'active-version.txt'
 def digest(b): return hashlib.sha256(b).hexdigest()
 def add(files,version,legacy=False):
-    if not files or any(pathlib.Path(n).name!=n or '/' in n or '\\' in n for n in files): raise ValueError('Недопустимые имена файлов')
+    if not files or any(not safe_app_member(n) for n in files): raise ValueError('Недопустимые имена файлов')
     entry='race.py' if 'race.py' in files else 'telemetry.py'
     if entry not in files: raise ValueError('Нет точки запуска')
     for n,b in files.items():
@@ -15,13 +16,14 @@ def add(files,version,legacy=False):
     if not dest.exists():
         with tempfile.TemporaryDirectory(dir=LIB) as td:
             p=pathlib.Path(td)/'stage'; p.mkdir()
-            for n,b in files.items(): (p/n).write_bytes(b)
+            for n,b in files.items():
+                dst=p/n;dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(b)
             (p/'manifest.json').write_text(json.dumps(dict(version=version,legacy=legacy,entry=entry,hashes=hashes)),encoding='utf-8'); p.rename(dest)
     verify(dest); return key
 def verify(p):
     m=json.loads((p/'manifest.json').read_text(encoding='utf-8'))
     for n,h in m['hashes'].items():
-        if pathlib.Path(n).name!=n or digest((p/n).read_bytes())!=h: raise ValueError('Повреждён файл: '+n)
+        if not safe_app_member(n) or (p/n).is_symlink() or digest((p/n).read_bytes())!=h: raise ValueError('Повреждён файл: '+n)
     return m
 def package(path):
     with zipfile.ZipFile(path) as z:
@@ -44,7 +46,8 @@ def migrate():
             if name=='app' and not ACTIVE.exists(): activate(key)
 def launch(key):
     p=LIB/key; m=verify(p); work=BASE/'runs'/key; work.mkdir(parents=True,exist_ok=True)
-    for n in m['hashes']: shutil.copy2(p/n,work/n)
+    for n in m['hashes']:
+        dst=work/n;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p/n,dst)
     env=os.environ.copy()
     if m['legacy'] or key!=ACTIVE.read_text().strip(): env['LOCALAPPDATA']=str(BASE/'isolated'/key)
     log('Запуск '+m['version'])
@@ -115,7 +118,7 @@ def release_notes(key):
     return display(v)+'\n\n'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
 
 def main():
-    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Version Manager 1.5.1 · Auto Update'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
+    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Version Manager 1.6 · Auto Update'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
     def label(t): return tk.Label(root,text=t,bg='#101722',fg='#e4edff')
     title=label(''); title.config(font=('Segoe UI',18)); title.pack(pady=12)
     label('Основная версия • общее хранилище').pack()
