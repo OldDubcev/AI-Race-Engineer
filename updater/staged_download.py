@@ -76,3 +76,10 @@ def stage_verified_release(repo,tag,destination,trusted_keys,runner=subprocess.r
         final=destination/(tag+'-'+PACKAGE)
         os.replace(pkg,final)
         return final
+
+# Stable API aliases used by the separately tested safe_install prototype.
+MAX_PACKAGE_BYTES = 100 * 1024 * 1024
+ALLOWED_MEMBERS = EXPECTED
+PACKAGE_NAME = PACKAGE
+canonical_json = canonical
+validate_update_zip = verify_package
