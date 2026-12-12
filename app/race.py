@@ -56,7 +56,7 @@ if '--test' in sys.argv:
  assert decode(b'')=={}
  sys.exit()
 BG=COLORS['background'];P=COLORS['surface'];FG=COLORS['text'];M=COLORS['muted'];B=COLORS['blue'];G=COLORS['success']
-r=tk.Tk();r.title(f'AI Race Engineer | {APP_VERSION}');r.geometry('1200x780');r.minsize(940,650);r.configure(bg=BG)
+r=tk.Tk();r.title(f'AI Race Engineer | {APP_VERSION}');r.geometry(f'{min(1220,r.winfo_screenwidth()-80)}x{min(780,r.winfo_screenheight()-90)}');r.minsize(940,630);r.configure(bg=BG)
 style=configure_theme(r)
 profile_store=ProfileStore()
 r.withdraw()
@@ -67,7 +67,7 @@ if identity is None:
 r.deiconify()
 
 def select_identity():
- global identity,archive,replay_active,playing,replay_state,replay_rows,replay_times,uid,idx,registered_paths
+ global identity,archive,replay_active,playing,replay_state,replay_rows,replay_times,uid,idx,registered_paths,analysis_cache,baseline,delta,safety,last,logged,count
  if archive.db:
   messagebox.showwarning('Смена профиля','Сначала завершите приложение и текущую запись. Владелец начатой сессии не меняется.')
   return
@@ -80,8 +80,8 @@ def select_identity():
   replay_active=False;playing=False;replay_state=None;replay_rows=[];replay_times=[]
   archive=Archive(profile_store.recording_dir(identity.profile_id,create=True))
   registered_paths=set()
-  uid=None;idx=None
-  data.clear();stamps.clear();field.clear();fieldstamps.clear()
+  uid=None;idx=None;baseline=None;delta=None;safety=0;last=0;logged=0;count=0;analysis_cache=None
+  data.clear();stamps.clear();field.clear();fieldstamps.clear();captured.clear()
   live_rows.clear()
   refresh()
   render_player()
