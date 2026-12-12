@@ -1,3 +1,9 @@
+## FEAT-011 — старт архитектурного аудита, первый срез
+
+Подготовлена [AS-IS схема + risk register и ADR draft](docs/ARCHITECTURE_AUDIT_ARE_090_PHASE1.md) и воспроизводимый синтетический Replay baseline для `library`, `recording_info` и `load(clean=False)`. **Это первый измерительный инструмент, не завершение FEAT-011**: реальный Windows performance/PS5/ZIP/Launcher baseline и TO-BE остаются впереди. Производственных оптимизаций без измерений не заявлено.
+
+---
+
 ## NEXT APPROVED PRODUCT SCOPE — ARE 0.9.0 (PLANNING ONLY)
 
 **Confirmed by user, 12 December 2026.** This is the next **AI Race Engineer (ARE) application** target, not a release already built/published. The project delivery version, ARE version and AI Race Launcher EXE version remain independent. **No implementation or binary release has begun.**
