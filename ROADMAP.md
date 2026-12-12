@@ -1,3 +1,13 @@
+## Стратегическая архитектурная инициатива — после v0.8.4
+
+**[FEAT-011 / Issue #34 — полный аудит и оптимизация архитектуры приложения и Launcher](https://github.com/OldDubcev/AI-Race-Engineer/issues/34)** — одобренный будущий этап, **BACKLOG, не входит в v0.8.4**.
+
+Провести AS-IS/TO-BE аудит всех компонентов: Tkinter/UI, PS5 UDP, Replay/Flashback/SQLite, аналитику, профили/ZIP, отчёты/скриншоты, Launcher/Ed25519/обновление/откат, Windows/PyInstaller/иконки, CI/CD, безопасность, потоки/ресурсы и документацию. Подготовить карту зависимостей, baseline CPU/RAM/latency/startup/seek/ZIP и реестр подтверждённых проблем. Решения выбирать только с замерами, альтернативами (ADR), риск-анализом и регрессионной проверкой — не переписывать стек ради новизны.
+
+При внедрении: отдельные Issues для выявленных BUG и новых FEAT, постепенные измеримые улучшения, сохранение пользовательских данных, SQLite/UUID, переносимости ZIP, Replay, PS5 LIVE и rollback. Документировать сравнение до/после и обновлять README/ROADMAP/CHANGELOG. Инициатива начинается **после релиза и стабилизации v0.8.4**, без задержки текущей поставки.
+
+---
+
 # Current release scope — v0.8.x Quality of Life & Identity
 
 **Updated:** 12 December 2026. **Current published and Windows-tested:** v0.8.3 (BUG-014 4/4 PASS). **Earlier acceptance:** v0.8.1 cumulative 16/16, follow-up 8/8; v0.7.3 11/11; v0.7.4 6/6. **Next version:** working label v0.8.4, not shipped. All historically written plans below must be read as *dated design history*, not current implementation status.
