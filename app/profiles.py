@@ -295,6 +295,8 @@ class ProfileStore:
                         '..' in relative or not relative.endswith('.sqlite')):
                         raise ProfileError('Небезопасный путь записи в архиве')
                     full_path = self.data_root / relative
+                    if full_path.parent.resolve() != self.recording_dir(profile_id).resolve():
+                        raise ProfileError('Запись находится за пределами каталога профиля')
                     if not full_path.is_file() or full_path.is_symlink():
                         raise ProfileError('Не найдена исходная запись: '+relative)
                     db.execute('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)', session)
@@ -305,7 +307,7 @@ class ProfileStore:
                     db.execute("INSERT INTO preferences(key,value) VALUES('active_profile',?)",
                                (profile_id,))
             return self.get(profile_id)
-        except (sqlite3.IntegrityError, ValueError, TypeError, KeyError) as exc:
+        except (sqlite3.Error, ValueError, TypeError, KeyError) as exc:
             raise ProfileError('Не удалось восстановить профиль без потери данных') from exc
 
     def recording_dir(self, profile_id, create=False):
