@@ -60,8 +60,8 @@ class ReplayOverviewController:
         if self._scheduled is not None:
             self.shell.after_cancel(self._scheduled)
             self._scheduled = None
-        # A previous screen must not leak across profile boundaries:
-        # the host MUST clear any earlier registered screen when switching.
+        # Drop the widget and retained model before changing the active pilot.
+        self.shell.unregister_screen("overview")
         self.shell.set_source_status("Источник не подключён")
 
     def close(self):
