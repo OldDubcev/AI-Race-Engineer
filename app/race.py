@@ -206,6 +206,7 @@ def update_replay_export_state(_event=None):
  if 'replay_export_button' in globals():
   replay_export_button.configure(state='normal' if selected_replay_path() else 'disabled')
 def export():
+ global playing,replay_last
  import zipfile
  chosen=selected_replay_path()
  if chosen is None:
@@ -225,7 +226,7 @@ def export():
   previous_playing=playing
   try:
    # The renderer must not repeatedly traverse a large Replay during compression.
-   globals()['playing']=False
+   playing=False
    if replay_active:render_player()
    def make_zip(progress):
     progress('Проверка выбранной гонки…')
@@ -244,9 +245,9 @@ def export():
   except Exception as exc:messagebox.showerror('Экспорт Replay',str(exc))
   finally:
    # Resume explicitly only if the user was already playing Replay.
-   globals()['playing']=previous_playing
+   playing=previous_playing
    if replay_active:
-    globals()['replay_last']=time.monotonic()
+    replay_last=time.monotonic()
     render_player()
 ttk.Button(replay_tab,text='▶ Смотреть гонку',command=open_replay).pack(fill='x',padx=20,pady=12)
 selection.bind('<Return>',lambda e:open_replay())
