@@ -10,6 +10,7 @@ from ui.assets_090 import image, install_window_icon
 from ui.dashboard_090 import RaceDashboard090
 from ui.design_system import PALETTE, RESPONSIVE, TYPE_SCALE
 from ui.layout_contract import SECTIONS
+from ui.section_registry_090 import Section090, SectionRegistry090, screen_factory
 
 APPROVED_NAV = ("overview", "pace", "compare", "debrief",
                 "tyres", "replay", "profiles")
@@ -26,6 +27,9 @@ class AppShell090(tk.Frame):
         keys = [key for key, _ in self.sections]
         if len(set(keys)) != len(keys) or not keys:
             raise ValueError("Разделы интерфейса должны быть уникальными")
+        self._section_registry = SectionRegistry090(
+            Section090(key, title, icon=key)
+            for key, title in self.sections)
         self.renderers = {}
         self.current_section = None
         self.columns = 1
@@ -80,13 +84,26 @@ class AppShell090(tk.Frame):
         self.sidebar.pack_propagate(False)
         tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=32).pack(fill="x")
         for key, title in self.sections:
+            self._mount_nav_section(key, title, key)
+
+        self.main_area = tk.Frame(work, bg=PALETTE["canvas"])
+        self.main_area.pack(side="left", fill="both", expand=True)
+        self.content = tk.Frame(self.main_area, bg=PALETTE["canvas"])
+        self.content.pack(fill="both", expand=True, padx=16, pady=(17, 7))
+        self.footer = tk.Label(
+            self.main_area, text="Локальные данные · Источник не подключён",
+            bg=PALETTE["canvas"], fg=PALETTE["muted"], anchor="w",
+            font=("Segoe UI", TYPE_SCALE["caption"]))
+        self.footer.pack(fill="x", padx=16, pady=(0, 7))
+        self.main_area.bind("<Configure>", self._on_main_resize)
+        self.select(self.sections[0][0])
+
+    def _mount_nav_section(self, key, title, icon_name):
             row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
             row.pack(fill="x", pady=0)
             row.pack_propagate(False)
             # Native Tk PhotoImage from versioned assets/icons/<key>.png.
-            photo = image(self, key, subsample=2) if key in (
-                "overview", "pace", "compare", "debrief",
-                "tyres", "replay", "profiles") else None
+            photo = image(self, icon_name, subsample=2)
             icon = tk.Label(row, image=photo, bg=PALETTE["sidebar"],
                             bd=0, highlightthickness=0)
             icon.image_ref = photo
@@ -107,17 +124,28 @@ class AppShell090(tk.Frame):
             self._nav_rows[key] = row
             self._nav_icons[key] = icon
 
-        self.main_area = tk.Frame(work, bg=PALETTE["canvas"])
-        self.main_area.pack(side="left", fill="both", expand=True)
-        self.content = tk.Frame(self.main_area, bg=PALETTE["canvas"])
-        self.content.pack(fill="both", expand=True, padx=16, pady=(17, 7))
-        self.footer = tk.Label(
-            self.main_area, text="Локальные данные · Источник не подключён",
-            bg=PALETTE["canvas"], fg=PALETTE["muted"], anchor="w",
-            font=("Segoe UI", TYPE_SCALE["caption"]))
-        self.footer.pack(fill="x", padx=16, pady=(0, 7))
-        self.main_area.bind("<Configure>", self._on_main_resize)
-        self.select(self.sections[0][0])
+    
+    def add_section(self, spec, *, capabilities=()):
+        """Register a new section without editing the central shell.
+
+        The caller owns the feature's data source/lifecycle, supplies a
+        separate Tk factory, and explicitly declares verified capabilities.
+        A missing capability mounts a truthful placeholder, never fake data.
+        """
+        if not isinstance(spec, Section090):
+            raise TypeError("Ожидается Section090")
+        # Validate and prevent duplicate keys before changing any widgets.
+        from ui.section_registry_090 import validate_section
+        validate_section(spec)
+        if spec.key in self._nav_buttons:
+            raise ValueError("Раздел уже существует")
+        self._section_registry.add(spec)
+        self.sections += ((spec.key, spec.title),)
+        self._mount_nav_section(spec.key, spec.title, spec.icon)
+        factory = screen_factory(spec, capabilities)
+        if factory is not None:
+            self.renderers[spec.key] = factory
+        return spec.key
 
     def register_screen(self, section, factory):
         """Install a new screen without changing the app shell."""
