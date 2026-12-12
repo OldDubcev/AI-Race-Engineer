@@ -1,3 +1,11 @@
+## CURRENT MILESTONE — v0.8.4 PUBLISHED
+
+[ARE v0.8.4](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.8.4) published on 12 December 2026 with portable Race Control, frozen Launcher 1.8.0, signed update bundle and SHA-256 files; official [CI #48996533025](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/48996533025) 4/4 jobs SUCCESS. User Windows/PS5 acceptance PENDING; v0.8.3 is last user-accepted version. Keep [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) open until acceptance.
+
+**Launcher 1.8.0:** one-time manual installation of full new Windows ZIP required; FEAT-001 frozen binary self-update remains open. Next architectural initiative FEAT-011 #34 remains backlog, not part of v0.8.4. Any older WIP status below is historical.
+
+---
+
 ## v0.8.4 delivery and post-release status
 
 - Bundle FEAT-003–010 and BUG-012 in one grouped feature release, with chosen ARE Option B identity.
