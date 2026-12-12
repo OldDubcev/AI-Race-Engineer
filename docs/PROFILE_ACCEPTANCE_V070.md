@@ -1,4 +1,4 @@
-## v0.7.4 focused QA — pending release
+## v0.7.4 focused QA — signed release published, Windows acceptance pending
 
 User accepted **11/11 v0.7.3** checks. Newly reported issues are independent and are now v0.7.4 acceptance targets:
 
