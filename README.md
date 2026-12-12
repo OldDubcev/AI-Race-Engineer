@@ -1,3 +1,16 @@
+## ARE 0.9.0 — Race Control / Пелотон, инженерный этап разработки (13.12.2026)
+
+**Branch:** `feature/are-090-race-control-peloton-fidelity` (based on synthetic UDP branch). User-approved photoreal mockup remains the **final target**; **current implementation is an interim native Tk vector car visualization**, not yet the approved photoreal image asset. **Not a release.**
+
+- Race Control: replaced uniform 15-card data grid with a car-centric two-column layout, ten telemetry instruments and a scalable car diagram showing individual wheel wear/surface/core temperatures, compound and age. Four-wheel source mapping honors F1 protocol order **RL, RR, FL, FR** and displays **FL, FR, RL, RR** correctly; unavailable measurements show dashes.
+- Peloton: dark theme, keyboard/mouse single selection, data summary of selected driver, canonical stable `car_index`, incremental row updating/reordering without rebuilding the entire table every tick, selection reset on session change or source loss.
+- UDP synthetic QA: two leading drivers exchange positions every 20 seconds to exercise real reordering; simulation remains loopback-only, finite, explicitly labeled and never accesses user recordings.
+- New regression coverage: `tests/test_090_peloton_fidelity.py`, `tests/test_090_car_visual.py`.
+- **Still required before release:** package the generated photoreal ARE car + separate transparent HUD/illustration assets, integrate responsive callouts matching approved mockup (current fallback schematic is less realistic), visually validate Windows DPI/EXE, verify full suite and live PS5 packet stream, merge to release-candidate branch and obtain user acceptance. Passing earlier 411 tests is **not** a substitute for re-running CI on this branch.
+- Tracking: [#80](https://github.com/OldDubcev/AI-Race-Engineer/issues/80). Existing production ARE 0.8.4 / Launcher remains untouched.
+
+---
+
 ## ARE 0.9.0 — synthetic F1 25 UDP stream / local QA without PS5 (13.12.2026)
 
 Пользователь подтвердил на Windows ветку PR #78: **6 focused tests OK (0,441 с)** и **`Ran 403 tests in 26.005s; OK (skipped=2)`** (401 passed). Поскольку PS5 сейчас недоступна, создан **отдельный ограниченный по времени симулятор** `ci/simulate_f1_udp_090.py --simulate --seconds 120`, отправляющий тестовые пакеты 1/2/4/6/7/10 **только на `127.0.0.1:20777`**, с 20 водителями `SIM DRIVER XX`, изменением скорости/оборотов/шин/ERS/топлива/отрывов. Реальный сетевой приёмник и независимые LIVE-экраны тестируются через `ci/preview_live_090.py --listen --bind 127.0.0.1 --simulation`. В UI **обязательная видимая маркировка `СИМУЛЯЦИЯ`** в заголовке, статусе и на экранах Race Control/Peloton; имитацию нельзя считать реальными данными F1 25. Время/скорость отправки ограничены; без записи в профили, без Archive/SQLite и реальных данных.
