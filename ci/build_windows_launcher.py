@@ -1,0 +1,61 @@
+"""Build the independent frozen Windows Launcher host.
+
+The Launcher hosts verified source versions and the existing signed updater.
+The tiny immutable binary needs no installed Python/BAT/CMD on the main PC.
+The launcher UI code (manager.py) is shipped via signed source releases.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+OUT=ROOT/'out'/'windows-launcher'
+
+
+def command():
+    if os.name!='nt':
+        raise RuntimeError('Launcher EXE requires Windows build host')
+    meta=json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))
+    if not meta['version'].startswith('0.8.'):
+        raise RuntimeError('0.8.x packaging gate')
+    key=ROOT/'keys'/'release-public.json'
+    if set(json.loads(key.read_text(encoding='utf-8')))!={'primary'}:
+        raise RuntimeError('Missing trusted public signing key')
+    argv=[
+        sys.executable,'-m','PyInstaller',
+        '--noconfirm','--clean','--onedir','--windowed',
+        '--name','AI Race Launcher',
+        '--paths',str(ROOT/'client'),
+        '--distpath',str(OUT/'dist'),
+        '--workpath',str(OUT/'build'),
+        '--specpath',str(OUT/'spec'),
+        '--add-data',f'{key}{os.pathsep}bootstrap',
+    ]
+    # Installed signed app source is interpreted by the embedded Python
+    # runtime. Its direct imports must be present in frozen Python stdlib.
+    for module in (
+        'bisect','csv','socket','struct','sqlite3','contextlib',
+        'datetime','hashlib','zipfile','tempfile','shutil','queue',
+        'threading','re','json','tkinter','tkinter.ttk',
+        'tkinter.filedialog','tkinter.messagebox','time','os','uuid',
+        'cryptography','update_center','update_crypto','update_worker',
+        'subprocess','traceback','platform',
+    ):
+        argv.extend(('--hidden-import',module))
+    argv.append(str(ROOT/'client'/'launcher_host.py'))
+    return argv
+
+
+def main():
+    OUT.mkdir(parents=True,exist_ok=True)
+    subprocess.run(command(),cwd=ROOT,check=True)
+    target=OUT/'dist'/'AI Race Launcher'/'AI Race Launcher.exe'
+    if not target.is_file():
+        raise RuntimeError('Frozen Launcher executable was not produced')
+    print('FROZEN_LAUNCHER_BUILT:',target)
+
+
+if __name__=='__main__':
+    main()

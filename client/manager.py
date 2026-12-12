@@ -2,6 +2,7 @@ import re,datetime,sqlite3,contextlib,os,sys,pathlib,zipfile,json,hashlib,shutil
 from tkinter import messagebox,filedialog
 from update_center import find_update,stage_download
 from update_crypto import safe_app_member
+LAUNCHER_VERSION='1.7.0'  # UI/updater source version, independent of F1 app SemVer
 BASE=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'
 LIB=BASE/'versions'; DATA=BASE/'Data'; ACTIVE=BASE/'active-version.txt'
 def digest(b): return hashlib.sha256(b).hexdigest()
@@ -53,6 +54,9 @@ def launch(key):
     env=os.environ.copy()
     if m['legacy'] or key!=ACTIVE.read_text().strip(): env['LOCALAPPDATA']=str(BASE/'isolated'/key)
     log('Запуск '+m['version'])
+    if getattr(sys,'frozen',False):
+        env['ARE_LAUNCHER_BASE']=str(BASE)
+        return subprocess.call([sys.executable,'--run-version',key],cwd=work,env=env)
     return subprocess.call([sys.executable,str(work/m['entry'])],cwd=work,env=env)
 
 def schema(key):
@@ -90,7 +94,8 @@ def lock():
 
 def shortcut():
     if os.name!='nt': raise ValueError('Ярлык доступен только в Windows')
-    env=os.environ.copy(); env['ARE_LAUNCH']=str(BASE/'LAUNCH.bat')
+    env=os.environ.copy()
+    env['ARE_LAUNCH']=sys.executable if getattr(sys,'frozen',False) else str(BASE/'LAUNCH.bat')
     script="$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $d=[Environment]::GetFolderPath('DesktopDirectory'); $s=$w.CreateShortcut((Join-Path $d 'AI Race Engineer.lnk')); $s.TargetPath=$env:ARE_LAUNCH; $s.WorkingDirectory=Split-Path $env:ARE_LAUNCH; $s.Save()"
     subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],env=env,check=True)
     log('Ярлык восстановлен')
@@ -120,10 +125,10 @@ def release_notes(key):
     return display(v)+'\n\n'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
 
 def main():
-    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Version Manager 1.6 · Auto Update'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
+    migrate(); root=tk.Tk(); root.title(f'AI Race Engineer — Launcher v{LAUNCHER_VERSION}'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
     def label(t): return tk.Label(root,text=t,bg='#101722',fg='#e4edff')
     title=label(''); title.config(font=('Segoe UI',18)); title.pack(pady=12)
-    label('Основная версия • общее хранилище').pack()
+    label('Launcher v'+LAUNCHER_VERSION+'   •   Основная версия приложения — общее хранилище').pack()
     def safe(fn):
         try: fn()
         except Exception as e: messagebox.showerror('Операция остановлена',str(e)); log('Ошибка: '+str(e))
@@ -140,11 +145,11 @@ def main():
         if p:
             key=package(p); activate(key); log('Обновление '+verify(LIB/key)['version']); refresh()
     button('Установить обновление из файла',update)
-    online_status=tk.StringVar(value='GitHub: обновления проверяются вручную')
+    online_status=tk.StringVar(value='GitHub: проверка обновлений при запуске…')
     tk.Label(root,textvariable=online_status,bg='#101722',fg='#85b6ff').pack(pady=3)
     online_events=queue.Queue()
     busy={'value':False}
-    def start_worker(action):
+    def start_worker(action, automatic=False):
         if busy['value']:return
         busy['value']=True
         def task():
@@ -158,7 +163,7 @@ def main():
                     assert action=='download'
                     pkg,mf=stage_download(available['release']['tag'],BASE)
                     online_events.put(('prepared',(pkg,mf,available['release']['tag'])))
-            except Exception as e:online_events.put(('error',str(e)))
+            except Exception as e:online_events.put(('error-auto' if automatic else 'error',str(e)))
         threading.Thread(target=task,daemon=True).start()
         online_status.set('GitHub: проверка...' if action=='check' else 'GitHub: скачивание и проверка подписи...')
     poll_task={'id':None}
@@ -177,7 +182,10 @@ def main():
     def spawn_worker(*args):
         worker=BASE/'update_worker.py'
         if not worker.exists():raise ValueError('Не найден независимый установщик')
-        subprocess.Popen([sys.executable,str(worker),*map(str,args)],cwd=BASE)
+        command=([sys.executable,'--update-worker',*map(str,args)]
+                 if getattr(sys,'frozen',False)
+                 else [sys.executable,str(worker),*map(str,args)])
+        subprocess.Popen(command,cwd=BASE)
         shutdown()  # Releases manager.lock; independent worker performs the swap.
     available={'release':None}
     def poll_online():
@@ -185,9 +193,9 @@ def main():
         try:
             while True:
                 kind,data=online_events.get_nowait();busy['value']=False
-                if kind=='error':
-                    online_status.set('GitHub: ошибка подключения или проверки')
-                    messagebox.showerror('Онлайн-обновления',data)
+                if kind in ('error','error-auto'):
+                    online_status.set('GitHub: проверка недоступна — можно попробовать вручную')
+                    if kind=='error':messagebox.showerror('Онлайн-обновления',data)
                 elif kind=='found':
                     if data is None:online_status.set('Установлена последняя стабильная версия')
                     else:
@@ -209,6 +217,7 @@ def main():
     button('Проверить наличие обновлений (GitHub)',lambda:start_worker('check'))
     button('Откатить последнее онлайн-обновление',lambda:spawn_worker('--rollback',BASE))
     poll_task['id']=root.after(160,poll_online)
+    root.after(1000,lambda:start_worker('check',automatic=True))
     status=BASE/'update_status.json'
     if status.exists():
         try:

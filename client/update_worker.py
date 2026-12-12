@@ -107,7 +107,9 @@ def prepare_new_version(base,verified,tag):
 
 
 def selftest_manager(base):
-    r=subprocess.run([sys.executable,str(base/'manager.py'),'--healthcheck'],cwd=base,capture_output=True,timeout=25)
+    command=([sys.executable,'--manager-healthcheck'] if getattr(sys,'frozen',False)
+             else [sys.executable,str(base/'manager.py'),'--healthcheck'])
+    r=subprocess.run(command,cwd=base,capture_output=True,timeout=25)
     if r.returncode:raise UpdateError('Обновлённый менеджер не прошёл контроль запуска')
 
 
@@ -179,7 +181,10 @@ def run():
     except Exception as e:
         atomic_write(status,json.dumps({'ok':False,'message':str(e)},ensure_ascii=False).encode())
     finally:
-        try:subprocess.Popen([sys.executable,str(base/'manager.py')],cwd=base)
+        try:
+            command=([sys.executable] if getattr(sys,'frozen',False)
+                     else [sys.executable,str(base/'manager.py')])
+            subprocess.Popen(command,cwd=base)
         except Exception:pass
     return 0
 

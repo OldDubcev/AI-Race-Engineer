@@ -1,3 +1,17 @@
+## Frozen Launcher v1.7.0 — v0.8.1 candidate (Windows acceptance pending)
+
+- Windows onedir **AI Race Launcher.exe** is now implemented and CI-built. Frozen host embeds its own Python runtime and trusted Ed25519 public key; the first install uses an authorized GitHub CLI to retrieve, authenticate and stage the signed application + manager source. No installed Python/BAT/CMD needed to run it.
+- Existing signed Version Manager modules are dynamically loaded from LOCALAPPDATA, so their UI, update engine and current/archived version launch logic update **with signed source releases**; the host launches historical Python versions through its embedded runtime and maintains the existing isolated-data rules.
+- This DOES NOT automatically replace the launcher **runtime EXE binary**. Host runtime upgrades will need a separately signed updater in a later 0.8.x patch, before the next binary change; never claim it has full binary self-update now.
+- Auto-check runs after launcher startup, including quiet offline state. First use of private repository requires GitHub CLI authentication, which remains a documented limitation.
+- The error reporter has a retryable offline queue plus explicit private GitHub Issues submission, and permanent BUG-NNN numbering on triage. No automatic transfer to ChatGPT conversation.
+
+## v0.8.x Launcher & BUG backlog — implementation candidate (NOT released)
+
+- **FEAT-001:** Version Manager evolves into one Launcher with a launch button, historical versions, signed app + launcher updates and **automatic background update check at startup**. Existing manager already installs signed app *and its own Python modules*. A frozen launcher for the new main PC, self-update of launcher EXE and frozen historical runner still require safe implementation and Windows acceptance **within 0.8.x**; do not confuse the standalone v0.8.0 EXE with an updatable launcher.
+- **FEAT-002:** Race Control gets **«Сообщить об ошибке»** with an offline JSON report queue under Data/feedback. Sending to private GitHub Issues is explicit and requires an authorized GitHub CLI account; no embedded token, automatic logs, UUIDs, packets or race recordings. Each report gets REPORT-...; the permanent BUG-NNN is assigned centrally at triage, recorded in BUG_REGISTER, PR and CHANGELOG. ChatGPT has no automatic push notifications from the app.
+- Prior defect history BUG-003–006 is preserved. Accepted defects BUG-007–011 are registered; BUG-001/002 reserved until their descriptions can be recovered. See docs/BUG_REGISTER.md and docs/LAUNCHER_AND_FEEDBACK_V08.md.
+
 ## v0.8.0 — Race Control & first Windows EXE (released; user acceptance pending)
 
 - Prior Windows user acceptance: **v0.7.3 11/11 PASS**, **v0.7.4 6/6 PASS**, no new defects. The large profile ZIP exported in **30 seconds** and measured **760 MB** (not a controlled speed benchmark).

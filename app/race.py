@@ -7,6 +7,7 @@ from profiles import ProfileStore, ProfileError
 from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
 from ui.profile_transfer import run_operation
+from ui.bug_report import show_report_dialog
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -107,6 +108,11 @@ def lab(f,t='',size=11,color=FG,bg=P):
  return tk.Label(f,text=t,font=('Segoe UI',size),fg=color,bg=bg,anchor='w')
 
 status,identity_label=header(r,APP_VERSION,identity,select_identity)
+feedback_row=tk.Frame(r,bg=BG)
+feedback_row.pack(fill='x',padx=18,pady=(0,2))
+ttk.Button(feedback_row,text='Сообщить об ошибке',
+           command=lambda:show_report_dialog(r,APP_VERSION),
+           style='Ghost.TButton').pack(side='right',padx=2)
 playerbar=tk.Frame(r,bg=P);playerbar.pack(side='bottom',fill='x',padx=18,pady=8)
 nb=ttk.Notebook(r);nb.pack(fill='both',expand=True,padx=18,pady=8)
 body=tk.Frame(nb,bg=BG);nb.add(body,text='01  /  RACE CONTROL')

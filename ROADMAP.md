@@ -1,3 +1,7 @@
+## Решение: основной ПК — главная машина уже в 0.8.x
+
+Добавлен обязательный этап **Launcher & Feedback** до дальнейшего редизайна. Launcher заменяет ручную распаковку EXE: отдельный обновляемый Windows-лаунчер, запуск основной/архивной версии, проверка обновлений при каждом запуске, независимая проверка подписей и rollback. В Race Control — форма «Сообщить об ошибке», локальная очередь + явная отправка в закрытый GitHub Issues и не переиспользуемые BUG-NNN. Первые изменения — в рабочей ветке, frozen launcher ещё не реализован; **не переносим срок на 0.9**. Подробности: docs/LAUNCHER_AND_FEEDBACK_V08.md и docs/BUG_REGISTER.md.
+
 ## Current milestone — v0.8.0 (released, not yet user-accepted, 12 December 2026)
 
 v0.7.4 accepted 6/6; large profile ZIP 760 MB / 30 seconds; v0.7.3 accepted 11/11. v0.8.0 introduces first Race Control LIVE/Replay source banner and a Windows onedir portable EXE, built and smoke-tested in CI without Python/BAT/CMD on the destination. It is not a full installer, fully redesigned peloton, or Authenticode-signed application. Two-PC profile migration and EXE launch need real Windows acceptance.

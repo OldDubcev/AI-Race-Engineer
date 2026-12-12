@@ -1,0 +1,153 @@
+"""Frozen Windows launcher host; bootstrap verified signed manager/application.
+
+The host embeds only runtime, trusted public key and client bootstrap code.
+Installed manager/app scripts are checked and loaded from LOCALAPPDATA.
+No user data is embedded in the binary or touched by --healthcheck.
+"""
+import json
+import os
+import pathlib
+import re
+import runpy
+import sys
+import tkinter as tk
+from tkinter import messagebox
+
+BASE=pathlib.Path(os.environ.get(
+    'ARE_LAUNCHER_BASE',
+    str(pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))
+        / 'AI Race Engineer')))
+
+
+def packaged_source(filename):
+    """PyInstaller stores bootstrap assets below its extraction/data root."""
+    root=pathlib.Path(getattr(sys,'_MEIPASS',pathlib.Path(__file__).resolve().parent))
+    return root / 'bootstrap' / filename
+
+
+def _installed_modules():
+    """Never use frozen bootstrap's cached updater for installed manager code."""
+    for module in ('manager','update_center','update_crypto','update_worker'):
+        sys.modules.pop(module,None)
+    root=str(BASE)
+    if root not in sys.path:
+        sys.path.insert(0,root)
+
+
+def _execute(path, argv):
+    oldargv=sys.argv
+    previous=sys.path[:]
+    try:
+        sys.argv=[str(path),*argv]
+        root=str(path.parent)
+        if root in sys.path:
+            sys.path.remove(root)
+        sys.path.insert(0,root)
+        return runpy.run_path(str(path),run_name='__main__')
+    finally:
+        sys.argv=oldargv
+        sys.path[:]=previous
+
+
+def _bootstrap():
+    """First install validates Ed25519 signed bundle before trusting code."""
+    BASE.mkdir(parents=True,exist_ok=True)
+    trusted=BASE/'update_trust.json'
+    if not trusted.exists():
+        supplied=packaged_source('release-public.json')
+        key=json.loads(supplied.read_text(encoding='utf-8'))
+        if set(key)!={'primary'}:
+            raise RuntimeError('Отсутствует правильный ключ доверия лаунчера')
+        # Public trust anchor is shipped inside the downloaded frozen launcher.
+        from update_worker import atomic_write
+        atomic_write(trusted,supplied.read_bytes())
+    # First launch requires authorized private GitHub access. Never silently
+    # create a dummy user profile or copy personal SQLite between machines.
+    from update_center import find_update,stage_download
+    from update_crypto import validate_bundle,load_trusted_keys
+    from update_worker import prepare_new_version,atomic_write
+    available=find_update('0.0.0')
+    if available is None:
+        raise RuntimeError('Не найден подписанный релиз приложения для установки')
+    archive,manifest=stage_download(available['tag'],BASE)
+    verified=validate_bundle(archive,manifest.read_bytes(),
+                             load_trusted_keys(trusted),available['tag'])
+    key=prepare_new_version(BASE,verified,available['tag'])
+    # Source modules are signed by the release public key.
+    for name,payload in verified['manager_files'].items():
+        atomic_write(BASE/name,payload)
+    atomic_write(BASE/'active-version.txt',key.encode('ascii'))
+
+
+def _run_manager(args):
+    _installed_modules()
+    path=BASE/'manager.py'
+    if not path.is_file():
+        raise RuntimeError('Не найден обновлённый Launcher. Проверьте установку.')
+    return _execute(path,args)
+
+
+def _run_version(key, healthcheck=False):
+    if not re.fullmatch('[a-f0-9]{20}',key or ''):
+        raise RuntimeError('Некорректный ключ версии')
+    original_data_root=os.environ.get('LOCALAPPDATA')
+    try:
+        # Legacy apps may intentionally use a separate LOCALAPPDATA, but
+        # launcher code/version metadata must always resolve in the real BASE.
+        os.environ['LOCALAPPDATA']=str(BASE.parent)
+        _installed_modules()
+        from manager import verify,LIB
+        folder=LIB/key
+        metadata=verify(folder)
+        entry=metadata['entry']
+        script=folder/entry
+        if not script.is_file():
+            raise RuntimeError('Файл программы отсутствует')
+    finally:
+        if original_data_root is None:
+            os.environ.pop('LOCALAPPDATA',None)
+        else:
+            os.environ['LOCALAPPDATA']=original_data_root
+    return _execute(script,['--healthcheck'] if healthcheck else [])
+
+
+def main():
+    args=sys.argv[1:]
+    if args==['--healthcheck']:
+        for name in ('release-public.json',):
+            if not packaged_source(name).is_file():
+                raise RuntimeError('Missing trusted bootstrap asset: '+name)
+        from update_crypto import MANAGER_VERSION
+        if not MANAGER_VERSION:
+            raise RuntimeError('Missing update validator')
+        print('LAUNCHER_HOST_HEALTH_OK')
+        return
+    if args[:1]==['--run-version'] and (
+            len(args)==2 or (len(args)==3 and args[2]=='--healthcheck')):
+        return _run_version(args[1],healthcheck=len(args)==3)
+    if args[:1]==['--manager-healthcheck']:
+        return _run_manager(['--healthcheck'])
+    if args[:1]==['--update-worker']:
+        _installed_modules()
+        return _execute(BASE/'update_worker.py',args[1:])
+    if args:
+        raise RuntimeError('Недопустимый параметр Launcher')
+    if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
+        _bootstrap()
+    return _run_manager([])
+
+
+if __name__=='__main__':
+    try:
+        main()
+    except Exception as exc:
+        # Never reveal private source contents, OAuth credentials or telemetry.
+        root=tk.Tk()
+        root.withdraw()
+        messagebox.showerror('AI Race Engineer Launcher',
+                             str(exc)+'\n\n'
+                             'Для первого запуска из приватного репозитория '
+                             'нужен GitHub CLI и вход в аккаунт (gh auth login). '
+                             'Личные данные не изменены.')
+        root.destroy()
+        sys.exit(1)
