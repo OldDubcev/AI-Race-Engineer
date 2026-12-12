@@ -6,7 +6,7 @@ that requires existing local GitHub CLI authentication for the private repo.
 import tkinter as tk
 from tkinter import ttk, messagebox
 from PIL import Image, ImageTk
-from bug_reports import ReportError, create_report, submit_report, list_reports, attach_screenshots
+from bug_reports import ReportError, create_report, submit_report, list_reports, attach_screenshots, remove_pending_screenshots
 from diagnostics import preview as diagnostic_preview
 from screenshots import from_clipboard, ScreenshotError, MAX_SCREENSHOTS
 from ui.profile_transfer import run_operation
@@ -304,6 +304,56 @@ def show_report_dialog(parent, version):
         for report in pending:
             items.insert('end', report['receipt_id'] + ' — ' + report['title'])
 
+        def selected_report():
+            selected = items.curselection()
+            if not selected:
+                messagebox.showinfo('Отчёт', 'Выберите сохранённый отчёт.', parent=win)
+                return None
+            return pending[selected[0]]
+
+        def preview_stored():
+            report = selected_report()
+            if report is None:return
+            shots = report.get('screenshots') or []
+            if not shots:
+                messagebox.showinfo('Скриншоты', 'У этого отчёта нет вложений.', parent=win)
+                return
+            from io import BytesIO
+            from bug_reports import data_folder
+            pop = tk.Toplevel(win)
+            pop.title('Скриншоты отчёта')
+            pop.configure(bg=c['background'])
+            pop.geometry('640x500')
+            tk.Label(pop, text=f'Снимки: {len(shots)} • приватно, после согласия',
+                     bg=c['background'], fg=c['text']).pack(padx=12, pady=8)
+            gallery = tk.Frame(pop, bg=c['background'])
+            gallery.pack(fill='both', expand=True)
+            for shot in shots:
+                image_bytes = (data_folder() / report['receipt_id'] / shot['name']).read_bytes()
+                picture = Image.open(BytesIO(image_bytes))
+                picture.thumbnail((500, 120))
+                thumb = ImageTk.PhotoImage(picture)
+                view = tk.Label(gallery, image=thumb, bg=c['background'])
+                view.image = thumb
+                view.pack(pady=5)
+            ttk.Button(pop, text='Закрыть', command=pop.destroy).pack(pady=8)
+
+        def remove_stored():
+            report = selected_report()
+            if report is None:return
+            if not messagebox.askyesno('Удалить скриншоты',
+                   'Удалить все локальные, ещё не отправленные скриншоты? '
+                   'Текст отчёта сохранится.', parent=win):
+                return
+            try:
+                changed = remove_pending_screenshots(report['receipt_id'])
+            except (OSError, ReportError) as exc:
+                messagebox.showerror('Скриншоты',str(exc),parent=win)
+                return
+            pending[items.curselection()[0]] = changed
+            messagebox.showinfo('Скриншоты', 'Вложения удалены из локального отчёта.',
+                                parent=win)
+
         def retry():
             selected = items.curselection()
             if not selected:
@@ -335,6 +385,8 @@ def show_report_dialog(parent, version):
         row.pack(fill='x', padx=20, pady=12)
         ttk.Button(row, text='Отправить выбранный',
                    command=retry, style='Primary.TButton').pack(side='left')
+        ttk.Button(row,text='Просмотр снимков',command=preview_stored).pack(side='left',padx=4)
+        ttk.Button(row,text='Удалить снимки',command=remove_stored).pack(side='left',padx=4)
         ttk.Button(row, text='Закрыть',
                    command=win.destroy).pack(side='right')
         win.grab_set()
