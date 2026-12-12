@@ -58,9 +58,15 @@ if '--test' in sys.argv:
 BG=COLORS['background'];P=COLORS['surface'];FG=COLORS['text'];M=COLORS['muted'];B=COLORS['blue'];G=COLORS['success']
 r=tk.Tk();r.title(f'AI Race Engineer | {APP_VERSION}');r.geometry(f'{min(1220,r.winfo_screenwidth()-80)}x{min(780,r.winfo_screenheight()-90)}');r.minsize(940,630);r.configure(bg=BG)
 style=configure_theme(r)
-profile_store=ProfileStore()
-r.withdraw()
-identity=choose_profile(r,profile_store,initial=True)
+try:
+ profile_store=ProfileStore()
+ r.withdraw()
+ identity=choose_profile(r,profile_store,initial=True)
+except (ProfileError,OSError) as exc:
+ r.deiconify()
+ messagebox.showerror('Профили','Безопасное открытие профилей невозможно. Данные не изменены.\n'+str(exc))
+ r.destroy()
+ sys.exit(1)
 if identity is None:
  r.destroy()
  sys.exit(0)
