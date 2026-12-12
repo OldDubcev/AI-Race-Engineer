@@ -73,8 +73,8 @@ class OwnedReplayHostTests(unittest.TestCase):
 
     def test_browser_lists_only_active_profile_ledger(self):
         self.assertEqual(self.host.sources(), (("first.sqlite", self.path),))
-        self.store.choose(self.other.profile_id)
         self.host.before_profile_change()
+        self.store.choose(self.other.profile_id)
         self.assertEqual(self.host.sources(), ())
         self.assertEqual(self.ctrl.invalidations, 1)
 
