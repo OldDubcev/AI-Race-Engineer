@@ -70,12 +70,14 @@ def run_operation(parent, title, action):
         elif dialog.winfo_exists():
             dialog.after(100, poll)
 
+    previous_grab = parent.grab_current()
     dialog.grab_set()
     dialog.after(100, poll)
     threading.Thread(target=worker, daemon=True, name='ARE-profile-transfer').start()
     parent.wait_window(dialog)
-    if parent.winfo_exists():
-        parent.grab_set()
+    # Restore the actual previous modal grab, never capture the root window.
+    if previous_grab is not None and previous_grab.winfo_exists():
+        previous_grab.grab_set()
     if result['error'] is not None:
         raise result['error']
     return result['value']
