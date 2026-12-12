@@ -9,7 +9,7 @@ from ui.onboarding import choose_profile
 from ui.profile_transfer import run_operation
 from ui.bug_report import show_report_dialog
 from qol import PacketHealth, completed_lap_index, next_completed_lap, lap_text
-from bookmarks import read as read_bookmarks, add as add_bookmark, delete as delete_bookmark, BookmarkError
+from bookmarks import read as read_bookmarks, add as add_bookmark, delete as delete_bookmark, rename as rename_bookmark, BookmarkError
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -198,6 +198,21 @@ def go_replay_bookmark():
  if i[0]<len(marks):
   clock=marks[i[0]]['clock']
   seek(clock-replay_times[0]);slider.set(replay_clock-replay_times[0])
+
+def rename_replay_bookmark():
+ if not replay_active or replay_path is None:return
+ selected=bookmarks_list.curselection()
+ if not selected:return
+ from tkinter.simpledialog import askstring
+ try:marks=read_bookmarks(replay_path)
+ except BookmarkError as exc:messagebox.showerror('Закладки',str(exc));return
+ if selected[0]>=len(marks):return
+ item=marks[selected[0]]
+ new=askstring('Название закладки','Новое название:',initialvalue=item['label'],parent=r)
+ if new is None:return
+ try:rename_bookmark(replay_path,item['id'],new)
+ except (BookmarkError,OSError) as exc:messagebox.showerror('Закладки',str(exc));return
+ refresh_bookmarks()
 
 def remove_replay_bookmark():
  if not replay_active or replay_path is None:return
@@ -406,7 +421,7 @@ bookmarks_panel=tk.Frame(replay_tab,bg=BG);bookmarks_panel.pack(fill='x',padx=20
 lab(bookmarks_panel,'ЗАКЛАДКИ  /  ОТМЕЧЕННЫЕ МОМЕНТЫ',11,B,BG).pack(anchor='w')
 bookmarks_list=tk.Listbox(bookmarks_panel,bg=P,fg=FG,height=3,selectbackground=COLORS['surface_high'])
 bookmarks_list.pack(side='left',fill='x',expand=True,pady=4)
-for title,command in [('＋',add_replay_bookmark),('Перейти',go_replay_bookmark),('Удалить',remove_replay_bookmark)]:
+for title,command in [('＋',add_replay_bookmark),('Перейти',go_replay_bookmark),('Изменить',rename_replay_bookmark),('Удалить',remove_replay_bookmark)]:
  ttk.Button(bookmarks_panel,text=title,command=command,style='Ghost.TButton').pack(side='left',padx=3)
 bookmarks_list.bind('<Double-Button-1>',lambda _e:go_replay_bookmark())
 legacytools=tk.Frame(replay_tab,bg=BG);legacytools.pack(fill='x',padx=20,pady=(4,0))
