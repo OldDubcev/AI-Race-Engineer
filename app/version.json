@@ -1,8 +1,8 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "sha256": {
-    "race.py": "60a98eb8995a6dd11812be5ac1b27677c02e275051397b275bf264049d82be0f",
+    "race.py": "ee3028cdf851122e51903a06c52bf3f4e10fbde5f8a519f29e3ea9135644d295",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
     "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
@@ -16,6 +16,6 @@
     "ui/profile_transfer.py": "b29bc8811d66ffc604fcd9641ca7adec754c6505c94d5605152bad2cabf5649a"
   },
   "data_schema": 1,
-  "release_notes": "Replay UX: экспорт выбранной записи без предварительного просмотра, пауза Replay при управлении профилями, атомарный ZIP с реальными МиБ прогресса; безопасный лимит времени для SQLite online backup. Схема профиля, UUID и are-profile-v2 без изменений.",
+  "release_notes": "Race Control: статус источника LIVE UDP / Replay; первый самостоятельный Windows 11 PyInstaller onedir EXE без консоли/Python/BAT. Профили и SQLite хранятся отдельно в LOCALAPPDATA, перенос через ZIP are-profile-v2. Portable EXE без Authenticode-подписи; ZIP имеет SHA-256.",
   "bundle_protocol": 2
 }
