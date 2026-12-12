@@ -1,4 +1,13 @@
-## v0.8.3 (published, user acceptance pending) — BUG-014 Ctrl+A Select All
+## CURRENT STATUS — 12 December 2026
+
+**Latest user-accepted signed release: v0.8.3.** Main Windows PC was accepted: v0.8.1 16/16, follow-up v0.8.1/v0.8.2 8/8 and v0.8.3 BUG-014 4/4. The next feature-batched v0.8.x release (working label v0.8.4) is **planned, NOT released**.
+
+User-approved new features FEAT-005…010: Replay bookmarks, last completed lap summary, UDP health, library cards, restrained UI polish, original logo/Windows icons. Open carried work: BUG-012 and FEAT-001/003/004. Every feature and defect is tracked through a GitHub Issue; [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) connects them. [Release plan](docs/RELEASE_PLAN_V08_QOL_IDENTITY.md), [combined Windows QA](docs/ACCEPTANCE_V08_QOL_IDENTITY.md), [branding brief](docs/BRAND_IDENTITY_BRIEF.md), [issue rules](docs/ISSUE_TRACKING_POLICY.md).
+
+**Note:** older sections of README below include historical release-candidate statuses and are preserved as development history; they do not supersede this current summary. No routine single-defect release tags.
+
+---
+## v0.8.3 (published, user acceptance 4/4 PASS) — BUG-014 Ctrl+A Select All
 
 - Main Windows PC acceptance: **v0.8.1 initially 11/16 PASS, now 16/16 after the 5 remaining checks**, additional v0.8.1/v0.8.2 **8/8 PASS**, no failed checklist items. Previously untested base items remain untested; BUG-013 Ctrl+V accepted on Windows.
 - New **BUG-014** ([Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20)): Ctrl+A does not select all text in the error report dialog. Fixed in candidate source using physical A key (works with RU/EN layouts) for all 3 fields; right-click “Выделить всё” uses same helper. User acceptance pending.
