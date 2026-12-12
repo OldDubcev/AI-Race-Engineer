@@ -1,3 +1,34 @@
+# Current release scope — v0.8.x Quality of Life & Identity
+
+**Updated:** 12 December 2026. **Current published and Windows-tested:** v0.8.3 (BUG-014 4/4 PASS). **Earlier acceptance:** v0.8.1 cumulative 16/16, follow-up 8/8; v0.7.3 11/11; v0.7.4 6/6. **Next version:** working label v0.8.4, not shipped. All historically written plans below must be read as *dated design history*, not current implementation status.
+
+**Canonical release tracking:** [Issue #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) · [Release plan](docs/RELEASE_PLAN_V08_QOL_IDENTITY.md) · [Combined Windows acceptance](docs/ACCEPTANCE_V08_QOL_IDENTITY.md) · [Brand brief](docs/BRAND_IDENTITY_BRIEF.md) · [Issue registration policy](docs/ISSUE_TRACKING_POLICY.md).
+
+## Approved new player-facing features
+
+| Issue | Function | Scope boundary |
+|---|---|---|
+| [FEAT-005 #25](https://github.com/OldDubcev/AI-Race-Engineer/issues/25) | Replay bookmarks | Manual markers on retained timeline, no automatic event recognition |
+| [FEAT-006 #26](https://github.com/OldDubcev/AI-Race-Engineer/issues/26) | Last completed lap summary | Verified factual values only, no strategy prediction |
+| [FEAT-007 #27](https://github.com/OldDubcev/AI-Race-Engineer/issues/27) | UDP health monitor | Passive valid packet freshness/rate, honest LIVE/REPLAY |
+| [FEAT-008 #28](https://github.com/OldDubcev/AI-Race-Engineer/issues/28) | Library cards | Circuit/date/session/laps where known, no weekend schema migration |
+| [FEAT-009 #29](https://github.com/OldDubcev/AI-Race-Engineer/issues/29) | Friendly, strict visual polish | **Do not radically change** the currently deployed UI |
+| [FEAT-010 #30](https://github.com/OldDubcev/AI-Race-Engineer/issues/30) | Original brand and Windows app icons | Master logo + SVG/ICO + Launcher/Race Control coherence |
+
+## Accumulated reliability & support work
+
+- [BUG-012 #14](https://github.com/OldDubcev/AI-Race-Engineer/issues/14): eliminate gh.exe console flashes; code candidate in [draft PR #22](https://github.com/OldDubcev/AI-Race-Engineer/pull/22), **not yet released or user-accepted**.
+- [FEAT-003 #15](https://github.com/OldDubcev/AI-Race-Engineer/issues/15): Snipping Tool **Win+Shift+S → Ctrl+V** bitmap paste into report, preview, offline persistence and confirmed private authorized attachment upload. Text paste regression prohibited.
+- [FEAT-004 #19](https://github.com/OldDubcev/AI-Race-Engineer/issues/19): user-previewed concrete diagnostic summary <=100 KiB text, short relevant errors/Replay/UDP context, no full SQLite/raw telemetry, and explicit consent. First **limited** technical-context slice in draft PR #22 is not whole feature.
+- [FEAT-001 #23](https://github.com/OldDubcev/AI-Race-Engineer/issues/23): separately authenticated Launcher.exe frozen-binary self-update and rollback; conditional release inclusion only after proven recovery and Windows acceptance. Source manager updates already work; binary update **does not**.
+- [FEAT-002 #24](https://github.com/OldDubcev/AI-Race-Engineer/issues/24): offline REPORT queue + private opt-in Issues shipped and accepted; historical record preserved.
+
+**Release discipline:** one meaningful feature update, ordinary bugs included in common release; emergency hotfix only for critical startup/data/security. Each feature and bug **must** have a distinct GitHub Issue and criteria; link PR, build, acceptance and final status. Native GitHub milestone not yet configured; Issue #31 is the tracker.
+
+**Excluded from 0.8.x:** major v0.9 Intelligence Dashboard, predictive strategy, full multi-session weekend schema, Local AI, voice and Setup Laboratory. These remain in their later roadmap sections.
+
+---
+
 ## Политика релизов — утверждена пользователем 12 декабря 2026
 
 **Не выпускать отдельную версию ради обычного мелкого бага.** Обычные дефекты копим в GitHub Issues с постоянными уникальными BUG-NNN, воспроизводим и исправляем с регрессионными тестами в рабочих ветках. Факт фикса в коде не означает его пользовательскую приёмку и не требует немедленной публикации.
@@ -10,15 +41,15 @@
 
 ## Решение: основной ПК — главная машина уже в 0.8.x
 
-Добавлен обязательный этап **Launcher & Feedback** до дальнейшего редизайна. Launcher заменяет ручную распаковку EXE: отдельный обновляемый Windows-лаунчер, запуск основной/архивной версии, проверка обновлений при каждом запуске, независимая проверка подписей и rollback. В Race Control — форма «Сообщить об ошибке», локальная очередь + явная отправка в закрытый GitHub Issues и не переиспользуемые BUG-NNN. Первые изменения — в рабочей ветке, frozen launcher ещё не реализован; **не переносим срок на 0.9**. Подробности: docs/LAUNCHER_AND_FEEDBACK_V08.md и docs/BUG_REGISTER.md.
+Добавлен обязательный этап **Launcher & Feedback** до дальнейшего редизайна. Launcher заменяет ручную распаковку EXE: отдельный обновляемый Windows-лаунчер, запуск основной/архивной версии, проверка обновлений при каждом запуске, независимая проверка подписей и rollback. В Race Control — форма «Сообщить об ошибке», локальная очередь + явная отправка в закрытый GitHub Issues и не переиспользуемые BUG-NNN. Frozen Launcher уже выпущен и проверен на основном Windows ПК, но **автообновление его бинарного EXE ещё не реализовано**. Этот пункт остаётся в FEAT-001 (Issue #23), а не переносится молча на 0.9. Подробности: docs/LAUNCHER_AND_FEEDBACK_V08.md и docs/BUG_REGISTER.md.
 
-## Current milestone — v0.8.0 (released, not yet user-accepted, 12 December 2026)
+## Historical milestone — v0.8.0 (archive; superseded by v0.8.3)
 
 v0.7.4 accepted 6/6; large profile ZIP 760 MB / 30 seconds; v0.7.3 accepted 11/11. v0.8.0 introduces first Race Control LIVE/Replay source banner and a Windows onedir portable EXE, built and smoke-tested in CI without Python/BAT/CMD on the destination. It is not a full installer, fully redesigned peloton, or Authenticode-signed application. Two-PC profile migration and EXE launch need real Windows acceptance.
 
 # AI Race Engineer — Product Roadmap
 
-**Актуализировано: 12 декабря 2026.** Текущая пользовательски проверенная версия — **v0.6.1**; v0.7.0 — код в PR, приёмка ожидается. Платформа: Windows 11, UDP F1 25 (формат сезона 2026), PS5 в одной LAN. Интерфейс и персональный инженер — русский язык. Проект личный, полностью офлайн и бесплатный до и включая v1.0.0.
+**Архив первоначального плана (12 декабря 2026).** На сегодня актуальные статусы, приёмка и следующий релиз указаны в начале этого файла; текущая выпущенная и проверенная версия — **v0.8.3**. Платформа: Windows 11, UDP F1 25 (формат сезона 2026), PS5 в одной LAN. Интерфейс и персональный инженер — русский язык. Проект личный, полностью офлайн и бесплатный до и включая v1.0.0.
 
 **Важно о нумерации:** номер версии формируется по реальному объёму изменений (SemVer). Этапы ниже — цели, а не заранее закреплённые версии. v0.6.0 и v0.6.1 уже выпущены; v0.7.0 разрабатывается, остальные номера уточняем по завершении этапов.
 
