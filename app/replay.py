@@ -95,3 +95,25 @@ def library(root):
     result.append((p,f'{name} | {n} кадров | {int(t)//60}:{int(t)%60:02} | {time.strftime("%d.%m %H:%M",time.localtime(p.stat().st_mtime))}'))
   except (sqlite3.Error,ValueError,KeyError):continue
  return sorted(result,key=lambda x:x[0].stat().st_mtime,reverse=True)
+
+def recording_info(path):
+ """Small verified library metadata read; never scan full packet history.
+
+ Session type/circuit ID cannot be proven from current stored snapshots,
+ so label them unknown rather than inferring from file name.
+ """
+ p=pathlib.Path(path)
+ if p.suffix.lower()!='.sqlite' or p.is_symlink() or not p.is_file():
+  raise ValueError('Запись недоступна')
+ try:
+  with contextlib.closing(sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+   count=db.execute('select count(*) from snapshots').fetchone()[0]
+   row=db.execute('select state from snapshots order by t desc,rowid desc limit 1').fetchone()
+   state=json.loads(row[0]) if row else {}
+  data=state.get('data',{}) if isinstance(state,dict) else {}
+  lap=data.get('lap')
+  return {'session':'Неизвестно','circuit':'Неизвестно',
+          'date':time.strftime('%d.%m.%Y %H:%M',time.localtime(p.stat().st_mtime)),
+          'frames':count,'current_lap':lap if type(lap) is int and lap>0 else None}
+ except (OSError,sqlite3.Error,ValueError,KeyError,TypeError) as exc:
+  raise ValueError('Невозможно прочитать сведения записи') from exc
