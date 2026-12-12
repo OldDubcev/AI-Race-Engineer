@@ -222,8 +222,9 @@ class ProfileStore:
                        (profile_id,))
         return self.get(profile_id)
 
-    def create(self, pilot_name, engineer_name, persona='живой'):
+    def create(self, pilot_name, engineer_name, persona='живой', profile_title=None):
         pilot_name = _label(pilot_name, 'Имя пилота')
+        profile_title = _label(profile_title or pilot_name, 'Название профиля')
         engineer_name = _label(engineer_name, 'Имя инженера')
         if persona not in PERSONAS:
             raise ProfileError('Неизвестный стиль инженера')
@@ -239,6 +240,8 @@ class ProfileStore:
                        (engineer_id, profile_id, engineer_name, persona, 'ru'))
             db.execute('INSERT INTO profile_metadata VALUES (?,?,?,?)',
                        (profile_id, None, created_at, None))
+            db.execute('INSERT INTO profile_titles VALUES (?,?)',
+                       (profile_id, profile_title))
             count = db.execute('SELECT count(*) FROM profiles').fetchone()[0]
             if count == 1:
                 db.execute("INSERT OR REPLACE INTO preferences VALUES('active_profile',?)",
@@ -259,11 +262,13 @@ class ProfileStore:
                        (profile_id, _utc()))
         return self.get(profile_id)
 
-    def update_profile_details(self, profile_id, pilot_name, engineer_name, persona):
+    def update_profile_details(self, profile_id, pilot_name, engineer_name, persona, profile_title=None):
         """Update pilot label and engineer atomically, retaining both UUIDs."""
         _uuid(profile_id)
         pilot_name = _label(pilot_name, 'Имя пилота')
         engineer_name = _label(engineer_name, 'Имя инженера')
+        if profile_title is not None:
+            profile_title = _label(profile_title, 'Название профиля')
         if persona not in PERSONAS:
             raise ProfileError('Неизвестный стиль инженера')
         with self._db() as db, db:
@@ -276,6 +281,10 @@ class ProfileStore:
                 (engineer_name, persona, profile_id))
             if changed.rowcount != 1:
                 raise ProfileError('Инженер не найден')
+            if profile_title is not None:
+                db.execute('INSERT INTO profile_titles(profile_id,title) VALUES (?,?) '
+                           'ON CONFLICT(profile_id) DO UPDATE SET title=excluded.title',
+                           (profile_id, profile_title))
             db.execute('INSERT INTO profile_metadata(profile_id,updated_at) VALUES (?,?) '
                        'ON CONFLICT(profile_id) DO UPDATE SET updated_at=excluded.updated_at',
                        (profile_id, _utc()))
