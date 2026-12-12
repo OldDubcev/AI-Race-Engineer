@@ -2,6 +2,7 @@ import re,datetime,sqlite3,contextlib,os,sys,pathlib,zipfile,json,hashlib,shutil
 from tkinter import messagebox,filedialog
 from update_center import find_update,stage_download
 from update_crypto import safe_app_member
+LAUNCHER_VERSION='1.7.0'  # UI/updater source version, independent of F1 app SemVer
 BASE=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'
 LIB=BASE/'versions'; DATA=BASE/'Data'; ACTIVE=BASE/'active-version.txt'
 def digest(b): return hashlib.sha256(b).hexdigest()
@@ -124,10 +125,10 @@ def release_notes(key):
     return display(v)+'\n\n'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
 
 def main():
-    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Launcher (Version Manager 1.6)'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
+    migrate(); root=tk.Tk(); root.title(f'AI Race Engineer — Launcher v{LAUNCHER_VERSION}'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
     def label(t): return tk.Label(root,text=t,bg='#101722',fg='#e4edff')
     title=label(''); title.config(font=('Segoe UI',18)); title.pack(pady=12)
-    label('Основная версия • общее хранилище').pack()
+    label('Launcher v'+LAUNCHER_VERSION+'   •   Основная версия приложения — общее хранилище').pack()
     def safe(fn):
         try: fn()
         except Exception as e: messagebox.showerror('Операция остановлена',str(e)); log('Ошибка: '+str(e))
