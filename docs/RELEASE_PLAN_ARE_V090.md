@@ -1,3 +1,7 @@
+## FEAT-012 — новый утверждённый минималистичный стиль / модульный AppShell
+
+Второй концепт выбран пользователем как направление: **без neon и glow**, упрощённый ARE Precision Monogram, плоские navy/graphite карточки, боковое меню и аналитическая сетка. [Технический контракт UI](ARE_090_MODULAR_UI_CONTRACT.md) описывает независимые компоненты, registry панелей и разделов, независимые readonly data-providers и breakpoints. В коде начат базовый опциональный слой: `app/ui/design_system.py`, `app/ui/layout_contract.py`, тесты. **Новая UI-оболочка пока не подключена, FEAT-012 не закрыта и версия 0.8.4 не затронута.**
+
 # AI Race Engineer (ARE) 0.9.0 — Visual & Intelligence
 
 **Статус:** scope утверждён пользователем 12 декабря 2026, **только планирование**. Код ARE, Launcher, подписи, сборки и версии не меняются. [Релизный трекер #50](https://github.com/OldDubcev/AI-Race-Engineer/issues/50).
