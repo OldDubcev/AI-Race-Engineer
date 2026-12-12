@@ -49,3 +49,13 @@
 - NOT integrated into the user's Version Manager, NOT used on the user's actual Windows installation. The existing Version Manager 1.3 does not know future version tags, so activation must remain disabled until a compatible manager version is released and tested.
 - A direct legacy `race.py` process can bypass the current lock. Full active-session protection, signed production release, self-update, startup health-check and Windows end-to-end testing against real private Releases remain open.
 - CI for this change was started; any prior red builds and follow-up commits must be checked before declaring success.
+
+## Auto Update 1.5: generated acceptance bootstrap (2026-12-12)
+
+- В каталоге дистрибутива подготовлен пакет установки Version Manager 1.5, с отдельным независимым установщиком, цифровой подписью релизов Ed25519, приватным GitHub CLI, контролем SHA-256, переключением `active-version.txt` и откатом. **Не установлен на Windows пользователя.**
+- Встроен однократный сценарий `INSTALL_AUTOUPDATE.bat`: обновить только менеджер с сохранением v0.4.0, войти в GitHub, создать private Actions secret, опубликовать только проверенные исходники одним атомарным коммитом и инициировать первый релиз `v0.4.1`.
+- Рабочий GitHub Actions workflow [Signed AI Race Engineer Release](../.github/workflows/publish-release.yml) активен, но **реального релиза ещё нет** и секрет подписи не настроен до первого запуска пользователя.
+- Локальные тесты (Linux): 18/18 проверок, имитация подписи/загрузки/установки/отката/неизменности Data; тест сборщика подписанного пакета; тест обновления Version Manager 1.5 в изолированном каталоге. Реальная Windows/GitHub end-to-end проверка **ещё ожидает пользователя**.
+- Начальная версия приложения остаётся 0.4.0; тестовый патч 0.4.1 меняет номер версии и инфраструктуру менеджера, но не стратегические алгоритмы.
+- Вход в ChatGPT GitHub и Windows `gh auth login` независимы. Не просить у пользователя личные токены или ключи; private signing key отправляется только из локального настроечного скрипта в секрет GitHub Actions.
+- Риск: резкое выключение компьютера во время записи нескольких файлов менеджера пока не имеет полностью транзакционного восстановления после перезапуска; онлайн-установка является **Acceptance Preview**, не Stable.
