@@ -25,7 +25,7 @@ def command():
     icon = build_brand_icon()
     version_file = build_version_file(
         OUT / 'resources', product='AI Race Engineer',
-        description='AI Race Engineer Race Control',
+        description='AI Race Engineer',
         original_filename='AI Race Engineer.exe', version=version)
     return [
         sys.executable, '-m', 'PyInstaller',
