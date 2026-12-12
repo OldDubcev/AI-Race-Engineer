@@ -1,3 +1,14 @@
+## ИНТЕГРАЦИОННЫЙ ЭТАП — в разработке
+
+Отдельная ветка `integration/are-090-foundation` объединяет рабочие файлы:
+- PR #52 FEAT-015: `lap_analytics.py`, проверенные lap times и pace_trend;
+- PR #53 FEAT-014: `lap_comparison.py`, измеренная разница двух кругов одной записи;
+- PR #54 FEAT-011: `benchmarks/benchmark_replay_090.py` и [этап 1 архитектурного аудита](ARCHITECTURE_AUDIT_ARE_090_PHASE1.md);
+- PR #55 FEAT-012: `app/ui/design_system.py`, `app/ui/layout_contract.py` и [технический контракт расширяемого AppShell](ARE_090_MODULAR_UI_CONTRACT.md).
+
+Документационные изменения примирены в тестовой ветке: одобренный пользователем minimal/flat дизайн v2 без glow, упрощённый ARE логотип, боковая навигация; аналитика по подтверждённым данным без искусственных графиков. **Это first integration snapshot; ни PR #52–55, ни интеграционный PR не merged в main.** Не выдавать CI PASS за user PASS; Windows DPI, настоящая Tk оболочка, Flashback на реальной PS5 и полное FEAT-011 аудит всё ещё впереди.
+
+---
 ## Второй технический срез — FEAT-014, measured same-recording lap comparison
 
 - После подтверждённого успешного CI FEAT-015 #52 начат независимый стековый срез FEAT-014 на ветке `feature/are-090-lap-comparison-core`, основанной на `feature/are-090-lap-pace-core`.
