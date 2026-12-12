@@ -229,6 +229,28 @@ class ProfileStore:
                        (profile_id, _utc()))
         return self.get(profile_id)
 
+    def update_profile_details(self, profile_id, pilot_name, engineer_name, persona):
+        """Update pilot label and engineer atomically, retaining both UUIDs."""
+        _uuid(profile_id)
+        pilot_name = _label(pilot_name, 'Имя пилота')
+        engineer_name = _label(engineer_name, 'Имя инженера')
+        if persona not in PERSONAS:
+            raise ProfileError('Неизвестный стиль инженера')
+        with self._db() as db, db:
+            changed = db.execute('UPDATE profiles SET pilot_name=? WHERE profile_id=?',
+                                 (pilot_name, profile_id))
+            if changed.rowcount != 1:
+                raise ProfileError('Профиль не найден')
+            changed = db.execute(
+                'UPDATE engineers SET engineer_name=?,persona=? WHERE profile_id=?',
+                (engineer_name, persona, profile_id))
+            if changed.rowcount != 1:
+                raise ProfileError('Инженер не найден')
+            db.execute('INSERT INTO profile_metadata(profile_id,updated_at) VALUES (?,?) '
+                       'ON CONFLICT(profile_id) DO UPDATE SET updated_at=excluded.updated_at',
+                       (profile_id, _utc()))
+        return self.get(profile_id)
+
     def rename_pilot(self, profile_id, pilot_name):
         """Rename only the visible label; immutable UUID and owned files remain unchanged."""
         _uuid(profile_id)
