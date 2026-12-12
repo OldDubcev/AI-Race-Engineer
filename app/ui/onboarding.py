@@ -333,7 +333,7 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
     ttk.Button(row1, text='Создать пилота и инженера',
                style='Primary.TButton', command=create_or_edit).pack(
                    side='left', padx=(0, 8))
-    ttk.Button(row1, text='Изменить инженера',
+    ttk.Button(row1, text='Изменить профиль / инженера',
                style='Ghost.TButton', command=lambda: create_or_edit(True)).pack(
                    side='left', padx=(0, 8))
     ttk.Button(row1, text='Удалить профиль',
