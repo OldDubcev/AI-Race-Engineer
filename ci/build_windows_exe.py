@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from generate_brand_assets import build as build_brand_icon
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
@@ -20,8 +21,10 @@ def command():
     version = json.loads((APP / 'version.json').read_text(encoding='utf-8'))['version']
     if not version.startswith('0.8.'):
         raise RuntimeError('This CI packager currently targets v0.8.x')
+    icon = build_brand_icon()
     return [
         sys.executable, '-m', 'PyInstaller',
+        '--icon', str(icon),
         '--noconfirm', '--clean', '--onedir', '--windowed',
         '--name', 'AI Race Engineer',
         '--distpath', str(OUT / 'dist'),
