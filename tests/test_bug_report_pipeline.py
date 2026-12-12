@@ -24,6 +24,32 @@ class BugReportTests(unittest.TestCase):
         return create_report('Replay глючит','Загрузка зависла','Открыл Replay и выбрал гонку',
                              'v0.8.0',self.base)
 
+    def test_bug012_private_github_submission_hides_windows_console(self):
+        item=self.create()
+        calls=[]
+        def runner(args, **kwargs):
+            calls.append(kwargs)
+            return types.SimpleNamespace(
+                returncode=0,
+                stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/42')
+        with mock.patch('bug_reports.os.name','nt'), \
+             mock.patch.object(__import__('bug_reports').subprocess,
+                               'CREATE_NO_WINDOW',0x08000000,create=True):
+            submit_report(item['receipt_id'],self.base,gh='gh',runner=runner)
+        self.assertEqual(calls[0]['creationflags'],0x08000000)
+
+    def test_bug012_update_cli_uses_hidden_console(self):
+        sys.path.insert(0,str(ROOT/'client'))
+        import update_center
+        output=types.SimpleNamespace(returncode=0,stdout=b'[]')
+        with mock.patch.object(update_center.os,'name','nt'), \
+             mock.patch.object(update_center.subprocess,'CREATE_NO_WINDOW',
+                               0x08000000,create=True), \
+             mock.patch.object(update_center,'gh_exe',return_value='gh.exe'), \
+             mock.patch.object(update_center.subprocess,'run',return_value=output) as run:
+            self.assertEqual(update_center.run_gh(['api','test']),b'[]')
+            self.assertEqual(run.call_args.kwargs['creationflags'],0x08000000)
+
     def test_receipt_saved_offline_without_network(self):
         item=self.create()
         self.assertRegex(item['receipt_id'],r'^REPORT-[A-F0-9]{12}$')
