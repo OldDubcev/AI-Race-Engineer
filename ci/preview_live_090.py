@@ -25,7 +25,11 @@ def parse_args(argv=None):
     parser.add_argument("--bind", default="0.0.0.0",
                         choices=("0.0.0.0", "127.0.0.1"),
                         help="0.0.0.0 for PS5 LAN, 127.0.0.1 for loopback")
+    parser.add_argument("--simulation", action="store_true",
+                        help="ONLY receive synthetic packets on loopback; UI shows SIMULATION")
     args = parser.parse_args(argv)
+    if args.simulation and args.bind != "127.0.0.1":
+        parser.error("--simulation requires --bind 127.0.0.1 (loopback only)")
     if not args.listen:
         parser.error("LIVE UDP only starts with explicit --listen")
     return args
@@ -34,18 +38,24 @@ def parse_args(argv=None):
 class LivePreviewHost090:
     """One host controls the source, Tk refresh, stop and status lifecycle."""
 
-    def __init__(self, root, *, service=None, shell=None, screens=None):
+    def __init__(self, root, *, service=None, shell=None,
+                 screens=None, simulation=False):
         self.root = root
+        self.simulation = bool(simulation)
         self.service = service or LiveTelemetryService090()
         self.shell = shell or AppShell090(
-            root, version="0.9.0-dev · LIVE ПРОВЕРКА")
+            root, version=("0.9.0-dev · СИМУЛЯЦИЯ"
+                           if self.simulation else "0.9.0-dev · LIVE ПРОВЕРКА"))
         if shell is None:
             self.shell.pack(fill="both", expand=True)
-        self.screens = screens or LiveScreens090(self.shell, self.service)
+        self.screens = screens or LiveScreens090(
+            self.shell, self.service, simulation=self.simulation)
         self._closed = False
         self._started = False
         self._status_after = None
-        self.shell.set_source_status("LIVE · ожидаем подключение UDP")
+        self.shell.set_source_status(
+            "СИМУЛЯЦИЯ · ожидание тестового UDP"
+            if self.simulation else "LIVE · ожидаем подключение UDP")
         self.shell.select("race_control")
 
     def start(self):
@@ -72,9 +82,13 @@ class LivePreviewHost090:
                     label = "LIVE · сигнал потерян"
                 else:
                     label = "LIVE · ожидание UDP 20777"
+            if self.simulation:
+                label = "СИМУЛЯЦИЯ · " + label.replace("LIVE · ", "", 1)
             self.shell.set_source_status(label)
         except (RuntimeError, ValueError, tk.TclError):
-            self.shell.set_source_status("LIVE · источник недоступен")
+            self.shell.set_source_status(
+                "СИМУЛЯЦИЯ · источник недоступен"
+                if self.simulation else "LIVE · источник недоступен")
         if not self._closed:
             self._status_after = self.root.after(500, self._update_status)
 
@@ -92,11 +106,13 @@ class LivePreviewHost090:
 def main(argv=None):
     args = parse_args(argv)
     root = tk.Tk()
-    root.title("AI Race Engineer · 0.9.0-dev · LIVE ПРОВЕРКА")
+    root.title("AI Race Engineer · 0.9.0-dev · " +
+               ("СИМУЛЯЦИЯ UDP" if args.simulation else "LIVE ПРОВЕРКА"))
     root.geometry("1400x850")
     root.minsize(940, 640)
     service = LiveTelemetryService090(host=args.bind, port=20777)
-    host = LivePreviewHost090(root, service=service)
+    host = LivePreviewHost090(root, service=service,
+                              simulation=args.simulation)
     def shutdown():
         try:
             host.close()
