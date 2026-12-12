@@ -87,7 +87,7 @@ def _run_manager(args):
     return _execute(path,args)
 
 
-def _run_version(key):
+def _run_version(key, healthcheck=False):
     if not re.fullmatch('[a-f0-9]{20}',key or ''):
         raise RuntimeError('Некорректный ключ версии')
     original_data_root=os.environ.get('LOCALAPPDATA')
@@ -108,7 +108,7 @@ def _run_version(key):
             os.environ.pop('LOCALAPPDATA',None)
         else:
             os.environ['LOCALAPPDATA']=original_data_root
-    return _execute(script,[])
+    return _execute(script,['--healthcheck'] if healthcheck else [])
 
 
 def main():
@@ -122,8 +122,9 @@ def main():
             raise RuntimeError('Missing update validator')
         print('LAUNCHER_HOST_HEALTH_OK')
         return
-    if args[:1]==['--run-version'] and len(args)==2:
-        return _run_version(args[1])
+    if args[:1]==['--run-version'] and (
+            len(args)==2 or (len(args)==3 and args[2]=='--healthcheck')):
+        return _run_version(args[1],healthcheck=len(args)==3)
     if args[:1]==['--manager-healthcheck']:
         return _run_manager(['--healthcheck'])
     if args[:1]==['--update-worker']:
