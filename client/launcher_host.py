@@ -114,7 +114,7 @@ def _run_version(key, healthcheck=False):
 def _installed_manager_version():
     """Read display-version metadata without executing existing on-disk code."""
     source=(BASE/'manager.py').read_text(encoding='utf-8')
-    match=re.search(r"(?m)^LAUNCHER_VERSION\\s*=\\s*['\"](\\d+\\.\\d+\\.\\d+)['\"]",source)
+    match=re.search(r"(?m)^LAUNCHER_VERSION\s*=\s*['\"](\d+\.\d+\.\d+)['\"]",source)
     if not match:
         raise RuntimeError('Не удалось определить версию установленного менеджера. Данные не изменены.')
     return tuple(int(part) for part in match.group(1).split('.'))
