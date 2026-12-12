@@ -1,3 +1,11 @@
+## ARE 0.9.0 — интеграционная проверка аналитики, аудита и UI-фундамента
+
+**Разработка: интеграционная тестовая ветка `integration/are-090-foundation`, без merge в main и без релиза.** Составлены технические срезы [FEAT-015 #52](https://github.com/OldDubcev/AI-Race-Engineer/pull/52) (темп), [FEAT-014 #53](https://github.com/OldDubcev/AI-Race-Engineer/pull/53) (2 круга), [FEAT-011 #54](https://github.com/OldDubcev/AI-Race-Engineer/pull/54) (архитектурный baseline) и [FEAT-012 #55](https://github.com/OldDubcev/AI-Race-Engineer/pull/55) (модульный минималистичный дизайн-контракт). Изменения из #54/#55 перенесены в интеграционную ветку как независимые файлы (не git merge этих PR); конфликты документации согласованы вручную.
+
+См. [AS-IS аудит](docs/ARCHITECTURE_AUDIT_ARE_090_PHASE1.md), [модульный UI-контракт](docs/ARE_090_MODULAR_UI_CONTRACT.md), [план ARE 0.9.0](docs/RELEASE_PLAN_ARE_V090.md). Объединённые тесты `tests/test_integrated_foundation_090.py` проверяют совместное использование измеренных кругов, рассчитанного тренда, сравнения и capability-реестра. Дизайн v2 (minimal / flat / без glow) утверждён как направление, однако настоящий GUI AppShell пока **не внедрён**. Продукция 0.8.4 / Launcher 1.8.1 остаётся неизменной.
+
+---
+
 ## ARE 0.9.0 — второй независимый срез FEAT-014 (без UI)
 
 Ветка `feature/are-090-lap-comparison-core` основана на `feature/are-090-lap-pace-core` (stacked development). Новый модуль `app/lap_comparison.py` сравнивает **два различных подтверждённых завершённых круга одной очищенной Replay-записи** и возвращает точную разницу времён, более быстрый круг либо ничью. Проверки в `tests/test_lap_comparison_090.py` (8 тестов).
