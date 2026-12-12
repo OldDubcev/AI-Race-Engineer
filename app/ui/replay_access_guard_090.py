@@ -46,7 +46,9 @@ class ReplayAccessGuard:
                 if current is None or current.profile_id != profile_id:
                     return False
 
-            if self.is_recording_active(resolved):
+            # Only an explicit False from the host proves the recorder is
+            # idle. None/unknown/misconfigured states fail closed.
+            if self.is_recording_active(resolved) is not False:
                 return False
 
             data_root = Path(self.store.data_root)
