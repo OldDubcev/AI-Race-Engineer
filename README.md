@@ -4,10 +4,10 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 
 ## Verified status (12 December 2026)
 
-- **Latest user-accepted app:** `v0.6.1` (user confirmed 5/5 profile-management checks); **under development:** `v0.7.0` profile history migration — live telemetry, Replay, initial Strategy Intelligence, fixed participant names.
+- **Latest user-accepted app:** `v0.6.1` (user confirmed 5/5 profile-management checks); **latest signed release:** `v0.7.0` Profile Data & Migration (Windows user acceptance pending) — live telemetry, Replay, initial Strategy Intelligence, fixed participant names.
 - **Version Manager:** signed automatic updates from this private GitHub repo, Windows user-tested.
 - **v0.6.x accepted:** offline UUID profiles and individual engineers, owned new recordings, opt-in unassigned Legacy archive, dark UI shell, exact-name reversible deletion and engineer personality descriptions. True AI memory still does not exist.
-- **v0.7.0 candidate:** non-destructive ownership of legacy SQLite and per-profile ZIP exports/imports (preserve/copy/merge). Await Windows user acceptance; internal screen redesign is planned for subsequent releases.
+- **v0.7.0 published:** non-destructive ownership of legacy SQLite and per-profile ZIP exports/imports (preserve/copy/merge), with user acceptance still pending. Internal screen redesign follows in separate releases.
 - **v1.0 goal:** fully offline and free local race engineer with personal memory, Russian voice, complete weekend support, strategy and coaching. Many components are not yet implemented and require real validation.
 
 ## Product documents
