@@ -135,20 +135,20 @@ def list_reports(base=None, status=None):
 
 def issue_body(report):
     """Only explicitly supplied fields; never attach telemetry or identifiers."""
-    return (
+    content = (
         '## Отчёт из AI Race Engineer\n\n'
         f'**Квитанция:** {report["receipt_id"]}\n'
         f'**Версия приложения:** {report["version"]}\n'
         f'**Создан:** {report["created_at"]}\n\n'
         '### Что произошло\n' + report['details'] + '\n\n'
         '### Шаги для воспроизведения\n' + report['steps'] + '\n\n'
-        ('### Подтверждённая диагностическая сводка\\n\\n'
-         + '\x60\x60\x60json\\n' + report['diagnostics'] +
-         '\\n\x60\x60\x60\\n\\n'
-         if report.get('diagnostics') else '')
-        + '> Не включены UUID, SQLite, телеметрия или файлы. '
-          'Официальный BUG-код будет назначен при разборе.\\n'
     )
+    if report.get('diagnostics'):
+        content += ('### Подтверждённая диагностическая сводка\n\n'
+                    + '```json\n' + report['diagnostics']
+                    + '\n```\n\n')
+    return (content + '> Не включены UUID, SQLite, телеметрия или файлы. '
+            'Официальный BUG-код будет назначен при разборе.\n')
 
 
 def submit_report(receipt, base=None, gh=None, runner=None):
