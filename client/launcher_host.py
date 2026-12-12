@@ -13,7 +13,10 @@ import sys
 import tkinter as tk
 from tkinter import messagebox
 
-BASE=pathlib.Path(os.environ.get('LOCALAPPDATA', str(pathlib.Path.home()))) / 'AI Race Engineer'
+BASE=pathlib.Path(os.environ.get(
+    'ARE_LAUNCHER_BASE',
+    str(pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))
+        / 'AI Race Engineer')))
 
 
 def packaged_source(filename):
@@ -87,14 +90,24 @@ def _run_manager(args):
 def _run_version(key):
     if not re.fullmatch('[a-f0-9]{20}',key or ''):
         raise RuntimeError('Некорректный ключ версии')
-    _installed_modules()
-    from manager import verify,LIB
-    folder=LIB/key
-    metadata=verify(folder)
-    entry=metadata['entry']
-    script=folder/entry
-    if not script.is_file():
-        raise RuntimeError('Файл программы отсутствует')
+    original_data_root=os.environ.get('LOCALAPPDATA')
+    try:
+        # Legacy apps may intentionally use a separate LOCALAPPDATA, but
+        # launcher code/version metadata must always resolve in the real BASE.
+        os.environ['LOCALAPPDATA']=str(BASE.parent)
+        _installed_modules()
+        from manager import verify,LIB
+        folder=LIB/key
+        metadata=verify(folder)
+        entry=metadata['entry']
+        script=folder/entry
+        if not script.is_file():
+            raise RuntimeError('Файл программы отсутствует')
+    finally:
+        if original_data_root is None:
+            os.environ.pop('LOCALAPPDATA',None)
+        else:
+            os.environ['LOCALAPPDATA']=original_data_root
     return _execute(script,[])
 
 
