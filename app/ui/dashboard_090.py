@@ -106,7 +106,7 @@ class RaceDashboard090(tk.Frame):
                size=9, fg=MUTED,
                anchor="e").pack(side="right")
         self.chart = tk.Canvas(
-            self.pace.body, bg=SURFACE, height=165, bd=0,
+            self.pace.body, bg=SURFACE, height=132, bd=0,
             highlightthickness=0)
         self.chart.pack(fill="both", expand=True, pady=(5, 1))
         self.chart.bind("<Configure>", self._draw_pace)
