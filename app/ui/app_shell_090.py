@@ -1,8 +1,8 @@
-"""Opt-in ARE 0.9 Tk AppShell matching the user-approved dashboard composition.
+"""Opt-in ARE 0.9 Race Control shell; matches approved desktop composition.
 
-No Tk root is created on import. The host owns the root and Replay lifecycle.
-Default Overview shows honest unavailable cards; real Replay view models are
-opt-in via register_screen(). Legacy production ARE 0.8.4 remains untouched.
+Presentation only. The Tk host owns root, Replay reading and profile lifecycle.
+Contract methods are stable: register_screen, unregister_screen, select,
+set_source_status, _on_main_resize. Production ARE 0.8.4 is untouched.
 """
 import tkinter as tk
 
@@ -10,20 +10,14 @@ from ui.brand_mark_090 import draw_mark, install_window_icon
 from ui.dashboard_090 import RaceDashboard090
 from ui.design_system import PALETTE, RESPONSIVE, TYPE_SCALE
 from ui.layout_contract import SECTIONS
+from ui.navigation_icons_090 import draw_navigation_icon, navigation_icon
 
-# Exactly the seven sections visible in the approved concept. Extra registry
-# sections remain available through explicit injection without cluttering v0.9.
 APPROVED_NAV = ("overview", "pace", "compare", "debrief",
                 "tyres", "replay", "profiles")
-NAV_SYMBOLS = {
-    "overview": "⌂", "peloton": "≋", "pace": "▥",
-    "compare": "⇄", "debrief": "⚑", "tyres": "◎",
-    "replay": "▷", "profiles": "♙", "diagnostics": "◇",
-}
 
 
 class AppShell090(tk.Frame):
-    """Reusable layout shell with signed-off navy/graphite UI principles."""
+    """Reusable layout shell with explicit source status and modular screens."""
 
     def __init__(self, master, version="0.9.0-dev", sections=None):
         super().__init__(master, bg=PALETTE["canvas"])
@@ -37,29 +31,44 @@ class AppShell090(tk.Frame):
         self.current_section = None
         self.columns = 1
         self._nav_buttons = {}
+        self._nav_rows = {}
+        self._nav_icons = {}
 
-        # One consistent real monogram in the application titlebar and
-        # product header; the frozen EXE embedded icon has a separate gate.
+        # Sets the icon of the *running Tk window*. Embedded Windows EXE and
+        # shortcut icons still need their own packaging validation.
         install_window_icon(self.winfo_toplevel())
-        self.topbar = tk.Frame(self, bg=PALETTE["sidebar"], height=73)
+
+        self.topbar = tk.Frame(self, bg=PALETTE["sidebar"], height=72)
         self.topbar.pack(fill="x")
         self.topbar.pack_propagate(False)
-        brand = tk.Canvas(self.topbar, width=120, height=48,
+
+        brand = tk.Canvas(self.topbar, width=122, height=42,
                           bg=PALETTE["sidebar"], highlightthickness=0, bd=0)
-        brand.pack(side="left", padx=(23, 10), pady=10)
-        draw_mark(brand, 120, 48)
+        brand.pack(side="left", padx=(24, 18))
+        draw_mark(brand, 122, 42)
         tk.Frame(self.topbar, bg=PALETTE["divider"], width=1).pack(
-            side="left", fill="y", pady=17, padx=(0, 20))
+            side="left", fill="y", pady=17, padx=(0, 22))
         tk.Label(self.topbar, text="AI RACE ENGINEER", fg=PALETTE["text"],
-                 bg=PALETTE["sidebar"], font=("Segoe UI", 16, "bold")).pack(side="left")
+                 bg=PALETTE["sidebar"], font=("Segoe UI", 17, "bold")).pack(side="left")
         tk.Label(self.topbar, text=self.version, fg=PALETTE["muted"],
                  bg=PALETTE["sidebar"], font=("Segoe UI", 10)).pack(
-                     side="left", padx=(16, 0), pady=(4, 0))
+                     side="left", padx=(20, 0), pady=(4, 0))
+
+        # State is deliberately neutral. No fake live green indicator or
+        # fictional session / lap counters before an actual provider exists.
+        self.status_pill = tk.Frame(
+            self.topbar, bg=PALETTE["surface"], highlightthickness=1,
+            highlightbackground=PALETTE["divider"])
+        self.status_pill.pack(side="right", padx=(0, 23), pady=16)
+        self.status_dot = tk.Canvas(self.status_pill, width=14, height=14,
+                                    bg=PALETTE["surface"], highlightthickness=0)
+        self.status_dot.pack(side="left", padx=(13, 5))
+        self.status_dot.create_oval(3, 3, 11, 11, fill=PALETTE["muted"], outline="")
         self.top_status = tk.Label(
-            self.topbar, text="Источник не подключён",
+            self.status_pill, text="Источник не подключён",
             fg=PALETTE["muted"], bg=PALETTE["surface"],
-            font=("Segoe UI", 10), padx=15, pady=9)
-        self.top_status.pack(side="right", padx=23)
+            font=("Segoe UI", 10), padx=4, pady=9)
+        self.top_status.pack(side="left", padx=(0, 13))
         tk.Frame(self, bg=PALETTE["divider"], height=1).pack(fill="x")
 
         work = tk.Frame(self, bg=PALETTE["canvas"])
@@ -68,37 +77,43 @@ class AppShell090(tk.Frame):
                                 width=RESPONSIVE.sidebar_width)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
-        tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=26).pack(fill="x")
-
+        tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=32).pack(fill="x")
         for key, title in self.sections:
-            label = f"{NAV_SYMBOLS.get(key, '·')}    {title}"
+            row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
+            row.pack(fill="x", pady=0)
+            row.pack_propagate(False)
+            icon = navigation_icon(row, key)
+            icon.pack(side="left", padx=(18, 12))
             button = tk.Button(
-                self.sidebar, text=label, command=lambda k=key: self.select(k),
+                row, text=title, command=lambda k=key: self.select(k),
                 bg=PALETTE["sidebar"], fg=PALETTE["muted"],
                 activebackground=PALETTE["surface_raised"],
-                activeforeground=PALETTE["text"], anchor="w", padx=21,
-                pady=11, borderwidth=0, relief="flat", highlightthickness=0,
-                takefocus=1, font=("Segoe UI", TYPE_SCALE["body"]))
-            button.pack(fill="x", pady=1)
+                activeforeground=PALETTE["text"],
+                anchor="w", padx=0, pady=0, borderwidth=0,
+                relief="flat", highlightthickness=0, takefocus=1,
+                font=("Segoe UI", TYPE_SCALE["body"]))
+            button.pack(side="left", fill="both", expand=True)
             button.bind("<Return>", lambda e, k=key: self.select(k))
+            row.bind("<Button-1>", lambda e, k=key: self.select(k))
+            icon.bind("<Button-1>", lambda e, k=key: self.select(k))
             self._nav_buttons[key] = button
+            self._nav_rows[key] = row
+            self._nav_icons[key] = icon
 
         self.main_area = tk.Frame(work, bg=PALETTE["canvas"])
         self.main_area.pack(side="left", fill="both", expand=True)
-
         self.content = tk.Frame(self.main_area, bg=PALETTE["canvas"])
-        self.content.pack(fill="both", expand=True, padx=16, pady=16)
-
+        self.content.pack(fill="both", expand=True, padx=16, pady=(17, 7))
         self.footer = tk.Label(
             self.main_area, text="Локальные данные · Источник не подключён",
             bg=PALETTE["canvas"], fg=PALETTE["muted"], anchor="w",
             font=("Segoe UI", TYPE_SCALE["caption"]))
-        self.footer.pack(fill="x", padx=16, pady=(0, 8))
+        self.footer.pack(fill="x", padx=16, pady=(0, 7))
         self.main_area.bind("<Configure>", self._on_main_resize)
         self.select(self.sections[0][0])
 
     def register_screen(self, section, factory):
-        """Install a new screen without changing the shell or navigation."""
+        """Install a new screen without changing the app shell."""
         if section not in self._nav_buttons:
             raise ValueError("Раздел не зарегистрирован")
         if not callable(factory):
@@ -108,7 +123,7 @@ class AppShell090(tk.Frame):
             self.select(section)
 
     def unregister_screen(self, section):
-        """Immediately discard retained Replay data on profile or race change."""
+        """Remove retained Replay data immediately when a profile changes."""
         if section not in self._nav_buttons:
             raise ValueError("Раздел не зарегистрирован")
         self.renderers.pop(section, None)
@@ -121,16 +136,19 @@ class AppShell090(tk.Frame):
         self.current_section = section
         for key, button in self._nav_buttons.items():
             active = key == section
+            color = PALETTE["surface_raised"] if active else PALETTE["sidebar"]
+            self._nav_rows[key].configure(bg=color)
             button.configure(
-                bg=PALETTE["surface_raised"] if active else PALETTE["sidebar"],
-                fg=PALETTE["text"] if active else PALETTE["muted"],
-                font=("Segoe UI", TYPE_SCALE["body"], "bold" if active else "normal"))
+                bg=color, fg=PALETTE["text"] if active else PALETTE["muted"],
+                activebackground=color,
+                font=("Segoe UI", TYPE_SCALE["body"],
+                      "bold" if active else "normal"))
+            self._nav_icons[key].configure(bg=color)
+            draw_navigation_icon(self._nav_icons[key], key, active=active)
         for child in tuple(self.content.winfo_children()):
             child.destroy()
         factory = self.renderers.get(section)
         if factory is None and section == "overview":
-            # Fully structured default layout, but not a single invented
-            # speed, lap, PIT, track, pilot or competitor reading.
             factory = lambda parent: RaceDashboard090(parent)
         if factory is None:
             tk.Label(
@@ -139,11 +157,10 @@ class AppShell090(tk.Frame):
                 font=("Segoe UI", TYPE_SCALE["title"], "bold"),
                 anchor="w").pack(fill="x", pady=(8, 24))
             tk.Label(
-                self.content,
-                text="Раздел будет доступен после внедрения и проверки.",
+                self.content, text="Раздел будет доступен после внедрения и проверки.",
                 bg=PALETTE["canvas"], fg=PALETTE["muted"],
-                font=("Segoe UI", TYPE_SCALE["body"]), anchor="nw",
-                justify="left").pack(fill="x")
+                font=("Segoe UI", TYPE_SCALE["body"]),
+                anchor="nw", justify="left").pack(fill="x")
             return
         widget = factory(self.content)
         if widget is not None:
@@ -153,6 +170,7 @@ class AppShell090(tk.Frame):
                 widget.pack(fill="both", expand=True)
 
     def set_source_status(self, message):
+        """Caller supplies verified state; does not infer a live connection."""
         if not isinstance(message, str) or len(message) > 160:
             raise ValueError("Некорректный статус источника")
         self.footer.configure(text=message)
