@@ -12,7 +12,7 @@ import tkinter as tk
 
 from ui.app_shell_090 import AppShell090
 from ui.dashboard_090 import RaceDashboard090
-from ui.brand_mark_090 import PARTS, draw_mark, install_window_icon
+from ui.assets_090 import asset_file, image, install_window_icon
 
 
 class ApprovedDashboardTests(unittest.TestCase):
@@ -24,17 +24,16 @@ class ApprovedDashboardTests(unittest.TestCase):
             self.skipTest("Display server unavailable — Windows visual QA required")
         self.addCleanup(self.root.destroy)
 
-    def test_brand_canvas_is_polygon_not_literal_are_text(self):
-        canvas = tk.Canvas(self.root)
-        draw_mark(canvas, 120, 48)
-        objects = canvas.find_all()
-        self.assertEqual(len(objects), len(PARTS))
-        self.assertTrue(all(canvas.type(obj) == "polygon" for obj in objects))
+    def test_real_brand_logo_is_external_png(self):
+        path = asset_file("logo")
+        self.assertEqual(path.suffix, ".png")
+        brand = image(self.root, "logo", subsample=2)
+        self.assertEqual((brand.width(), brand.height()), (122, 40))
 
     def test_real_taskbar_icon_is_assigned_and_retained(self):
         icon = install_window_icon(self.root)
         self.assertIs(icon, self.root._are_icon_090)
-        self.assertEqual((icon.width(), icon.height()), (48, 48))
+        self.assertEqual((icon.width(), icon.height()), (64, 64))
 
     def test_dashboard_contains_all_seven_structural_cards(self):
         board = RaceDashboard090(self.root)
