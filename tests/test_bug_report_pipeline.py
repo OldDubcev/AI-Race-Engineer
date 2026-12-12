@@ -202,7 +202,7 @@ class BugReportTests(unittest.TestCase):
         self.assertIn("validate_bundle(",source)
         self.assertIn("sys.modules.pop(module,None)",source)
         manager=(ROOT/'client/manager.py').read_text(encoding='utf-8')
-        self.assertIn("LAUNCHER_VERSION='1.7.0'",manager)
+        self.assertIn("LAUNCHER_VERSION='1.8.0'",manager)
         self.assertIn("env['ARE_LAUNCHER_BASE']=str(BASE)",manager)
         self.assertIn("[sys.executable,'--run-version',key]",manager)
         self.assertIn("[sys.executable,'--update-worker'",manager)
