@@ -8,7 +8,7 @@ from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
 from ui.profile_transfer import run_operation
 from ui.bug_report import show_report_dialog
-from qol import PacketHealth, completed_lap_index, lap_text
+from qol import PacketHealth, completed_lap_index, next_completed_lap, lap_text
 from bookmarks import read as read_bookmarks, add as add_bookmark, delete as delete_bookmark, BookmarkError
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
@@ -516,7 +516,7 @@ def tick():
  fresh["safety"]=safety
  livefield=dict(field) if now-last>=2 else {k:v for k,v in field.items() if now-fieldstamps[k]<(float('inf') if k=='names' else 3)}
  if fresh and now-last<2 and now-logged>=1 and archive.db and pending_rewind is None:
-  state=dict(data=fresh,field=livefield,idx=idx,delta=delta);archive.snapshot(now,state);live_rows.append((live_clock,state));live_lap_summaries[:]=completed_lap_index(live_rows);logged=now
+  state=dict(data=fresh,field=livefield,idx=idx,delta=delta);archive.snapshot(now,state);live_lap_summaries.append(next_completed_lap(live_rows[-1][1] if live_rows else None,state,live_lap_summaries[-1] if live_lap_summaries else None));live_rows.append((live_clock,state));logged=now
  live_data=fresh
 
  if replay_active and replay_state:
