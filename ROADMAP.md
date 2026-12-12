@@ -1,4 +1,4 @@
-## Current milestone — v0.8.0 (candidate, 12 December 2026)
+## Current milestone — v0.8.0 (released, not yet user-accepted, 12 December 2026)
 
 v0.7.4 accepted 6/6; large profile ZIP 760 MB / 30 seconds; v0.7.3 accepted 11/11. v0.8.0 introduces first Race Control LIVE/Replay source banner and a Windows onedir portable EXE, built and smoke-tested in CI without Python/BAT/CMD on the destination. It is not a full installer, fully redesigned peloton, or Authenticode-signed application. Two-PC profile migration and EXE launch need real Windows acceptance.
 
