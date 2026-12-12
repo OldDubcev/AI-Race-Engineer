@@ -53,7 +53,9 @@ class ModularUISpecTests(unittest.TestCase):
     def test_unverified_analytics_not_visible(self):
         self.assertEqual(panels_for("overview"), ())
         enabled = panels_for("overview", ("measured-laps",))
-        self.assertEqual([p.key for p in enabled], ["pace-trend", "two-lap-compare"])
+        self.assertEqual([p.key for p in enabled], ["pace-trend"])
+        both = panels_for("overview", ("measured-laps", "two-completed-laps"))
+        self.assertEqual([p.key for p in both], ["pace-trend", "two-lap-compare"])
         self.assertNotIn("tyre-trend", [p.key for p in enabled])
 
     def test_invalid_component_registration_is_rejected(self):
