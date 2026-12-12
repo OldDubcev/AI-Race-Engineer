@@ -1,3 +1,7 @@
+## Current milestone — v0.8.0 (candidate, 12 December 2026)
+
+v0.7.4 accepted 6/6; large profile ZIP 760 MB / 30 seconds; v0.7.3 accepted 11/11. v0.8.0 introduces first Race Control LIVE/Replay source banner and a Windows onedir portable EXE, built and smoke-tested in CI without Python/BAT/CMD on the destination. It is not a full installer, fully redesigned peloton, or Authenticode-signed application. Two-PC profile migration and EXE launch need real Windows acceptance.
+
 # AI Race Engineer — Product Roadmap
 
 **Актуализировано: 12 декабря 2026.** Текущая пользовательски проверенная версия — **v0.6.1**; v0.7.0 — код в PR, приёмка ожидается. Платформа: Windows 11, UDP F1 25 (формат сезона 2026), PS5 в одной LAN. Интерфейс и персональный инженер — русский язык. Проект личный, полностью офлайн и бесплатный до и включая v1.0.0.
