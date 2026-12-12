@@ -1,3 +1,9 @@
+## v0.8.x Launcher & BUG backlog — implementation candidate (NOT released)
+
+- **FEAT-001:** Version Manager evolves into one Launcher with a launch button, historical versions, signed app + launcher updates and **automatic background update check at startup**. Existing manager already installs signed app *and its own Python modules*. A frozen launcher for the new main PC, self-update of launcher EXE and frozen historical runner still require safe implementation and Windows acceptance **within 0.8.x**; do not confuse the standalone v0.8.0 EXE with an updatable launcher.
+- **FEAT-002:** Race Control gets **«Сообщить об ошибке»** with an offline JSON report queue under Data/feedback. Sending to private GitHub Issues is explicit and requires an authorized GitHub CLI account; no embedded token, automatic logs, UUIDs, packets or race recordings. Each report gets REPORT-...; the permanent BUG-NNN is assigned centrally at triage, recorded in BUG_REGISTER, PR and CHANGELOG. ChatGPT has no automatic push notifications from the app.
+- Prior defect history BUG-003–006 is preserved. Accepted defects BUG-007–011 are registered; BUG-001/002 reserved until their descriptions can be recovered. See docs/BUG_REGISTER.md and docs/LAUNCHER_AND_FEEDBACK_V08.md.
+
 ## v0.8.0 — Race Control & first Windows EXE (released; user acceptance pending)
 
 - Prior Windows user acceptance: **v0.7.3 11/11 PASS**, **v0.7.4 6/6 PASS**, no new defects. The large profile ZIP exported in **30 seconds** and measured **760 MB** (not a controlled speed benchmark).
