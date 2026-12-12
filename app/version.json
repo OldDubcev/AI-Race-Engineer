@@ -1,6 +1,6 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "sha256": {
     "race.py": "7c6cdd99b57c1e1f28dff8f739eee20d6d9c59a892e57056bf6b2439f6b97e56",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
@@ -14,10 +14,11 @@
     "ui/onboarding.py": "70370c53bfcbdf767871dd41b61b44f6f744b7169d7c3cd8cbf18df6fa6afa37",
     "profile_portability.py": "387555086f5805b5462dec961e796474701dfb806c31ba81d7d6b4f5bce789cc",
     "ui/profile_transfer.py": "b29bc8811d66ffc604fcd9641ca7adec754c6505c94d5605152bad2cabf5649a",
-    "bug_reports.py": "68feb78525892e5bbc048e30a86fed45b1a68da943846e5a30c3d69cc3ab2fcd",
-    "ui/bug_report.py": "e5a28cbf4d89decb459cd5b6f7b35d3ff89836df8f179fa273f5dc79a54e24df"
+    "bug_reports.py": "7911366db7cfe1c14fa9d299a60bf73020a4e28d6fc5e3cbe975be71e24aeaaa",
+    "ui/bug_report.py": "e3c852480c960dd5fe9cb99ab83fe14fd17bcca61ec6cb838d3116c483cd18a6",
+    "diagnostics.py": "8e1004c62b645d36f55cf19f3b2da955147e38dacb1ed9773a40792a357a0f06"
   },
   "data_schema": 1,
-  "release_notes": "BUG-014: Ctrl+A выделяет весь текст в полях «Сообщить об ошибке» при русской и английской раскладке. Пункт «Выделить всё» в контекстном меню использует тот же механизм; Ctrl+V (BUG-013) и Replay не изменены. Windows-приёмка нового сочетания ожидается.",
+  "release_notes": "Кандидат следующего общего обновления, НЕ ВЫПУЩЕН: BUG-012 скрытие окон gh.exe; FEAT-004 частичная компактная диагностическая сводка с предпросмотром и отключением. Скриншоты FEAT-003 и обновление бинарного Launcher.exe ещё в разработке.",
   "bundle_protocol": 2
 }
