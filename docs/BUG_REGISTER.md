@@ -24,6 +24,7 @@
 | BUG-012 | При проверке обновлений Launcher кратковременно появляются консольные окна GitHub CLI | Открыт, не исправлен; обнаружен пользователем при v0.8.1 | [Issue #14](https://github.com/OldDubcev/AI-Race-Engineer/issues/14), цель v0.8.x |
 | BUG-013 | Ctrl+V не вставляет текст в поля формы «Сообщить об ошибке» на Windows | **Исправлено v0.8.2, подтверждено пользователем** (Ctrl+V RU/EN, Shift+Insert и контекстная вставка) | [Issue #16](https://github.com/OldDubcev/AI-Race-Engineer/issues/16), приёмка 8/8 |
 | BUG-014 | Ctrl+A не выделяет весь текст в полях формы сообщений об ошибках | **Исправлено v0.8.3, подтверждено пользователем: 4/4 PASS** — Ctrl+A RU/EN, замена выделения Ctrl+V, меню «Выделить всё» | [Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20) |
+| BUG-015 | CI smoke-test упакованного Launcher ожидал завершения без тайм-аута; ранее не был установлен Pillow в Windows-сборке | **Исправлено, подтверждено автоматическими тестами в v0.8.4:** лимит времени, комплект зависимостей, все 4 задания signed release workflow PASS; Windows/PS5 пользовательская приёмка отдельно | [Issue #35](https://github.com/OldDubcev/AI-Race-Engineer/issues/35), [Actions #48996533025](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/48996533025) |
 
 ## Обработка входящих обращений
 
