@@ -31,6 +31,7 @@ def command():
         '--noconfirm','--clean','--onedir','--windowed',
         '--name','AI Race Launcher',
         '--paths',str(ROOT/'client'),
+        '--paths',str(ROOT/'app'),
         '--distpath',str(OUT/'dist'),
         '--workpath',str(OUT/'build'),
         '--specpath',str(OUT/'spec'),
@@ -46,6 +47,7 @@ def command():
         'cryptography','update_center','update_crypto','update_worker',
         'subprocess','traceback','platform',
         'qol','bookmarks','diagnostics','screenshots',
+        'session_metadata',
         'PIL.Image','PIL.ImageGrab','PIL.ImageTk', 'PIL.ImageOps',
         'tkinter.simpledialog',
     ):
