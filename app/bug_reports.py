@@ -207,7 +207,7 @@ def _attach_private_images(report, gh, runner, base):
         if shot.get('uploaded'):
             continue
         name = shot['name']
-        if not re.fullmatch(r'0[1-3]\\.(?:png|jpg)', name):
+        if not re.fullmatch(r'0[1-3]\.(?:png|jpg)', name):
             raise ReportError('Неправильное имя скриншота')
         location = data_folder(base) / report['receipt_id'] / name
         if location.is_symlink():
@@ -266,15 +266,15 @@ def issue_body(report):
                     + '```json\n' + report['diagnostics']
                     + '\n```\n\n')
     if report.get('screenshots'):
-        content += '### Скриншоты (приватные вложения)\\n\\n'
+        content += '### Скриншоты (приватные вложения)\n\n'
         for shot in report['screenshots']:
             path = ('report-attachments/' + report['receipt_id'] + '/' + shot['name'])
             content += ('- [' + shot['name'] + '](https://github.com/' + REPO
-                        + '/blob/' + ATTACHMENT_BRANCH + '/' + path + ')\\n')
-        content += '\\n'
+                        + '/blob/' + ATTACHMENT_BRANCH + '/' + path + ')\n')
+        content += '\n'
     return (content + '> Никаких SQLite, UUID, сырых данных гонок или паролей. '
-            'Изображения — только с отдельным согласием пользователя.\\n'
-            'Официальный BUG-код будет назначен при разборе.\\n')
+            'Изображения — только с отдельным согласием пользователя.\n'
+            'Официальный BUG-код будет назначен при разборе.\n')
 
 
 def submit_report(receipt, base=None, gh=None, runner=None):
