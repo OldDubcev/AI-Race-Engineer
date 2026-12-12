@@ -7,7 +7,7 @@ never calls Tk; only the owner (main/UI thread) calls poll().
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from queue import Empty, Queue
+from queue import Empty, Full, Queue
 from threading import Lock
 
 from replay import load
@@ -24,7 +24,7 @@ class ReplayOverviewWorker:
         self._load = loader
         self._build = builder
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ARE-replay")
-        self._queue = Queue()
+        self._queue = Queue(maxsize=1)
         self._lock = Lock()
         self._generation = 0
         self._closed = False
@@ -67,7 +67,15 @@ class ReplayOverviewWorker:
             # Never propagate exception details containing local file paths
             # or profile names into UI or bug-report screenshots.
             message = ("error", "Не удалось загрузить или проверить Replay")
-        self._queue.put((token, message))
+        # Never retain multiple heavy Replay models when Tk polling stalls.
+        try:
+            self._queue.put_nowait((token, message))
+        except Full:
+            try:
+                self._queue.get_nowait()
+            except Empty:
+                pass
+            self._queue.put_nowait((token, message))
 
     def poll(self):
         """Call on UI thread only; returns latest event or None."""
