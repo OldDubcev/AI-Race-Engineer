@@ -25,6 +25,9 @@ class ReplayOverviewController:
         if self._closed:
             raise RuntimeError("Контроллер Replay закрыт")
         self.worker.request(profile_id, recording_path, selected_laps=selected_laps)
+        # Even within one pilot, the previous recording must not remain
+        # visible while a new selection is being verified in the worker.
+        self.shell.unregister_screen("overview")
         self._active = True
         self.shell.set_source_status("REPLAY · загрузка проверенной записи…")
         if self._scheduled is None:
