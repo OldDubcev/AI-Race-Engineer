@@ -1,3 +1,10 @@
+## Main Windows PC / v0.8.1 live acceptance (user report, 12 Dec 2026)
+
+- Main PC Launcher and Race Control started; laptop profile imported and Replay works. **Detailed checklist 7 PASS, 0 FAIL, 9 untested**. Earlier v0.7.3 11/11 and v0.7.4 6/6 acceptance preserved.
+- **BUG-012**, [Issue #14](https://github.com/OldDubcev/AI-Race-Engineer/issues/14): console GitHub CLI windows flash during launcher startup update checks; unwanted UX behavior, not yet fixed. Automatic check status itself remains untested.
+- **FEAT-003**, [Issue #15](https://github.com/OldDubcev/AI-Race-Engineer/issues/15): optional screenshot attachment in bug report with local preview, privacy controls and explicit private submission. Not implemented.
+- Single installed version on new PC means older-version list can correctly be empty. Rollback and historic-version launch not tested and should not be forced on the sole real profile.
+
 ## Frozen Launcher (v0.8.1 signed source + Windows launcher assets published; user acceptance pending)
 
 - Implemented frozen Launcher.exe (PyInstaller onedir) with embedded Python, bootstrap key, signed first-install from private GitHub, historical version runner and frozen updater process integration. CI verifies `--healthcheck`, archived game app and installed manager from the launcher EXE without user SQLite.
