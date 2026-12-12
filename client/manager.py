@@ -2,7 +2,7 @@ import re,datetime,sqlite3,contextlib,os,sys,pathlib,zipfile,json,hashlib,shutil
 from tkinter import messagebox,filedialog
 from update_center import find_update,stage_download
 from update_crypto import safe_app_member
-LAUNCHER_VERSION='1.7.0'  # UI/updater source version, independent of F1 app SemVer
+LAUNCHER_VERSION='1.8.0'  # UI/updater source version, independent of F1 app SemVer
 BASE=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'
 LIB=BASE/'versions'; DATA=BASE/'Data'; ACTIVE=BASE/'active-version.txt'
 def digest(b): return hashlib.sha256(b).hexdigest()
