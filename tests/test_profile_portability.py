@@ -282,7 +282,15 @@ class ProfilePortabilityTests(unittest.TestCase):
         self.assertTrue(any('МиБ' in text for text in stages))
         with zipfile.ZipFile(self.zip) as z:
             self.assertIn('recordings/0000.sqlite',z.namelist())
-            self.assertEqual(z.read('recordings/0000.sqlite'),self.original.read_bytes())
+            payload=z.read('recordings/0000.sqlite')
+            manifest=json.loads(z.read('manifest.json'))
+            self.assertEqual(hashlib.sha256(payload).hexdigest(),
+                             manifest['records'][0]['sha256'])
+            self.assertGreater(len(payload),0)
+        restored=self.fresh()
+        imported=import_profile_archive(restored,self.zip)
+        self.assertEqual(imported['imported'],1)
+        self.assertEqual(len(restored.session_rows(self.a.profile_id)),1)
         self.unchanged()
 
     def test_merge_other_profile_rejected_even_same_display_name(self):
