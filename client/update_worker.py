@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 import uuid
-from update_crypto import validate_bundle,load_trusted_keys,UpdateError
+from update_crypto import validate_bundle,load_trusted_keys,UpdateError,safe_app_member
 
 
 def digest(x):return hashlib.sha256(x).hexdigest()
@@ -61,7 +61,7 @@ def verify_code_folder(folder):
         m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
         if set(m)!={'version','legacy','entry','hashes'} or m['legacy'] or m['entry']!='race.py':raise ValueError('manifest')
         for name,h in m['hashes'].items():
-            if pathlib.Path(name).name!=name or '/' in name or '\\' in name or digest((folder/name).read_bytes())!=h:raise ValueError('hash')
+            if not safe_app_member(name) or (folder/name).is_symlink() or digest((folder/name).read_bytes())!=h:raise ValueError('hash')
         return m
     except (OSError,ValueError,KeyError,TypeError) as e:raise UpdateError('Старая версия повреждена, отменяем обновление') from e
 
@@ -96,7 +96,10 @@ def prepare_new_version(base,verified,tag):
     (base/'versions').mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.are-code-',dir=base/'versions') as td:
         p=pathlib.Path(td)/'stage';p.mkdir()
-        for name,bytes_ in files.items():(p/name).write_bytes(bytes_)
+        for name,bytes_ in files.items():
+            target=p/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(bytes_)
         (p/'manifest.json').write_text(json.dumps({'version':tag[1:],'legacy':False,'entry':'race.py','hashes':hashes}),encoding='utf8')
         verify_code_folder(p)
         p.rename(folder)
