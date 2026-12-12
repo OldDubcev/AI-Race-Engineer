@@ -1,3 +1,11 @@
+## BUG-013 focused Windows verification (v0.8.2 candidate)
+
+- [ ] Скопировать обычный русский текст, нажать Ctrl+V при русской раскладке в каждом из трёх полей формы; текст вставляется.
+- [ ] Повторить с английской раскладкой; проверить замену выделения и многострочный текст в двух больших полях.
+- [ ] Shift+Insert и «Вставить» по правому клику работают, отсутствует двойная вставка.
+- [ ] После «Сохранить локально» поля остаются заблокированы; исходные REPORT-квитанции и Replay сохраняются.
+- [ ] Ctrl+V с изображением из «Ножниц» пока не является частью этого исправления (FEAT-003 в работе).
+
 ## Real main-PC acceptance, 12 December 2026 — user reported
 
 **7 PASS / 0 FAIL / 9 NOT TESTED**, no inaccessible items. Independently confirmed: first Launcher startup on main PC, profile ZIP transfer from laptop, Race Control launch, Replay functional. Within the detailed checks PASS: Launcher 1.7.0 / app 0.8.1 labels; update install requires consent; offline launch/Replay; profile title, pilot name, engineer, UUID and session list match; restart persistence; no Python or console required for Race Control launch; bug-report form opens.
