@@ -1,0 +1,36 @@
+# v0.8.1 Windows Launcher Acceptance
+
+**New architecture under test:** Launcher v1.7.0 + Race Control v0.8.1; Windows source bundle remains Ed25519-signed. This is not the final automatic binary runtime self-updater.
+
+## Preparation
+- On laptop save an independent backup of `%LOCALAPPDATA%/AI Race Engineer/Data` and export the real profile via ZIP.
+- Main PC may already have v0.8.0 portable EXE. **Do not remove it** before accepting the new launcher.
+- Download `AI-Race-Launcher-v0.8.1-Windows.zip` and its SHA-256 from the official private GitHub Release; extract all files to a separate folder.
+- For first install from a private repository, authenticate once with **GitHub CLI**, e.g. `gh auth login`, using the account that has access. No access tokens are typed into the Race Control program or support reports.
+
+## Launcher and updates
+- [ ] Launch `AI Race Launcher.exe` without installed Python/BAT/CMD; window says Launcher v1.7.0.
+- [ ] First boot sets up the signed v0.8.1 app if no Version Manager source exists. Previous local Data is unaffected.
+- [ ] Launcher checks GitHub updates automatically on startup without freezing, but does not install without consent.
+- [ ] With internet disabled, Launcher can still open already installed Race Control / Replay and browse its saved history; offline update error must not be a blocking dialog.
+- [ ] Launcher shows the current app version and installed historical versions. Older versions run separately without overwriting current Data.
+- [ ] Rollback to an earlier signed app version and return to v0.8.1 without lost data (on test profile only).
+- [ ] Existing laptop Version Manager install can update via the signed app+manager module bundle; original Python workflow still works.
+
+## Main PC / Race Control
+- [ ] Launcher starts Race Control v0.8.1 without Python installed; no pop-up console.
+- [ ] Profile ZIP from laptop imports with preserve UUID, pilot name, title, engineer, sessions and Replay intact.
+- [ ] Windows main PC produces no unwanted shadow copies of original pilot data in the EXE folder.
+
+## Report bug / backlog
+- [ ] «Сообщить об ошибке» opens a form in Race Control and accepts title, symptom and reproduction steps.
+- [ ] «Сохранить локально» creates a stable REPORT receipt; report can be found under Data/feedback.
+- [ ] «Отложенные отчёты» shows pending reports after app restart; no auto-upload occurred.
+- [ ] Sending asks for explicit consent and creates a GitHub Issue visible only in the private repository (if GitHub CLI access present).
+- [ ] Repeating send does not create duplicate issue. Without GitHub CLI, local queue survives; no tokens / SQLite / UUID / UDP uploaded.
+- [ ] Later triage links that report/Issue to permanent BUG-NNN, CHANGELOG and a regression test. The next code is never chosen independently on two machines.
+
+## Not in this release
+- Signed update of frozen Launcher **binary runtime** itself, no-GitHub-account support relay, installer, Authenticode signing. These remain 0.8.x roadmap tasks. Launcher **source modules** already update with the signed Version Manager bundle.
+
+**Before declaring the main PC primary:** manually verify current source + replay, stable update, archived version and rollback on Windows. Do not remove the former accepted laptop installation.
