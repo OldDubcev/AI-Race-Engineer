@@ -92,6 +92,18 @@ class AppShell090(tk.Frame):
         if self.current_section == section:
             self.select(section)
 
+    def unregister_screen(self, section):
+        """Drop a screen factory and its retained model on profile change.
+
+        If visible, rebuild its neutral empty state immediately, ensuring
+        the previous pilot's Replay data is no longer shown.
+        """
+        if section not in self._nav_buttons:
+            raise ValueError("Раздел не зарегистрирован")
+        self.renderers.pop(section, None)
+        if self.current_section == section:
+            self.select(section)
+
     def select(self, section):
         """Switch panels; no synthetic chart data or premature feature states."""
         if section not in self._nav_buttons:
