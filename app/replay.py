@@ -1,3 +1,4 @@
+from session_metadata import from_packet, SESSION_TYPES, TRACKS
 import pathlib, sqlite3, time, json, zlib, struct, contextlib
 
 def header(b): return struct.unpack_from('<fII',b,15)
@@ -112,7 +113,23 @@ def recording_info(path):
    state=json.loads(row[0]) if row else {}
   data=state.get('data',{}) if isinstance(state,dict) else {}
   lap=data.get('lap')
-  return {'session':'Неизвестно','circuit':'Неизвестно',
+  context = {'session':'Неизвестно','circuit':'Неизвестно'}
+  t = data.get('session_type_id')
+  track = data.get('circuit_id')
+  if type(t) is int and t in SESSION_TYPES:
+   context['session'] = SESSION_TYPES[t]
+  if type(track) is int and track in TRACKS:
+   context['circuit'] = TRACKS[track]
+  if context['session']=='Неизвестно' or context['circuit']=='Неизвестно':
+   # Older snapshots lack these fields. Read only first 256 raw packets.
+   with contextlib.closing(sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True)) as raw_db:
+    for (blob,) in raw_db.execute('select b from packets order by rowid limit 256'):
+     parsed=from_packet(unpack(blob))
+     if parsed:
+      context['session']=parsed['session_type']
+      context['circuit']=parsed['circuit']
+      break
+  return {'session':context['session'],'circuit':context['circuit'],
           'date':time.strftime('%d.%m.%Y %H:%M',time.localtime(p.stat().st_mtime)),
           'frames':count,'current_lap':lap if type(lap) is int and lap>0 else None}
  except (OSError,sqlite3.Error,ValueError,KeyError,TypeError) as exc:
