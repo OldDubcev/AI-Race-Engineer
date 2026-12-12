@@ -31,3 +31,7 @@ User provided the approved Russian ARE 0.9.0 dashboard screenshot (1648×926 ref
 ## Acceptance state
 
 **WIP / pending new user screenshot and local Windows test results.** No CI pass, GUI approval or production release claimed.
+
+## Safe visual demo versus production data
+
+Optional `ci/preview_dashboard_090.py --demo` generates **in-memory synthetic 56-lap data** and explicitly labels the entire running UI `ДЕМО · синтетические времена кругов`; the pace and comparison cards are marked `ДЕМО`. The real application never imports or reads this generator, and the default preview without `--demo` remains honest empty states. This mode is for visual resemblance assessment **only**, not functional replay/live validation. Neither saved races nor profiles are read or written. Test `test_demo_preview_is_clearly_isolated_from_real_replay` verifies source isolation and normal empty-state behavior.
