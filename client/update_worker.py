@@ -68,7 +68,7 @@ def verify_code_folder(folder):
 
 def verify_present(base):
     try:
-        key=(base/'active-version.txt').read_text().strip()
+        key=(base/'active-version.txt').read_text(encoding='utf-8').strip()
         if len(key)!=20 or any(x not in 'abcdef0123456789' for x in key):raise ValueError('key')
         verify_code_folder(base/'versions'/key)
         return key
@@ -115,7 +115,7 @@ def apply(base,bundle,manifest,tag):
         # Downloaded files are checked again after taking the lock.
         verified=validate_bundle(bundle,manifest.read_bytes(),keys,tag)
         old=verify_present(base)
-        old_version=json.loads((base/'versions'/old/'version.json').read_text())
+        old_version=json.loads((base/'versions'/old/'version.json').read_text(encoding='utf-8'))
         if old_version.get('data_schema',1)!=1:raise UpdateError('Формат данных требует ручного переноса')
         from update_center import version
         if version(tag)<=version(old_version['version']):raise UpdateError('Версия обновления не новее установленной')
