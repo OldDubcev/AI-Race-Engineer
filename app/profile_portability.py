@@ -21,14 +21,18 @@ import uuid
 import zipfile
 
 from profiles import Identity, PERSONAS, ProfileError, _uuid, _utc, _label
+from bookmarks import read as read_bookmarks, BookmarkError, MAX_BYTES as MAX_BOOKMARK_BYTES
 
 ARCHIVE_FORMAT = 'are-profile-v2'
+BOOKMARK_ARCHIVE_FORMAT = 'are-profile-v3'
 LEGACY_ARCHIVE_FORMAT = 'are-profile-v1'
 MAX_FILES = 400
 MAX_RECORDING = 1024 * 1024 * 1024  # 1 GiB per SQLite recording
 MAX_TOTAL = 5 * 1024 * 1024 * 1024  # 5 GiB expanded
 _NAME = re.compile(r'recordings/[0-9]{4}\.sqlite\Z')
 _SHA = re.compile(r'[0-9a-f]{64}\Z')
+
+_BOOKMARK_NAME = re.compile(r'bookmarks/[0-9]{4}\.json\Z')
 
 
 class PortabilityError(ProfileError):
@@ -199,6 +203,26 @@ def export_profile_archive(store, profile_id, target, progress=None):
                         'sha256': digest,
                         'size': size,
                     })
+                extras = []
+                for index, (source, _kind, _session) in enumerate(contents):
+                    sidecar = source.with_name(source.name + '.bookmarks.json')
+                    if not sidecar.exists():
+                        continue
+                    if sidecar.is_symlink() or sidecar.stat().st_size > MAX_BOOKMARK_BYTES:
+                        raise PortabilityError('Небезопасный файл закладок')
+                    try:
+                        read_bookmarks(source)
+                        data = sidecar.read_bytes()
+                    except (OSError, BookmarkError) as exc:
+                        raise PortabilityError('Закладки не могут быть экспортированы') from exc
+                    name = f'bookmarks/{index:04d}.json'
+                    z.writestr(name, data)
+                    extras.append({'record_index': index, 'path': name,
+                                   'sha256': hashlib.sha256(data).hexdigest(),
+                                   'size': len(data)})
+                if extras:
+                    manifest['format'] = BOOKMARK_ARCHIVE_FORMAT
+                    manifest['bookmarks'] = extras
                 _report(progress, 'Сохранение манифеста профиля…')
                 z.writestr('manifest.json', json.dumps(
                     manifest, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8'))
@@ -215,7 +239,7 @@ def _inspect_archive(source):
     try:
         with zipfile.ZipFile(source) as z:
             items = z.infolist()
-            if len(items) > MAX_FILES+1 or not items or any(
+            if len(items) > MAX_FILES*2+1 or not items or any(
                     i.is_dir() or i.flag_bits & 1 or i.file_size > MAX_RECORDING
                     or (i.create_system == 3 and stat.S_ISLNK(i.external_attr >> 16))
                     for i in items):
@@ -224,7 +248,7 @@ def _inspect_archive(source):
             if len(names) != len(set(names)) or names.count('manifest.json') != 1:
                 raise PortabilityError('Повторяющиеся или отсутствующие файлы')
             if any(name != 'manifest.json' and not _NAME.fullmatch(name)
-                   for name in names):
+                   and not _BOOKMARK_NAME.fullmatch(name) for name in names):
                 raise PortabilityError('Недопустимое имя файла в ZIP')
             if sum(i.file_size for i in items) > MAX_TOTAL:
                 raise PortabilityError('Архив слишком большой')
@@ -234,9 +258,11 @@ def _inspect_archive(source):
             data = json.loads(z.read('manifest.json'))
             if not isinstance(data, dict) or not isinstance(data.get('records'), list):
                 raise PortabilityError('Неподдерживаемый формат архива')
-            if data.get('format') == ARCHIVE_FORMAT:
-                if set(data) != {'format', 'profile', 'profile_title',
-                                 'exported_at', 'records'}:
+            if data.get('format') in (ARCHIVE_FORMAT, BOOKMARK_ARCHIVE_FORMAT):
+                required = {'format', 'profile', 'profile_title', 'exported_at', 'records'}
+                if data['format'] == BOOKMARK_ARCHIVE_FORMAT:
+                    required.add('bookmarks')
+                if set(data) != required:
                     raise PortabilityError('Неверные поля архива профиля')
                 title = _label(data['profile_title'], 'Название профиля')
             elif data.get('format') == LEGACY_ARCHIVE_FORMAT:
@@ -251,8 +277,14 @@ def _inspect_archive(source):
             if person.persona not in PERSONAS or person.language != 'ru':
                 raise PortabilityError('Неподдерживаемые настройки инженера')
             records = data['records']
-            if len(records) > MAX_FILES or set(names) != {
-                    'manifest.json'} | {r['path'] for r in records}:
+            extras = data.get('bookmarks', [])
+            if not isinstance(extras, list) or len(extras) > MAX_FILES:
+                raise PortabilityError('Некорректный список закладок')
+            extra_names = {e.get('path') for e in extras if isinstance(e, dict)}
+            if len(extra_names) != len(extras):
+                raise PortabilityError('Повторяющиеся закладки')
+            if len(records) > MAX_FILES or set(names) != (
+                    {'manifest.json'} | {r['path'] for r in records} | extra_names):
                 raise PortabilityError('Несовпадение списка файлов')
             if len({r['path'] for r in records}) != len(records):
                 raise PortabilityError('Дублирующиеся записи в манифесте')
@@ -269,7 +301,20 @@ def _inspect_archive(source):
                     not isinstance(item['session'], list) or len(item['session']) != 10
                     or item['session'][1] != person.profile_id):
                     raise PortabilityError('Некорректное владение в манифесте')
-            return person, records, (title or person.pilot_name)
+            for entry in extras:
+                if (not isinstance(entry, dict) or
+                    set(entry) != {'record_index','path','sha256','size'} or
+                    type(entry['record_index']) is not int or
+                    not 0 <= entry['record_index'] < len(records) or
+                    not _BOOKMARK_NAME.fullmatch(entry['path']) or
+                    entry['path'] != f"bookmarks/{entry['record_index']:04d}.json" or
+                    not isinstance(entry['sha256'], str) or
+                    not _SHA.fullmatch(entry['sha256']) or
+                    type(entry['size']) is not int or
+                    not 0 < entry['size'] <= MAX_BOOKMARK_BYTES or
+                    z.getinfo(entry['path']).file_size != entry['size']):
+                    raise PortabilityError('Некорректное вложение закладок')
+            return person, records, (title or person.pilot_name), extras
     except (OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError,
             UnicodeDecodeError, sqlite3.Error) as exc:
         if isinstance(exc, PortabilityError):
@@ -279,7 +324,7 @@ def _inspect_archive(source):
 
 def inspect_profile_archive(source):
     """Display identity and count before making a user-controlled import choice."""
-    person, records, _title = _inspect_archive(source)
+    person, records, _title, _extras = _inspect_archive(source)
     return person, len(records)
 
 
@@ -293,7 +338,7 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
     if mode not in ('preserve', 'copy', 'merge'):
         raise PortabilityError('Неизвестный режим импорта')
     _report(progress, 'Проверка структуры архива…')
-    original, records, archive_title = _inspect_archive(source)
+    original, records, archive_title, bookmarks_meta = _inspect_archive(source)
     source = pathlib.Path(source)
     if not source.is_file() or source.is_symlink():
         raise PortabilityError('Файл ZIP не найден')
@@ -334,6 +379,24 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                 if path.stat().st_size != item['size'] or _digest(path) != item['sha256']:
                     raise PortabilityError('Контрольная сумма записи не совпадает')
                 _verify_sqlite(path)
+            for entry in bookmarks_meta:
+                index = entry['record_index']
+                target = stage / f'markers_{index:04d}.json'
+                with z.open(entry['path']) as src, target.open('wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                data = target.read_bytes()
+                if (len(data) != entry['size'] or
+                    hashlib.sha256(data).hexdigest() != entry['sha256']):
+                    raise PortabilityError('Контрольная сумма закладок не совпадает')
+                try:
+                    document = json.loads(data)
+                    from bookmarks import FORMAT, _validate
+                    if set(document) != {'format','markers'} or document['format'] != FORMAT:
+                        raise ValueError('schema')
+                    _validate(document['markers'])
+                except (ValueError, TypeError, KeyError, UnicodeError) as exc:
+                    raise PortabilityError('Повреждённые закладки в архиве') from exc
+        bookmark_indices = {entry['record_index'] for entry in bookmarks_meta}
         root.mkdir(parents=True, exist_ok=True)
         try:
             _report(progress, 'Проверка существующих записей и UUID…')
@@ -410,6 +473,12 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                         raise PortabilityError('Файл уже существует. Импорт остановлен: '+filename)
                     os.replace(src, dst)
                     copied.append(dst)
+                    if index in bookmark_indices:
+                        marker_dst = dst.with_name(dst.name + '.bookmarks.json')
+                        if marker_dst.exists() or marker_dst.is_symlink():
+                            raise PortabilityError('Закладки назначения уже существуют')
+                        os.replace(stage / f'markers_{index:04d}.json', marker_dst)
+                        copied.append(marker_dst)
                     sid = source_session if mode != 'copy' and source_session else str(uuid.uuid4())
                     relative = dst.relative_to(store.data_root).as_posix()
                     metadata = session[3:] if session else [None]*7
