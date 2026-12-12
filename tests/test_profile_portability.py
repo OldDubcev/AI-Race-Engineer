@@ -156,6 +156,31 @@ class ProfilePortabilityTests(unittest.TestCase):
         self.assertEqual(len(self.store.session_rows(self.b.profile_id)),0)
         self.unchanged()
 
+    def test_two_distinct_session_ids_with_same_sqlite_bytes_are_not_lost(self):
+        import shutil
+        second=self.store.recording_dir(self.a.profile_id)/'fp1_copy.sqlite'
+        shutil.copy2(self.original,second)
+        self.store.register_recording(self.a.profile_id,second,
+                                      'aabbccddeeff0011',2026,1)
+        export_profile_archive(self.store,self.a.profile_id,self.zip)
+        clean=self.fresh()
+        result=import_profile_archive(clean,self.zip)
+        self.assertEqual(result['imported'],2)
+        ids={row[0] for row in clean.session_rows(self.a.profile_id)}
+        self.assertEqual(len(ids),2)
+        self.assertEqual(len(list(clean.recording_dir(self.a.profile_id).glob('*.sqlite'))),2)
+        self.unchanged()
+
+    def test_v2_deletion_tombstone_blocks_old_style_restore(self):
+        self.store.assign_legacy(self.a.profile_id,self.bahrain.name)
+        self.store.delete_profile(self.a.profile_id,'Никита')
+        with contextlib.closing(sqlite3.connect(self.store.db_path)) as db:
+            data=db.execute('SELECT snapshot FROM deleted_profiles '
+                            'WHERE profile_id=?',(self.a.profile_id,)).fetchone()[0]
+        self.assertEqual(json.loads(data)['snapshot_format'],2)
+        self.store.restore_profile(self.a.profile_id)
+        self.unchanged()
+
     def test_import_original_conflict_is_non_destructive(self):
         export_profile_archive(self.store,self.a.profile_id,self.zip)
         with self.assertRaises(PortabilityError):
