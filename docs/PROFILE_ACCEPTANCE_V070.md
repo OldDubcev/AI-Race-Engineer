@@ -1,3 +1,13 @@
+## v0.7.4 focused QA — pending release
+
+User accepted **11/11 v0.7.3** checks. Newly reported issues are independent and are now v0.7.4 acceptance targets:
+
+1. Select an existing Replay recording and use **Экспорт выбранной гонки ZIP** without pressing «Смотреть гонку». Confirm the exported SQLite is the selected race, not a previously viewed one.
+2. If Replay library has zero recordings, verify export disabled; after selection it becomes enabled. Legacy ownership checks remain intact.
+3. Start Replay playback and open profile garage. Playback must pause; personal ZIP export must complete with real processed MiB shown. The large source should not stall indefinitely.
+4. Verify SQLite backup fails safely after a bounded wait when a competing writer prevents completion; source and previous ZIP untouched.
+5. Check full export/import as copy and merge, and original Replay playback after restarting, without deleting original profile.
+
 # v0.7.0 — Windows acceptance (Profile Data & Migration)
 
 **Current status:** signed v0.7.1 is installed; 19/25 expanded Windows acceptance checks completed. Export, import-as-copy, replay validation passed, while duplicate imports, merge, corrupt ZIP and restore remain untested. v0.7.2 signed patch is published, awaiting user installation and Windows acceptance. No new race required.
