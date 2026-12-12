@@ -1,3 +1,10 @@
+## v0.8.2 — BUG-013 clipboard text paste hotfix (candidate; not released)
+
+- BUG-013: текст из буфера обмена Windows вставляется в три текстовых поля формы баг-репорта через Ctrl+V независимо от английской/русской раскладки; добавлены Shift+Insert и контекстное меню «Вставить».
+- Замена выделенного фрагмента, сохранение многострочного текста и запрет изменений после сохранения отчёта. Пустой буфер не вызывает ошибки.
+- FEAT-003 — вставка изображений из «Ножниц» по Ctrl+V — **отдельная ещё не реализованная функция**. Этот патч исправляет только вставку обычного текста.
+- BUG-012 (мигающее консольное окно GitHub CLI) остаётся открытым. Ранее принятые v0.8.1 (7 PASS, 9 не проверено) не пересматриваются; Windows-приёмка BUG-013 впереди.
+
 ## v0.8.1 — Windows main-PC acceptance addendum (no new software release)
 
 - User confirmed first Launcher + Race Control start on main PC, imported personal profile with matching title, pilot, engineer, UUID and recordings; Replay and offline launch work. Detailed checklist **7/16 PASS, 9 not tested, 0 failed**.

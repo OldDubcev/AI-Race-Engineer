@@ -10,6 +10,67 @@ from ui.profile_transfer import run_operation
 from ui.theme import COLORS
 
 
+def paste_text_from_clipboard(widget):
+    """Paste text into Entry/Text without depending on keyboard layout.
+
+    In particular, Tk's virtual <<Paste>> is not always mapped to Ctrl+V
+    when Windows uses a Cyrillic keyboard layout. Never paste an image as
+    text here; image attachment handling is a separate, opt-in feature.
+    """
+    if str(widget.cget('state')) != 'normal':
+        return 'break'
+    try:
+        text = widget.clipboard_get()
+    except tk.TclError:
+        # Empty clipboard or clipboard holds a bitmap rather than text.
+        return 'break'
+    if not isinstance(text, str) or not text:
+        return 'break'
+    try:
+        widget.delete('sel.first', 'sel.last')
+    except tk.TclError:
+        pass
+    if isinstance(widget, tk.Text):
+        widget.insert('insert', text)
+        widget.see('insert')
+    else:
+        widget.insert('insert', text)
+    return 'break'
+
+
+def wire_text_clipboard(widget):
+    """Explicit paste shortcut and context-menu, per editable widget."""
+    def ctrl_key(event):
+        # Windows physical V key = keycode 86, even on Russian layout.
+        # Keysym fallback also handles other Tk implementations.
+        is_v = (event.keycode == 86 or
+                event.keysym.lower() in ('v', 'cyrillic_em'))
+        if is_v and event.state & 0x4:
+            return paste_text_from_clipboard(widget)
+        return None
+
+    widget.bind('<Control-KeyPress>', ctrl_key)
+    widget.bind('<Shift-Insert>',
+                lambda event: paste_text_from_clipboard(widget))
+
+    menu = tk.Menu(widget, tearoff=False)
+    menu.add_command(label='Вставить', command=lambda: paste_text_from_clipboard(widget))
+    menu.add_command(label='Выделить всё',
+                     command=lambda: (widget.focus_set(),
+                                      widget.tag_add('sel', '1.0', 'end-1c')
+                                      if isinstance(widget, tk.Text)
+                                      else widget.selection_range(0, 'end')))
+
+    def popup(event):
+        if str(widget.cget('state')) == 'normal':
+            widget.focus_set()
+            menu.tk_popup(event.x_root, event.y_root)
+            menu.grab_release()
+        return 'break'
+    widget.bind('<Button-3>', popup)
+    return widget
+
+
 def show_report_dialog(parent, version):
     c = COLORS
     dialog = tk.Toplevel(parent)
@@ -37,6 +98,7 @@ def show_report_dialog(parent, version):
                          bg=c['surface'], fg=c['text'],
                          insertbackground=c['text'], relief='flat')
         field.pack(fill='x', ipady=8)
+        wire_text_clipboard(field)
         return field
 
     title = entry('Краткое описание *')
@@ -49,6 +111,7 @@ def show_report_dialog(parent, version):
                         insertbackground=c['text'], relief='flat',
                         font=('Segoe UI', 10))
         field.pack(fill='x')
+        wire_text_clipboard(field)
         return field
 
     details = body_field('Что произошло *', 5)

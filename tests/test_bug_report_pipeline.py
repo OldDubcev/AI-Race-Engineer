@@ -116,6 +116,20 @@ class BugReportTests(unittest.TestCase):
         self.assertIn("threading.Thread(target=task,daemon=True).start()",src)
         self.assertIn("if kind=='error':messagebox.showerror",src)
 
+    def test_bug013_clipboard_shortcuts_support_russian_windows_layout(self):
+        src=(ROOT/'app/ui/bug_report.py').read_text(encoding='utf-8')
+        self.assertIn('def paste_text_from_clipboard(widget):',src)
+        self.assertIn('def wire_text_clipboard(widget):',src)
+        self.assertIn("event.keycode == 86",src)
+        self.assertIn("'cyrillic_em'",src)
+        self.assertIn("widget.bind('<Control-KeyPress>', ctrl_key)",src)
+        self.assertIn("widget.bind('<Shift-Insert>'",src)
+        self.assertIn("label='Вставить'",src)
+        self.assertIn("widget.clipboard_get()",src)
+        self.assertIn("widget.delete('sel.first', 'sel.last')",src)
+        self.assertIn("if str(widget.cget('state')) != 'normal':",src)
+        self.assertIn("wire_text_clipboard(field)",src)
+
     def test_gui_report_action_exists(self):
         race=(ROOT/'app/race.py').read_text(encoding='utf-8')
         self.assertIn("text='Сообщить об ошибке'",race)

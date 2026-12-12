@@ -1,3 +1,9 @@
+## v0.8.2 candidate — BUG-013 Windows clipboard text hotfix
+
+- Windows main PC reported Ctrl+V fails to paste **ordinary text** into the Race Control bug-report form; recorded permanently as [BUG-013](https://github.com/OldDubcev/AI-Race-Engineer/issues/16).
+- Tk report fields now handle physical Ctrl+V across Russian/English layouts, plus Shift+Insert and a right-click Paste action. Does not auto-capture screenshots, read files, or send clipboard contents.
+- Clipboard image paste (Win+Shift+S then Ctrl+V) remains separate [FEAT-003](https://github.com/OldDubcev/AI-Race-Engineer/issues/15) and is **not implemented** by this text-only fix. BUG-012 black console flashes remain open. Real Windows acceptance pending.
+
 ## Frozen Launcher v1.7.0 — v0.8.1 released (Windows acceptance pending)
 
 - Windows onedir **AI Race Launcher.exe** is now implemented and CI-built. Frozen host embeds its own Python runtime and trusted Ed25519 public key; the first install uses an authorized GitHub CLI to retrieve, authenticate and stage the signed application + manager source. No installed Python/BAT/CMD needed to run it.
