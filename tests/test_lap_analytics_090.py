@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'app'))
-from lap_analytics import completed_laps, pace_summary
+from lap_analytics import completed_laps, pace_summary, pace_trend
 
 
 def row(t, lap, last=0):
@@ -74,6 +74,51 @@ class LapAnalyticsTests(unittest.TestCase):
         before = repr(laps)
         self.assertEqual(pace_summary(laps)['count'], 2)
         self.assertEqual(repr(laps), before)
+
+
+    def test_pace_trend_delta_and_trailing_mean(self):
+        laps = [{'lap': 1, 'time_ms': 92000},
+                {'lap': 2, 'time_ms': 90000},
+                {'lap': 3, 'time_ms': 91000},
+                {'lap': 4, 'time_ms': 94000}]
+        before = repr(laps)
+        trend = pace_trend(laps, window=3)
+        self.assertEqual([x['delta_best_ms'] for x in trend],
+                         [2000, 0, 1000, 4000])
+        self.assertEqual([x['moving_mean_ms'] for x in trend],
+                         [None, None, 91000, 91666.66666666667])
+        self.assertEqual(repr(laps), before)
+
+    def test_pace_trend_gap_breaks_smoothing(self):
+        laps = [{'lap': 1, 'time_ms': 91000},
+                {'lap': 2, 'time_ms': 90000},
+                {'lap': 5, 'time_ms': 94000},
+                {'lap': 6, 'time_ms': 93000},
+                {'lap': 7, 'time_ms': 92000}]
+        trend = pace_trend(laps, 3)
+        self.assertEqual([x['moving_mean_ms'] for x in trend],
+                         [None, None, None, None, 93000])
+        self.assertEqual([x['lap'] for x in trend], [1, 2, 5, 6, 7])
+
+    def test_pace_trend_unknown_and_invalid_inputs(self):
+        self.assertEqual(pace_trend([]), [])
+        self.assertEqual(pace_trend([{'lap': 1, 'time_ms': 0}]), [])
+        self.assertEqual(pace_trend([{'lap': 1, 'time_ms': True}]), [])
+        self.assertEqual(pace_trend([{'lap': 1, 'time_ms': 92000},
+                                     {'lap': 2, 'time_ms': None}]),
+                         [{'lap': 1, 'time_ms': 92000,
+                           'delta_best_ms': 0, 'moving_mean_ms': None,
+                           'source': 'measured'}])
+        with self.assertRaises(ValueError):
+            pace_trend([{'lap': 2, 'time_ms': 90000},
+                        {'lap': 1, 'time_ms': 91000}])
+
+    def test_pace_trend_window_is_bounded_and_not_boolean(self):
+        for window in (0, 31, 2.5, True, None):
+            with self.subTest(window=window), self.assertRaises(ValueError):
+                pace_trend([], window)
+        self.assertEqual(pace_trend([{'lap': 1, 'time_ms': 90000}], 1)[0]
+                         ['moving_mean_ms'], 90000.0)
 
 
 if __name__ == '__main__':
