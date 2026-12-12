@@ -84,12 +84,30 @@ def _safe_file(store, relative):
     return path
 
 
-def export_profile_archive(store, profile_id, target):
+def _report(progress, stage):
+    """Send only plain strings; never access Tk from worker threads."""
+    if progress is not None:
+        progress(stage)
+
+
+def _unique_copy_name(name, taken):
+    """Reserve a human-readable name without relying on SQLite ASCII-only lower()."""
+    used = {value.casefold() for value in taken}
+    for number in range(1, 10001):
+        suffix = ' (копия)' if number == 1 else f' (копия {number})'
+        candidate = name[:48-len(suffix)].rstrip() + suffix
+        if candidate.casefold() not in used:
+            return candidate
+    raise PortabilityError('Не удалось подобрать имя копии профиля')
+
+
+def export_profile_archive(store, profile_id, target, progress=None):
     """Back up every owned SQLite, including explicitly attached Legacy races.
 
     Do not overwrite or alter any race file. Create ZIP fully before replacing
     requested output. A single profile export is not a full-Data backup.
     """
+    _report(progress, 'Проверка выбранного профиля и списка гонок…')
     person = store.get(profile_id)
     if person is None:
         raise PortabilityError('Профиль для экспорта не найден')
@@ -134,15 +152,18 @@ def export_profile_archive(store, profile_id, target):
                 'exported_at': _utc(), 'records': [],
             }
             with zipfile.ZipFile(temp_output, 'w', compression=zipfile.ZIP_DEFLATED,
-                                 compresslevel=4, allowZip64=True) as z:
+                                 compresslevel=1, allowZip64=True) as z:
                 for index, (source, kind, session) in enumerate(contents):
                     name = f'recordings/{index:04d}.sqlite'
                     snapshot = pathlib.Path(tmp) / f'{index:04d}.sqlite'
+                    _report(progress, f'SQLite-копия гонки {index+1} из {len(contents)}…')
                     _backup(source, snapshot)
                     size = snapshot.stat().st_size
                     if size > MAX_RECORDING:
                         raise PortabilityError('SQLite-копия превышает ограничение размера')
+                    _report(progress, f'Контрольная сумма {index+1} из {len(contents)}…')
                     digest = _digest(snapshot)
+                    _report(progress, f'Сжатие гонки {index+1} из {len(contents)}…')
                     z.write(snapshot, name)
                     manifest['records'].append({
                         'path': name,
@@ -152,8 +173,10 @@ def export_profile_archive(store, profile_id, target):
                         'sha256': digest,
                         'size': size,
                     })
+                _report(progress, 'Сохранение манифеста профиля…')
                 z.writestr('manifest.json', json.dumps(
                     manifest, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8'))
+        _report(progress, 'Завершение экспорта…')
         os.replace(temp_output, target)
     finally:
         if temp_output.exists():
@@ -225,7 +248,8 @@ def inspect_profile_archive(source):
     return person, len(records)
 
 
-def import_profile_archive(store, source, mode='preserve', target_profile_id=None):
+def import_profile_archive(store, source, mode='preserve', target_profile_id=None,
+                           progress=None):
     """Import as original identity, explicit copy, or safe merge with same UUID.
 
     Never silently merge by pilot/team name. Entire ZIP validated and staged
@@ -233,6 +257,7 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
     """
     if mode not in ('preserve', 'copy', 'merge'):
         raise PortabilityError('Неизвестный режим импорта')
+    _report(progress, 'Проверка структуры архива…')
     original, records = _inspect_archive(source)
     source = pathlib.Path(source)
     if not source.is_file() or source.is_symlink():
@@ -267,20 +292,33 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
         with zipfile.ZipFile(source) as z:
             for index, item in enumerate(records):
                 path = stage / f'{index:04d}.sqlite'
+                _report(progress, f'Распаковка гонки {index+1} из {len(records)}…')
                 with z.open(item['path']) as src, path.open('wb') as dst:
                     shutil.copyfileobj(src, dst, length=1024*1024)
+                _report(progress, f'Проверка гонки {index+1} из {len(records)}…')
                 if path.stat().st_size != item['size'] or _digest(path) != item['sha256']:
                     raise PortabilityError('Контрольная сумма записи не совпадает')
                 _verify_sqlite(path)
         root.mkdir(parents=True, exist_ok=True)
         try:
+            _report(progress, 'Проверка существующих записей и UUID…')
             with store._db() as db, db:
                 if mode != 'merge':
+                    now = _utc()
+                    label = original.pilot_name
+                    created_at = original.created_at
+                    if mode == 'copy':
+                        taken = [row[0] for row in db.execute('SELECT pilot_name FROM profiles')]
+                        label = _unique_copy_name(label, taken)
+                        created_at = now
                     db.execute('INSERT INTO profiles VALUES (?,?,?)',
-                               (profile_id, original.pilot_name, original.created_at))
+                               (profile_id, label, created_at))
                     db.execute('INSERT INTO engineers VALUES (?,?,?,?,?)',
                                (engineer_id, profile_id, original.engineer_name,
                                 original.persona, original.language))
+                    db.execute('INSERT INTO profile_metadata VALUES (?,?,?,?)',
+                               (profile_id, now, now,
+                                original.created_at if mode == 'copy' else None))
                 existing = {}
                 existing_ids = {}
                 native = db.execute('SELECT '+store._SESSION_COLUMNS+
@@ -310,6 +348,7 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                     existing.setdefault(_digest(snapshot),set()).add(None)
                     snapshot.unlink()
                 for index, item in enumerate(records):
+                    _report(progress, f'Регистрация гонки {index+1} из {len(records)}…')
                     digest = item['sha256']
                     session = item['session']
                     source_session = session[0] if session else None
@@ -350,5 +389,6 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                 if p.exists():
                     p.unlink()
             raise
+    _report(progress, 'Импорт завершён. Проверка итогов…')
     return {'profile_id': profile_id, 'imported': inserted,
             'duplicates': len(records)-inserted, 'mode': mode}
