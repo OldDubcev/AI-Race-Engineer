@@ -144,10 +144,14 @@ def submit_report(receipt, base=None, gh=None, runner=None):
     try:
         # Passing the body as a process argument is non-shell and never writes
         # credentials into the source. It is not a trusted secret container.
+        # Avoid flashing a child gh.exe console in windowed Windows builds.
+        # Test doubles and POSIX also receive the harmless zero flags.
+        flags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0
         result = run([gh, 'issue', 'create', '--repo', REPO,
                       '--title', '[Bug Report] ' + report['title'],
                       '--body', issue_body(report)],
-                     capture_output=True, text=True, timeout=45, check=False)
+                     capture_output=True, text=True, timeout=45,
+                     check=False, creationflags=flags)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ReportError('GitHub недоступен. Отчёт сохранён локально.') from exc
     if result.returncode:
