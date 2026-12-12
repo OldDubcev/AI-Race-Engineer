@@ -130,6 +130,51 @@ class BugReportTests(unittest.TestCase):
         self.assertIn("if str(widget.cget('state')) != 'normal':",src)
         self.assertIn("wire_text_clipboard(field)",src)
 
+    def test_bug014_ctrl_a_russian_and_english_shortcut_is_mapped(self):
+        src=(ROOT/'app/ui/bug_report.py').read_text(encoding='utf-8')
+        self.assertIn("event.keycode == 65",src)
+        self.assertIn("'cyrillic_ef'",src)
+        self.assertIn("return select_all_text(widget)",src)
+        self.assertIn("widget.bind('<Control-KeyPress>', ctrl_key)",src)
+        self.assertIn("command=lambda: select_all_text(widget)",src)
+
+    def test_bug014_select_all_entry_and_text_without_display(self):
+        from ui import bug_report
+        class FakeEntry:
+            def __init__(self,state='normal'):
+                self.state=state
+                self.events=[]
+            def cget(self, key):
+                self.events.append(('cget',key))
+                return self.state
+            def focus_set(self):
+                self.events.append(('focus',))
+            def selection_range(self,a,b):
+                self.events.append(('selection',a,b))
+            def icursor(self,index):
+                self.events.append(('cursor',index))
+
+        class FakeText(FakeEntry):
+            def tag_add(self,*args):
+                self.events.append(('tag_add',*args))
+            def mark_set(self,*args):
+                self.events.append(('mark_set',*args))
+            def see(self,*args):
+                self.events.append(('see',*args))
+
+        entry=FakeEntry()
+        with mock.patch.object(bug_report.tk,'Text',FakeText):
+            self.assertEqual(bug_report.select_all_text(entry),'break')
+            self.assertIn(('selection',0,'end'),entry.events)
+            self.assertIn(('cursor','end'),entry.events)
+            text=FakeText()
+            self.assertEqual(bug_report.select_all_text(text),'break')
+            self.assertIn(('tag_add','sel','1.0','end-1c'),text.events)
+            self.assertIn(('mark_set','insert','1.0'),text.events)
+            locked=FakeText('disabled')
+            self.assertEqual(bug_report.select_all_text(locked),'break')
+            self.assertFalse(any(x[0]=='tag_add' for x in locked.events))
+
     def test_gui_report_action_exists(self):
         race=(ROOT/'app/race.py').read_text(encoding='utf-8')
         self.assertIn("text='Сообщить об ошибке'",race)
