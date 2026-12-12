@@ -1,8 +1,8 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "sha256": {
-    "race.py": "4cd4f1b96d6fe0a419a6ccbb09dfe77338554613ab214537cc123784c460913e",
+    "race.py": "bbbdcdf5683b9768abee64715d28e23cd20d11ca7e80255468edb350d356cee1",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
     "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
@@ -11,11 +11,11 @@
     "profiles.py": "1cb99d546437f04c8af2cf45c5b26ac28b36ed98b2364502b7909870bd3b7d56",
     "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
     "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
-    "ui/onboarding.py": "07412ed51f1da57c6570804a8b8d5b348495aa70a5130716f3aa1c016d660028",
+    "ui/onboarding.py": "9f8b352f59c71711c6f7e0298fd403218ce54dc9c38986163803774bf315dd6c",
     "profile_portability.py": "4a03610d555c67328aae9abda5830001a4e60055e5452f5e81f5c5b758b5d9ad",
     "ui/profile_transfer.py": "c5c6d65bc1d9a2ab4666a655e95a0e746d8a06d9d3e671a5e77c62a897f05ed8"
   },
   "data_schema": 1,
-  "release_notes": "Profile Data & Migration: безопасная привязка Legacy-записей к конкретному пилоту без переписывания SQLite, личный Replay, перенос полного профиля с инженером и гонками через проверяемый ZIP (original UUID / copy / merge), восстановление назначенных гонок при удалении профиля. ZIP личных данных не зашифрован.",
+  "release_notes": "Profile Transfer UX: экспорт выбранного пилота и импорт ZIP доступны рядом в «Ваш гараж / Профили»; Replay оставлен для Legacy. Формат архива, UUID-политики, SQLite, UDP и стратегия без изменений.",
   "bundle_protocol": 2
 }
