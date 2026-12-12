@@ -50,8 +50,9 @@ def _empty(parent, message, *, top=10):
 class RaceDashboard090(tk.Frame):
     """Approved seven-card grid, with truthful Replay-only presentation."""
 
-    def __init__(self, master, model=None):
+    def __init__(self, master, model=None, *, demo=False):
         super().__init__(master, bg=BG)
+        self.preview_demo = demo is True
         self.prepared = read_overview(model)
         self._build()
 
@@ -101,7 +102,8 @@ class RaceDashboard090(tk.Frame):
         bar.pack(fill="x")
         _label(bar, "ВРЕМЯ КРУГА", fg=MUTED, size=9, bold=True).pack(side="left")
         # A plain descriptor, not a clickable selector with no implementation.
-        _label(bar, "Измеренные круги", size=9, fg=MUTED,
+        _label(bar, "ДЕМО · синтетика" if self.preview_demo else "Измеренные круги",
+               size=9, fg=MUTED,
                anchor="e").pack(side="right")
         self.chart = tk.Canvas(
             self.pace.body, bg=SURFACE, height=165, bd=0,
@@ -193,8 +195,9 @@ class RaceDashboard090(tk.Frame):
         # that are NOT present in the current verified model. Do not copy them.
         rows = (("Трасса", "Нет данных"), ("Сессия", "Нет данных"),
                 ("Пилот", "Не выбран"), ("Болид", "Нет данных"),
-                ("Источник", "Replay" if self.prepared["status"] == "ready"
-                 else "Не подключён"))
+                ("Источник", "ДЕМО" if self.preview_demo else
+                 ("Replay" if self.prepared["status"] == "ready"
+                  else "Не подключён")))
         for left, right in rows:
             row = tk.Frame(self.session.body, bg=SURFACE)
             row.pack(fill="x", pady=(4, 5))
@@ -205,7 +208,9 @@ class RaceDashboard090(tk.Frame):
     def _comparison(self):
         if self.prepared.get("comparison"):
             text = self.prepared["comparison"]
-            _label(self.compare.body, "ИЗМЕРЕННАЯ ДЕЛЬТА КРУГОВ",
+            _label(self.compare.body,
+                   "ДЕМО · СИНТЕТИЧЕСКИЕ КРУГИ" if self.preview_demo
+                   else "ИЗМЕРЕННАЯ ДЕЛЬТА КРУГОВ",
                    fg=MUTED, size=9, bold=True, anchor="w").pack(fill="x")
             _label(self.compare.body, text, size=18, bold=True,
                    fg=ACCENT, anchor="w", justify="left",
