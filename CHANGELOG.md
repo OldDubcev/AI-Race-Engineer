@@ -1,4 +1,4 @@
-## v0.7.4 — Replay export selection and responsive archive completion (candidate; not released)
+## v0.7.4 — Replay export selection and responsive archive completion (signed release published; Windows user acceptance pending)
 
 - Кнопка «Экспорт выбранной гонки ZIP» работает с выбранным в Replay файлом без предварительного «Смотреть гонку»; выключается, если выбор отсутствует. Проверка владельца Legacy сохранена.
 - Открытие окна управления профилями ставит Replay на паузу, чтобы анализ и отрисовка не конкурировали с тяжёлым экспортом.
