@@ -132,7 +132,15 @@ derived_metrics(metric_id, session_id, model_version, car_spec_id, value, confid
 9. Отсутствует UDP/карьерный upgrade state — не выдавать коэффициент развития машины за известный факт.
 10. Восстановление профиля на другом ПК сохраняет Context/Car revision/memory независимо от локального пути.
 
-## 9. Проверенные внешние источники (исследование 2026-12-12)
+## 9. Setup snapshots and experiments (new requirement)
+
+The `CarSpecSnapshot` distinguishes **R&D upgrades / car hardware** from **adjustable track-specific setup**. Within the same car revision one may keep multiple `SetupSnapshot` variants for FP, Quali, Race and Wet, with raw UDP packet 5 values, detected session, tyre/fuel/track/weather, controlled pilot, stated test objective and confidence. Attach setup A/B evidence to the exact car revision, physics profile and track; retain old revision history on upgrade. No absolute best setup claim without repeated comparable trials.
+
+The in-game menu shows 20 main adjustable parameters in six categories, with Fuel Load separate. `engineBraking` may exist in data structures but not be a user-adjustable control; actual UI capability governs advice.
+
+**New detailed design:** [Setup Engineering](SETUP_ENGINEERING.md).
+
+## 10. Проверенные внешние источники (исследование 2026-12-12)
 
 - Официальная EA: [2026 Season Pack FAQ](https://www.ea.com/games/f1/f1-25/faq), [Features Deep Dive](https://www.ea.com/games/f1/f1-25/news/f1-25-features-deep-dive), [My Team 2.0](https://www.ea.com/games/f1/f1-25/news/f1-25-career-deep-dive).
 - EA, анонс от 18.11.2025: [2027 new EA SPORTS F1 game](https://www.ea.com/games/f1/f1-25/news/f1-franchise-announcement). Не считать будущий бренд `F1 27` или протокол подтверждённым.
