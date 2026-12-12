@@ -73,7 +73,7 @@
 |---|---:|---:|---:|---|
 | A LIVE/UDP | 0 | 0 | 5 | No LIVE checks performed in this batch |
 | B Completed lap | 5 | 0 | 0 | All user-reported PASS |
-| C Replay bookmarks | 0 | 0 | 5 | User reports feature not visible; code contains Replay bookmark panel, accessibility/build inspection needed (#25) |
+| C Replay bookmarks | 0 | 0 | 5 | Screenshot confirmed panel exists in 0.8.4; user explicitly declined feature as unnecessary, future removal tracked by FEAT-013 #44 |
 | D Library | 1 | 0 | 3 | Operations passed, metadata untested |
 | E Feedback | 7 | 1 | 0 | E01 FAIL: console window still appears (#14) |
 | F Interface | 2 | 2 | 0 | F03/F04 FAIL: logo and icon QA (#30/#37) |
@@ -85,6 +85,8 @@
 **Comments from user (verbatim):** «Раздел C - нет функции закладок, чё за галлюцинация? Такого и в требованиях не было»; «E1 - командная строка так же открывается». The repository actually includes FEAT-005 #25 (bookmarks), app/bookmarks.py, and a visible-widget definition inside app/race.py; user cannot find feature. Do not equate implementation in source with successful display in their running UI.
 
 **Known scope:** G02 binary EXE self-update remains intentionally deferred (#23), so FAIL in user form is retained, but is not a regression against the shipped scope. G03/G04 were N/A and therefore not demonstrated by this report.
+
+**Follow-up clarification (12.12.2026):** screenshot confirmed the Replay bookmark panel in ARE 0.8.4. User explicitly stated that bookmarks are unnecessary and requested their removal from a later app version. C01–C05 remain N/A by user choice; no further bookmark acceptance required. Future non-destructive removal: [FEAT-013 #44](https://github.com/OldDubcev/AI-Race-Engineer/issues/44). Original submitted comment above retained as a historical verbatim quote.
 
 ## Result reporting
 For each ID record **PASS / FAIL / UNTESTED / NOT APPLICABLE**, observed result, build version, reproducibility steps and BUG code where needed. Confirmed defects receive a permanent central BUG-NNN; an unverified edge case is not silently marked fixed. New requirements get FEAT-NNN and own Issue.
