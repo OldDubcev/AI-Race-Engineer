@@ -10,7 +10,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Lock
 
-from replay import load
+from ui.replay_readonly_090 import load_readonly
 from ui.overview_model import build_overview
 
 
@@ -21,7 +21,7 @@ class ReplayOverviewWorker:
         if loader is None:
             # Always use SQLite mode=ro for real game recordings.
             # Tests may still inject a deterministic fixture loader.
-            loader = lambda path, clean=True: load(path, clean=clean, readonly=True)
+            loader = load_readonly
         if not callable(validate_access) or not callable(loader) or not callable(builder):
             raise TypeError("Требуются проверка доступа, загрузчик и аналитика")
         self._validate = validate_access
