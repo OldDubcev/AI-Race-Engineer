@@ -6,11 +6,10 @@ set_source_status, _on_main_resize. Production ARE 0.8.4 is untouched.
 """
 import tkinter as tk
 
-from ui.brand_mark_090 import draw_mark, install_window_icon
+from ui.assets_090 import image, install_window_icon
 from ui.dashboard_090 import RaceDashboard090
 from ui.design_system import PALETTE, RESPONSIVE, TYPE_SCALE
 from ui.layout_contract import SECTIONS
-from ui.navigation_icons_090 import draw_navigation_icon, navigation_icon
 
 APPROVED_NAV = ("overview", "pace", "compare", "debrief",
                 "tyres", "replay", "profiles")
@@ -42,10 +41,12 @@ class AppShell090(tk.Frame):
         self.topbar.pack(fill="x")
         self.topbar.pack_propagate(False)
 
-        brand = tk.Canvas(self.topbar, width=122, height=42,
-                          bg=PALETTE["sidebar"], highlightthickness=0, bd=0)
+        # Real external image, generated and committed as a PNG file.
+        # Keep the PhotoImage alive for Tk's widget lifetime.
+        self._logo_photo = image(self, "logo", subsample=2)
+        brand = tk.Label(self.topbar, image=self._logo_photo,
+                         bg=PALETTE["sidebar"], bd=0, highlightthickness=0)
         brand.pack(side="left", padx=(24, 18))
-        draw_mark(brand, 122, 42)
         tk.Frame(self.topbar, bg=PALETTE["divider"], width=1).pack(
             side="left", fill="y", pady=17, padx=(0, 22))
         tk.Label(self.topbar, text="AI RACE ENGINEER", fg=PALETTE["text"],
@@ -82,7 +83,13 @@ class AppShell090(tk.Frame):
             row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
             row.pack(fill="x", pady=0)
             row.pack_propagate(False)
-            icon = navigation_icon(row, key)
+            # Native Tk PhotoImage from versioned assets/icons/<key>.png.
+            photo = image(self, key, subsample=2) if key in (
+                "overview", "pace", "compare", "debrief",
+                "tyres", "replay", "profiles") else None
+            icon = tk.Label(row, image=photo, bg=PALETTE["sidebar"],
+                            bd=0, highlightthickness=0)
+            icon.image_ref = photo
             icon.pack(side="left", padx=(18, 12))
             button = tk.Button(
                 row, text=title, command=lambda k=key: self.select(k),
@@ -144,7 +151,6 @@ class AppShell090(tk.Frame):
                 font=("Segoe UI", TYPE_SCALE["body"],
                       "bold" if active else "normal"))
             self._nav_icons[key].configure(bg=color)
-            draw_navigation_icon(self._nav_icons[key], key, active=active)
         for child in tuple(self.content.winfo_children()):
             child.destroy()
         factory = self.renderers.get(section)
