@@ -14,10 +14,10 @@
     "ui/onboarding.py": "70370c53bfcbdf767871dd41b61b44f6f744b7169d7c3cd8cbf18df6fa6afa37",
     "profile_portability.py": "387555086f5805b5462dec961e796474701dfb806c31ba81d7d6b4f5bce789cc",
     "ui/profile_transfer.py": "b29bc8811d66ffc604fcd9641ca7adec754c6505c94d5605152bad2cabf5649a",
-    "bug_reports.py": "e21477f6c77ee79572d135512dfa3d19bef1888b04b9c40c5c5f9fadff7e1456",
-    "ui/bug_report.py": "85809d64e2e648566ee50d4b5ba01b0081db50a4e741a9ccc5a29f29ffd7f1bd"
+    "bug_reports.py": "68feb78525892e5bbc048e30a86fed45b1a68da943846e5a30c3d69cc3ab2fcd",
+    "ui/bug_report.py": "d981ee810e45f3b2e4e1160422aef088785636f72cf92bdd4818c8beb6ffd291"
   },
   "data_schema": 1,
-  "release_notes": "Кандидат v0.8.1: стартовая автопроверка подписанных обновлений в Launcher (на базе Version Manager), форма баг-репортов с локальными квитанциями REPORT и приватной отправкой GitHub Issues через явное согласие. Самостоятельный EXE Launcher ещё в работе внутри 0.8.x, релиз отложен до завершения.",
+  "release_notes": "Кандидат v0.8.1: отдельный Frozen Launcher v1.7.0 с проверяемым историческим runner, автоматической проверкой подписанных обновлений на старте и обновляемыми модулями Version Manager. Форма «Сообщить об ошибке» с локальной очередью и явной отправкой в закрытый GitHub Issues. Отдельное обновление бинарного bootstrap-runtime и Windows-приёмка остаются в 0.8.x.",
   "bundle_protocol": 2
 }
