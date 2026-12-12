@@ -1,3 +1,5 @@
+- **v0.7.4 candidate (not released):** Replay ZIP export uses selected library race even without loading it; button disables when no race selected. Replay playback pauses on opening the profile manager to prevent high-CPU playback while exporting; SQLite backup has bounded progress and a timeout against active-writer starvation. Profile and Replay ZIP compression streams data in chunks and shows true processed MiB. v0.7.3 passed 11/11 Windows acceptance checks; two newly discovered UX/performance issues prompted this patch. User acceptance of v0.7.4 still pending.
+
 # AI Race Engineer
 
 Offline-first personal race engineering software for Windows 11 / F1 25 with 2026 UDP telemetry, connected to a PS5 via the same LAN. Russian UI, offline analytics, signed GitHub Releases and per-user profiles planned.
