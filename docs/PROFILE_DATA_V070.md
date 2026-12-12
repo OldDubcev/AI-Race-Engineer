@@ -28,6 +28,13 @@ Files are fully staged and validated before the profile registry is changed. New
 
 **What an archive does not include:** other users' data, all-unassigned Legacy races, original game save files, GPU models, cached application releases or paid account credentials. For full disaster recovery, back up the entire `Data` folder separately.
 
+## v0.7.2 candidate: transfer responsiveness and profile clarity
+
+- Personal ZIP export/import use a worker thread and a modal stage dialog with an indeterminate progressbar, not a fictional percentage. The Tk thread only polls a queue; no Tk calls from the worker.
+- ZIP compression level 1 replaces level 4 (potential CPU gain, possibly larger archive); actual user dataset performance is not yet benchmarked. ZIP format `are-profile-v1` and per-recording SHA-256 remain unchanged.
+- Imported copies receive a unique display name and new UUID. Additional optional `profile_metadata` table holds import/update/original creation timestamps in registry schema 1. Old active profiles are not automatically renamed; the profile UI supports safe renaming without changing IDs.
+- Created/imported/modified details and abbreviated UUID are visible in garage, while the full UUID is still authoritative for merge/ownership.
+
 ## UX
 
 In Replay:

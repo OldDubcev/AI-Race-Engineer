@@ -150,10 +150,35 @@ class ProfilePortabilityTests(unittest.TestCase):
         result=import_profile_archive(self.store,self.zip,mode='copy')
         self.assertNotEqual(result['profile_id'],self.a.profile_id)
         other=self.store.get(result['profile_id'])
-        self.assertEqual(other.pilot_name,self.a.pilot_name)
+        self.assertEqual(other.pilot_name, 'Никита (копия)')
+        self.assertEqual(self.store.profile_dates(other.profile_id)['source_created_at'],
+                         self.a.created_at)
+        self.assertIsNotNone(self.store.profile_dates(other.profile_id)['imported_at'])
         self.assertNotEqual(other.engineer_id,self.a.engineer_id)
         self.assertEqual(len(self.store.session_rows(result['profile_id'])),2)
         self.assertEqual(len(self.store.session_rows(self.b.profile_id)),0)
+        self.unchanged()
+
+    def test_repeated_copy_names_are_unique_and_uuids_independent(self):
+        export_profile_archive(self.store,self.a.profile_id,self.zip)
+        first=import_profile_archive(self.store,self.zip,mode='copy')
+        second=import_profile_archive(self.store,self.zip,mode='copy')
+        self.assertEqual(self.store.get(first['profile_id']).pilot_name, 'Никита (копия)')
+        self.assertEqual(self.store.get(second['profile_id']).pilot_name, 'Никита (копия 2)')
+        self.assertNotEqual(first['profile_id'], second['profile_id'])
+        self.assertEqual(self.store.get(self.a.profile_id).pilot_name,'Никита')
+        self.unchanged()
+
+    def test_progress_callback_reports_real_stages_for_export_and_import(self):
+        stages=[]
+        self.assertEqual(export_profile_archive(self.store,self.a.profile_id,self.zip,
+                                                progress=stages.append),1)
+        self.assertTrue(any('SQLite-копия' in text for text in stages))
+        self.assertTrue(any('Сжатие' in text for text in stages))
+        imported=[]
+        import_profile_archive(self.store,self.zip,mode='copy',progress=imported.append)
+        self.assertTrue(any('Распаковка' in text for text in imported))
+        self.assertTrue(any('Проверка гонки' in text for text in imported))
         self.unchanged()
 
     def test_two_distinct_session_ids_with_same_sqlite_bytes_are_not_lost(self):

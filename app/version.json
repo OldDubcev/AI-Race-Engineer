@@ -1,6 +1,6 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "sha256": {
     "race.py": "bbbdcdf5683b9768abee64715d28e23cd20d11ca7e80255468edb350d356cee1",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
@@ -8,14 +8,14 @@
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
     "README.txt": "e59ce9dd37c994a570fa0a4d3f9ff868c87f823c54c902add7c46998ecc1cd94",
     "QA_REPORT.txt": "4e4416be5371d0542471e5302b41c52d388def29b6fa79d4f7b679ddf2439096",
-    "profiles.py": "1cb99d546437f04c8af2cf45c5b26ac28b36ed98b2364502b7909870bd3b7d56",
+    "profiles.py": "b5ebabcaaa4ba20248a4e1500bf1f1f302359d46b38752a1ad78464039a00ff4",
     "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
     "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
-    "ui/onboarding.py": "9f8b352f59c71711c6f7e0298fd403218ce54dc9c38986163803774bf315dd6c",
-    "profile_portability.py": "4a03610d555c67328aae9abda5830001a4e60055e5452f5e81f5c5b758b5d9ad",
-    "ui/profile_transfer.py": "c5c6d65bc1d9a2ab4666a655e95a0e746d8a06d9d3e671a5e77c62a897f05ed8"
+    "ui/onboarding.py": "f8957a8dfb943d7dcb900b89c0f430de849b9efc304c96dbe2ba2c5b8c0b617f",
+    "profile_portability.py": "f7f87c675485d74d1437f4e2cc1b85007bf8561113ab556fa4d459541c75550d",
+    "ui/profile_transfer.py": "6d098f2b1385c828571bbae07f5680735170633ded440f329a058c4e9324577b"
   },
   "data_schema": 1,
-  "release_notes": "Profile Transfer UX: экспорт выбранного пилота и импорт ZIP доступны рядом в «Ваш гараж / Профили»; Replay оставлен для Legacy. Формат архива, UUID-политики, SQLite, UDP и стратегия без изменений.",
+  "release_notes": "Transfer UX: фоновый экспорт/импорт ZIP с реальными этапами без блокировки Tk; понятные уникальные имена копий, дата создания/импорта/изменения и короткий ID; безопасное переименование без изменения UUID. Прежний формат архива, SQLite schema 1.",
   "bundle_protocol": 2
 }

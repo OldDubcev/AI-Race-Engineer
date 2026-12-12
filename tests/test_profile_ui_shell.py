@@ -29,6 +29,16 @@ class ProfileShellTests(unittest.TestCase):
         self.assertIn('profile_store.unassigned_legacy()',src)
         self.assertIn('if path.is_symlink() or path.resolve().parent not in allowed:',src)
         self.assertIn('Эта Legacy-запись принадлежит другому профилю',src)
+    def test_large_transfers_do_not_run_on_tk_main_thread(self):
+        src=(APP/'ui/profile_transfer.py').read_text(encoding='utf-8')
+        self.assertIn('threading.Thread(target=worker', src)
+        self.assertIn('dialog.after(100, poll)', src)
+        self.assertIn("mode='indeterminate'", src)
+        self.assertIn('progress=progress', src)
+        garage=(APP/'ui/onboarding.py').read_text(encoding='utf-8')
+        self.assertIn('store.profile_dates(person.profile_id)', garage)
+        self.assertIn('store.update_profile_details(', garage)
+
     def test_profile_transfer_controls_live_in_garage(self):
         garage = (APP/'ui/onboarding.py').read_text(encoding='utf-8')
         race = (APP/'race.py').read_text(encoding='utf-8')

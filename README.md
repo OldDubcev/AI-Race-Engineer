@@ -8,7 +8,8 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 - **Version Manager:** signed automatic updates from this private GitHub repo, Windows user-tested.
 - **v0.6.x accepted:** offline UUID profiles and individual engineers, owned new recordings, opt-in unassigned Legacy archive, dark UI shell, exact-name reversible deletion and engineer personality descriptions. True AI memory still does not exist.
 - **v0.7.0 published:** non-destructive ownership of legacy SQLite and per-profile ZIP exports/imports (preserve/copy/merge). Windows user acceptance is **partially complete: 12/23 checks passed**, covering persistence, Legacy assignment and personal Replay. Export was not discoverable in the profile screen, blocking portability checks.
-- **v0.7.1 proposed patch (not released):** colocates personal-profile ZIP export/import in «Ваш гараж / Профили»; Replay retains Legacy-recording controls. Signed packaging, real Windows acceptance and release are still pending.
+- **v0.7.1 released:** personal-profile ZIP export/import are next to each other in «Ваш гараж / Профили»; Replay retains Legacy-recording controls. Windows acceptance: 19/25 expanded checks passed; 6 not yet tested. User confirmed 700 MB export apparently freezes UI and duplicate copy names are confusing.
+- **v0.7.2 candidate (not released):** background ZIP transfer with responsive indeterminate progress and real stage messages; new copied pilots receive unique visible names; profile garage displays short UUID, creation/import/change dates and allows renaming labels without altering UUIDs. Format of exported ZIP remains `are-profile-v1`. User acceptance still required.
 - **v1.0 goal:** fully offline and free local race engineer with personal memory, Russian voice, complete weekend support, strategy and coaching. Many components are not yet implemented and require real validation.
 
 ## Product documents

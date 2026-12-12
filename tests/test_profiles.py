@@ -47,6 +47,28 @@ class ProfileIdentityTests(unittest.TestCase):
         self.assertEqual(changed.engineer_name,'Вольф')
         self.assertEqual(changed.persona,'эмоциональный')
         self.assertEqual(self.legacy_db.read_bytes(),self.legacy_bytes)
+    def test_profile_display_dates_and_atomic_rename(self):
+        a=self.store.create('Никита','Владимир')
+        initial=self.store.profile_dates(a.profile_id)
+        self.assertEqual(initial['created_at'],a.created_at)
+        self.assertEqual(initial['updated_at'],a.created_at)
+        edited=self.store.update_profile_details(a.profile_id,'Никита (копия)',
+                                                   'Вольф','спокойный')
+        self.assertEqual(edited.profile_id,a.profile_id)
+        self.assertEqual(edited.engineer_id,a.engineer_id)
+        self.assertEqual(edited.pilot_name,'Никита (копия)')
+        self.assertEqual(edited.engineer_name,'Вольф')
+        self.assertIsNotNone(self.store.profile_dates(a.profile_id)['updated_at'])
+        with self.assertRaises(ProfileError):
+            self.store.update_profile_details(a.profile_id,'X','Олег','живой')
+        self.assertEqual(self.store.get(a.profile_id).pilot_name,'Никита (копия)')
+        self.store.delete_profile(a.profile_id,'Никита (копия)')
+        restored=self.store.restore_profile(a.profile_id)
+        self.assertEqual(restored.pilot_name,'Никита (копия)')
+        self.assertEqual(self.store.profile_dates(a.profile_id)['created_at'],
+                         initial['created_at'])
+        self.assertEqual(self.legacy_db.read_bytes(),self.legacy_bytes)
+
     def test_does_not_inherit_vladimir_into_new_profile(self):
         a=self.store.create('Никита','Владимир')
         b=self.store.create('Олег','Алекс')
