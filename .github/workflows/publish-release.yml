@@ -53,14 +53,14 @@ jobs:
       - name: Download verified Windows portable artifacts
         uses: actions/download-artifact@v4
         with:
-          name: verified-windows-v085
+          name: verified-windows-v084
           path: out/windows-release
       - name: Verify Windows ZIP checksums
         shell: bash
         run: |
           cd out/windows-release
-          sha256sum --check AI-Race-Engineer-v0.8.5-Windows-portable.zip.sha256
-          sha256sum --check AI-Race-Launcher-v0.8.5-Windows.zip.sha256
+          sha256sum --check AI-Race-Engineer-v0.8.4-Windows-portable.zip.sha256
+          sha256sum --check AI-Race-Launcher-v0.8.4-Windows.zip.sha256
       - name: Publish new immutable release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,10 +78,10 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" out/AI-Race-Engineer.bundle.zip out/are-release.json \
-            out/windows-release/AI-Race-Engineer-v0.8.5-Windows-portable.zip \
-            out/windows-release/AI-Race-Engineer-v0.8.5-Windows-portable.zip.sha256 \
-            out/windows-release/AI-Race-Launcher-v0.8.5-Windows.zip \
-            out/windows-release/AI-Race-Launcher-v0.8.5-Windows.zip.sha256 \
+            out/windows-release/AI-Race-Engineer-v0.8.4-Windows-portable.zip \
+            out/windows-release/AI-Race-Engineer-v0.8.4-Windows-portable.zip.sha256 \
+            out/windows-release/AI-Race-Launcher-v0.8.4-Windows.zip \
+            out/windows-release/AI-Race-Launcher-v0.8.4-Windows.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "AI Race Engineer $TAG" \
             --notes-file "$NOTES"
@@ -188,14 +188,13 @@ jobs:
           $v = (Get-Content 'app/version.json' -Raw | ConvertFrom-Json).version
           $zip = "AI-Race-Launcher-v${v}-Windows.zip"
           $info = @(
-            'AI Race Engineer Launcher v1.8.1 - Windows 11 (Race Control release v0.8.5)'
+            "AI Race Engineer Launcher v$v - Windows 11"
             'Extract the whole ZIP. Run AI Race Launcher.exe.'
             'Requires a one-time GitHub CLI login to the private repository (gh auth login).'
             'Launcher checks signed app updates at startup and can run archived versions.'
             'Your pilot/engineer recordings stay under %LOCALAPPDATA%\AI Race Engineer\Data.'
             'Runtime EXE is currently not Authenticode-signed; do not download from mirrors.'
-            'On existing Launcher 1.7 installations, Launcher 1.8.1 requests consent before signed app/manager migration.'
-            'Manager and app source are updated using Ed25519-verified GitHub Release bundles.'
+            'Manager UI/modules are updated by the verified signed update bundle.'
           ) -join [Environment]::NewLine
           Set-Content -Path 'out/windows-launcher/dist/AI Race Launcher/README-LAUNCHER.txt' -Value $info -Encoding UTF8
           Compress-Archive -Path 'out/windows-launcher/dist/AI Race Launcher' -DestinationPath $zip -CompressionLevel Optimal
@@ -205,11 +204,11 @@ jobs:
       - name: Upload Windows packages for atomic signing release
         uses: actions/upload-artifact@v4
         with:
-          name: verified-windows-v085
+          name: verified-windows-v084
           path: |
-            AI-Race-Engineer-v0.8.5-Windows-portable.zip
-            AI-Race-Engineer-v0.8.5-Windows-portable.zip.sha256
-            AI-Race-Launcher-v0.8.5-Windows.zip
-            AI-Race-Launcher-v0.8.5-Windows.zip.sha256
+            AI-Race-Engineer-v0.8.4-Windows-portable.zip
+            AI-Race-Engineer-v0.8.4-Windows-portable.zip.sha256
+            AI-Race-Launcher-v0.8.4-Windows.zip
+            AI-Race-Launcher-v0.8.4-Windows.zip.sha256
           if-no-files-found: error
           retention-days: 7
