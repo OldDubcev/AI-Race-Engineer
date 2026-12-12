@@ -33,6 +33,7 @@ class OwnedReplayHost090:
         self.shell = shell
         self.store = store
         self._closed = False
+        self._is_recording_active = is_recording_active
         self._paths = ()
         self.guard = ReplayAccessGuard(
             store, is_recording_active=is_recording_active)
@@ -67,7 +68,8 @@ class OwnedReplayHost090:
                 path = root / relative
                 if (path.suffix.lower() == ".sqlite" and not path.is_symlink()
                         and path.is_file() and path.parent.resolve() == home.resolve()
-                        and not any(p.is_symlink() for p in path.parents)):
+                        and not any(p.is_symlink() for p in path.parents)
+                        and self._is_recording_active(path.resolve()) is False):
                     result.append((path.name, path))
             return tuple(result)
         except (OSError, RuntimeError, TypeError, ValueError):
