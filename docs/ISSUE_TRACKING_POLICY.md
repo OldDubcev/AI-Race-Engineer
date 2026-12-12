@@ -1,3 +1,11 @@
+## Следующая техническая инициатива
+
+**[FEAT-011 #34](https://github.com/OldDubcev/AI-Race-Engineer/issues/34)** — комплексный архитектурный аудит и программа доказательной оптимизации приложения и Launcher, **BACKLOG после v0.8.4**. По итогам аудита каждый подтверждённый дефект получает самостоятельную BUG-NNN Issue, каждая согласованная функция/работа — отдельную FEAT-NNN Issue; сама FEAT-011 остаётся родительской инициативой до завершения программы.
+
+Существующие FEAT-001…011 зарезервированы; следующая свободная **FEAT-012** (перед назначением сверить Issues). Следующая свободная BUG-015, также подлежит сверке.
+
+---
+
 # GitHub Issues policy — AI Race Engineer
 
 **Approved 12 Dec 2026.** Every confirmed defect and every agreed feature has its own persistent Issue. The unified release-tracker Issue is only an index, not a replacement for individual records.
