@@ -43,11 +43,27 @@ def _text(value, label, maximum):
     return value
 
 
-def create_report(title, details, steps, app_version, base=None):
+def create_report(title, details, steps, app_version, base=None, diagnostics=None):
     title = _text(title, 'Краткое описание', MAX_TITLE)
     details = _text(details, 'Что произошло', MAX_DETAILS)
     steps = _text(steps, 'Как повторить', MAX_STEPS)
     app_version = _text(app_version, 'Версия', 40)
+    if diagnostics is not None:
+        if not isinstance(diagnostics, str) or len(diagnostics.encode('utf-8')) > 100*1024:
+            raise ReportError('Диагностика слишком большая или имеет неправильный формат')
+        # Only diagnostics generated from the strict, allowlisted snapshot
+        # can enter the local queue and later a private Issue.
+        from diagnostics import SCHEMA, format_snapshot
+        try:
+            diagnostic_data=json.loads(diagnostics)
+            if diagnostic_data.get('schema') != SCHEMA:
+                raise ValueError('schema')
+            normalized=format_snapshot(diagnostic_data['context'])
+            if json.loads(normalized) != diagnostic_data:
+                raise ValueError('noncanonical snapshot')
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ReportError('Непроверенные диагностические данные') from exc
+        diagnostics = normalized
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     receipt = 'REPORT-' + uuid.uuid4().hex[:12].upper()
     result = {
@@ -60,6 +76,7 @@ def create_report(title, details, steps, app_version, base=None):
         'status': 'pending',
         'issue_url': None,
         'bug_code': None,
+        'diagnostics': diagnostics,
     }
     folder = data_folder(base)
     folder.mkdir(parents=True, exist_ok=True)
@@ -125,8 +142,12 @@ def issue_body(report):
         f'**Создан:** {report["created_at"]}\n\n'
         '### Что произошло\n' + report['details'] + '\n\n'
         '### Шаги для воспроизведения\n' + report['steps'] + '\n\n'
-        '> Без автоматических логов, телеметрии, UUID или файлов. '
-        'Официальный BUG-код будет назначен при разборе.\n'
+        ('### Подтверждённая диагностическая сводка\\n\\n'
+         + '\x60\x60\x60json\\n' + report['diagnostics'] +
+         '\\n\x60\x60\x60\\n\\n'
+         if report.get('diagnostics') else '')
+        + '> Не включены UUID, SQLite, телеметрия или файлы. '
+          'Официальный BUG-код будет назначен при разборе.\\n'
     )
 
 
