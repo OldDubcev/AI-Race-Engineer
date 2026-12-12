@@ -83,7 +83,7 @@ class BugReportTests(unittest.TestCase):
         self.assertEqual(len(list_reports(self.base,status='pending')),2)
         def runner(args,**kwargs):
             return types.SimpleNamespace(returncode=0,
-                                         stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/99\\n')
+                                         stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/99')
         submit_report(first['receipt_id'],self.base,gh='gh',runner=runner)
         left=list_reports(self.base,status='pending')
         self.assertEqual([x['receipt_id'] for x in left],[second['receipt_id']])
