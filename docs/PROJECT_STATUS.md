@@ -1,3 +1,10 @@
+## v0.8.0 — Race Control + portable EXE (candidate)
+
+- v0.7.4 accepted 6/6 without defects, export 760 MB in 30 seconds; v0.7.3 accepted 11/11.
+- Race Control: added explicit LIVE UDP / Replay status in dashboard while retaining telemetry and strategy behavior.
+- Windows EXE: independent PyInstaller onedir release ZIP without console/BAT/CMD, version and smoke-test bundled. User Data persists independently in LOCALAPPDATA.
+- Portable EXE is **not Authenticode-signed**, has no independent update mechanism and is not yet accepted on the second PC. SHA-256 is for file integrity. Existing Version Manager signed source bundle remains.
+
 ## v0.7.4 (подписанный релиз опубликован; приёмка Windows не завершена)
 
 - v0.7.3 прошла 11/11 пользовательских проверок; обнаружены два UX-дефекта: экспорт Replay требует предварительно открыть запись, а сжатие профиля при активном Replay может очень долго показывать одно сообщение.
