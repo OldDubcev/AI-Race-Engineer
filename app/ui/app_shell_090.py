@@ -174,7 +174,11 @@ class AppShell090(tk.Frame):
         if not isinstance(message, str) or len(message) > 160:
             raise ValueError("Некорректный статус источника")
         self.footer.configure(text=message)
-        self.top_status.configure(text=message)
+        # Keep the original host/test stub contract compatible: older
+        # integrations supply only a footer when no topbar has been built.
+        top_status = getattr(self, "top_status", None)
+        if top_status is not None:
+            top_status.configure(text=message)
 
     def _on_main_resize(self, event):
         if event.widget is self.main_area and event.width > 0:
