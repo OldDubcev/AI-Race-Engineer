@@ -17,7 +17,11 @@ from ui.overview_model import build_overview
 class ReplayOverviewWorker:
     """Single-flight, generation-tagged read-only Replay computations."""
 
-    def __init__(self, validate_access, loader=load, builder=build_overview):
+    def __init__(self, validate_access, loader=None, builder=build_overview):
+        if loader is None:
+            # Always use SQLite mode=ro for real game recordings.
+            # Tests may still inject a deterministic fixture loader.
+            loader = lambda path, clean=True: load(path, clean=clean, readonly=True)
         if not callable(validate_access) or not callable(loader) or not callable(builder):
             raise TypeError("Требуются проверка доступа, загрузчик и аналитика")
         self._validate = validate_access
