@@ -1,3 +1,9 @@
+## BUG-014 — Windows user acceptance complete (12 Dec 2026)
+
+- **4/4 PASS**, no errors: Ctrl+A all three fields (Russian + English), Ctrl+V replaces selection exactly once, right-click «Выделить всё». [BUG-014 / Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20) closed after real user acceptance of v0.8.3.
+- Earlier baseline **v0.8.1 16/16 PASS**, additional **v0.8.1/v0.8.2 8/8 PASS**, v0.7.3 11/11, v0.7.4 6/6 preserved. Separate BUG-012 and pending FEAT-003/004 not marked accepted.
+- Product policy: no new microrelease; batch next changes with useful features and QA.
+
 ## Cumulative v0.8.1 acceptance clarification — 16/16 PASS
 
 The eight additional user checks contain **all five previously untested** v0.8.1 checklist items plus three BUG-013 regression checks. Accordingly, the original v0.8.1 checklist is now **16/16 PASS**, and the follow-up is **8/8 PASS**. None of the original five remain untested. The newly reported Ctrl+A failure is **BUG-014**, a distinct issue outside those passed tests.
