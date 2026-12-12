@@ -24,7 +24,9 @@ class ProfileShellTests(unittest.TestCase):
         src=(APP/'race.py').read_text(encoding='utf-8')
         self.assertIn("legacy_visible=False",src)
         self.assertIn("if legacy_visible:",src)
-        self.assertIn("text='Показать Legacy'",src)
+        self.assertIn("text='Показать непривязанные'",src)
+        self.assertIn('profile_store.owned_legacy(identity.profile_id)',src)
+        self.assertIn('profile_store.unassigned_legacy()',src)
         self.assertIn("if pathlib.Path(path).resolve().parent not in allowed:",src)
     def test_recording_owner_guard_before_storing_snapshot(self):
         src=(APP/'race.py').read_text(encoding='utf-8')
