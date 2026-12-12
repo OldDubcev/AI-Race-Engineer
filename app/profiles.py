@@ -7,6 +7,7 @@ Database schema 1 is new and separate from the existing recordings schema.
 import contextlib
 import dataclasses
 import datetime
+import json
 import pathlib
 import re
 import sqlite3
@@ -53,6 +54,32 @@ class Identity:
 
 
 PERSONAS = ('спокойный', 'живой', 'эмоциональный')
+# Informational previews only: persona-specific dialogue generation is not implemented yet.
+PERSONA_DESCRIPTIONS = {
+    'спокойный': (
+        'Сдержанный и точный. Кратко объясняет ситуацию, сохраняет '
+        'спокойствие при ошибках и критических событиях.'),
+    'живой': (
+        'Баланс аналитики и настоящего командного радио. '
+        'Поддерживает пилота и эмоционально реагирует на борьбу, оставаясь профессиональным.'),
+    'эмоциональный': (
+        'Энергичный инженер: ярче радуется обгонам и переживает за результат. '
+        'Важные технические команды остаются короткими и понятными.'),
+}
+PERSONA_EXAMPLES = {
+    'спокойный': 'Темп стабилен. Продолжай работать с шинами, сейчас рисковать не требуется.',
+    'живой': 'Хороший круг! Мы отыгрываем время в третьем секторе.',
+    'эмоциональный': 'Вот это обгон! Отличная работа! Теперь сосредоточься на следующем повороте!',
+}
+
+@dataclasses.dataclass(frozen=True)
+class DeletedIdentity:
+    profile_id: str
+    pilot_name: str
+    engineer_name: str
+    deleted_at: str
+    sessions_count: int
+
 
 
 class ProfileStore:
@@ -95,6 +122,10 @@ class ProfileStore:
                            'player_car_index INTEGER, game_context_id TEXT, '
                            'career_save_id TEXT, car_spec_id TEXT, '
                            'started_at TEXT NOT NULL)')
+                # Additive table in registry schema 1. Older v0.6.0 ignores it.
+                db.execute('CREATE TABLE IF NOT EXISTS deleted_profiles ('
+                           'profile_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, '
+                           'deleted_at TEXT NOT NULL)')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
 
@@ -162,6 +193,120 @@ class ProfileStore:
             db.execute('UPDATE engineers SET engineer_name=?,persona=? WHERE profile_id=?',
                        (engineer_name, persona, profile_id))
         return self.get(profile_id)
+
+
+    _SESSION_COLUMNS = ('session_id,profile_id,recording_path,game_session_uid,'
+                        'packet_format,player_car_index,game_context_id,'
+                        'career_save_id,car_spec_id,started_at')
+
+    def delete_profile(self, profile_id, confirmed_name):
+        """Reversibly remove a profile. No race files are deleted."""
+        _uuid(profile_id)
+        if not isinstance(confirmed_name, str):
+            raise ProfileError('Для удаления требуется ввести имя пилота')
+        with self._db() as db, db:
+            row = db.execute(self._SELECT + ' WHERE p.profile_id=?', (profile_id,)).fetchone()
+            if row is None:
+                raise ProfileError('Профиль не найден или уже удалён')
+            identity = self._identity(row)
+            if confirmed_name != identity.pilot_name:
+                raise ProfileError('Имя не совпадает. Введите имя пилота точно как в профиле.')
+            if db.execute('SELECT 1 FROM deleted_profiles WHERE profile_id=?',
+                          (profile_id,)).fetchone():
+                raise ProfileError('Уже существует архив удалённого профиля')
+            sessions = db.execute('SELECT ' + self._SESSION_COLUMNS +
+                                  ' FROM sessions WHERE profile_id=? ORDER BY rowid',
+                                  (profile_id,)).fetchall()
+            snapshot = {
+                'identity': dataclasses.asdict(identity),
+                'sessions': [list(row) for row in sessions],
+                'snapshot_format': 1,
+            }
+            deleted_at = _utc()
+            db.execute('INSERT INTO deleted_profiles VALUES(?,?,?)',
+                       (profile_id, json.dumps(snapshot, ensure_ascii=False), deleted_at))
+            db.execute('DELETE FROM sessions WHERE profile_id=?', (profile_id,))
+            db.execute('DELETE FROM engineers WHERE profile_id=?', (profile_id,))
+            db.execute('DELETE FROM profiles WHERE profile_id=?', (profile_id,))
+            current = db.execute(
+                "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
+            if current and current[0] == profile_id:
+                replacement = db.execute(
+                    'SELECT profile_id FROM profiles ORDER BY created_at,rowid LIMIT 1'
+                ).fetchone()
+                if replacement:
+                    db.execute("UPDATE preferences SET value=? WHERE key='active_profile'",
+                               (replacement[0],))
+                else:
+                    db.execute("DELETE FROM preferences WHERE key='active_profile'")
+        return DeletedIdentity(profile_id, identity.pilot_name, identity.engineer_name,
+                               deleted_at, len(sessions))
+
+    def list_deleted(self):
+        with self._db() as db:
+            rows = db.execute('SELECT profile_id,snapshot,deleted_at '
+                              'FROM deleted_profiles ORDER BY deleted_at DESC,rowid DESC'
+                              ).fetchall()
+        found = []
+        for profile_id, raw, deleted_at in rows:
+            try:
+                payload = json.loads(raw)
+                who = payload['identity']
+                found.append(DeletedIdentity(
+                    profile_id, who['pilot_name'], who['engineer_name'],
+                    deleted_at, len(payload['sessions'])))
+            except (TypeError, ValueError, KeyError) as exc:
+                raise ProfileError('Нарушена целостность архива удалённых профилей') from exc
+        return found
+
+    def restore_profile(self, profile_id):
+        """Restore original UUID and session ownership; never touch race bytes."""
+        _uuid(profile_id)
+        try:
+            with self._db() as db, db:
+                row = db.execute('SELECT snapshot FROM deleted_profiles '
+                                 'WHERE profile_id=?', (profile_id,)).fetchone()
+                if row is None:
+                    raise ProfileError('Удалённый профиль не найден')
+                payload = json.loads(row[0])
+                if payload['snapshot_format'] != 1:
+                    raise ProfileError('Формат архивного профиля не поддерживается')
+                identity = Identity(**payload['identity'])
+                if identity.profile_id != profile_id:
+                    raise ProfileError('Идентификаторы профиля в архиве не совпадают')
+                if db.execute('SELECT 1 FROM profiles WHERE profile_id=?',
+                              (profile_id,)).fetchone():
+                    raise ProfileError('Профиль с таким идентификатором уже существует')
+                sessions = payload['sessions']
+                if not isinstance(sessions, list):
+                    raise ProfileError('Некорректная история сессий в архиве')
+                db.execute('INSERT INTO profiles VALUES (?,?,?)',
+                           (identity.profile_id, identity.pilot_name, identity.created_at))
+                db.execute('INSERT INTO engineers VALUES (?,?,?,?,?)',
+                           (identity.engineer_id, profile_id, identity.engineer_name,
+                            identity.persona, identity.language))
+                for session in sessions:
+                    if not isinstance(session, list) or len(session) != 10 or session[1] != profile_id:
+                        raise ProfileError('В архиве обнаружена чужая сессия')
+                    relative = session[2]
+                    prefix = f'profiles/{profile_id}/recordings/'
+                    if (not isinstance(relative, str) or not relative.startswith(prefix) or
+                        '/' in relative[len(prefix):] or '\\' in relative or
+                        '..' in relative or not relative.endswith('.sqlite')):
+                        raise ProfileError('Небезопасный путь записи в архиве')
+                    full_path = self.data_root / relative
+                    if not full_path.is_file() or full_path.is_symlink():
+                        raise ProfileError('Не найдена исходная запись: '+relative)
+                    db.execute('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)', session)
+                db.execute('DELETE FROM deleted_profiles WHERE profile_id=?', (profile_id,))
+                current = db.execute(
+                    "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
+                if not current:
+                    db.execute("INSERT INTO preferences(key,value) VALUES('active_profile',?)",
+                               (profile_id,))
+            return self.get(profile_id)
+        except (sqlite3.IntegrityError, ValueError, TypeError, KeyError) as exc:
+            raise ProfileError('Не удалось восстановить профиль без потери данных') from exc
 
     def recording_dir(self, profile_id, create=False):
         _uuid(profile_id)
