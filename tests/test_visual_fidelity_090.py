@@ -12,7 +12,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from ui.app_shell_090 import AppShell090
 from ui.dashboard_090 import RaceDashboard090
-from ui.navigation_icons_090 import draw_navigation_icon
+from ui.assets_090 import asset_file, image
 from ui.overview_model import build_overview
 from ui.overview_screen_090 import register_replay_overview
 
@@ -34,7 +34,9 @@ class VisualPassTwoTests(unittest.TestCase):
         shell = AppShell090(self.root)
         self.assertEqual(len(shell._nav_icons), 7)
         self.assertEqual(set(shell._nav_icons), set(shell._nav_buttons))
-        self.assertTrue(all(icon.type(icon.find_all()[0]) in ("line", "oval")
+        self.assertTrue(all(icon.image_ref is not None
+                            and icon.image_ref.width() == 24
+                            and icon.image_ref.height() == 24
                             for icon in shell._nav_icons.values()))
         shell.select("pace")
         self.assertEqual(shell.current_section, "pace")
@@ -105,15 +107,15 @@ class VisualPassTwoTests(unittest.TestCase):
         self.assertFalse(regular_board.preview_demo)
         self.assertEqual(regular_board.prepared["status"], "unavailable")
 
-    def test_vector_icon_draws_without_font_glyphs(self):
-        c = tk.Canvas(self.root, width=22, height=22)
+    def test_every_nav_icon_is_a_versioned_png_asset(self):
         for key in ("overview", "pace", "compare", "debrief",
                     "tyres", "replay", "profiles"):
             with self.subTest(key=key):
-                draw_navigation_icon(c, key)
-                self.assertGreater(len(c.find_all()), 0)
-                self.assertTrue(all(c.type(item) in ("line", "oval", "rectangle")
-                                    for item in c.find_all()))
+                path = asset_file(key)
+                self.assertEqual(path.suffix, ".png")
+                self.assertTrue(path.is_file())
+                photo = image(self.root, key, subsample=2)
+                self.assertEqual((photo.width(), photo.height()), (24, 24))
 
 
 if __name__ == "__main__":
