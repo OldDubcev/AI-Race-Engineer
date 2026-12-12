@@ -478,6 +478,22 @@ class ProfileStore:
                        (name, profile_id, before, _utc()))
         return True
 
+    def unassign_legacy(self, profile_id, name):
+        """Revoke one assignment without changing the existing recording file."""
+        if self.get(profile_id) is None:
+            raise ProfileError('Неизвестный владелец Legacy-записи')
+        path = self._legacy_path(name)
+        with self._db() as db, db:
+            owner = db.execute(
+                'SELECT profile_id FROM legacy_assignments WHERE recording_name=?',
+                (name,)).fetchone()
+            if owner is None or owner[0] != profile_id:
+                raise ProfileError('Эта запись не закреплена за выбранным пилотом')
+            db.execute('DELETE FROM legacy_assignments '
+                       'WHERE recording_name=? AND profile_id=?',
+                       (name, profile_id))
+        return path
+
     def legacy_assignments(self, profile_id):
         if self.get(profile_id) is None:
             raise ProfileError('Профиль не найден')
