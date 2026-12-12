@@ -5,8 +5,10 @@ from update_crypto import safe_app_member
 BASE=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'
 LIB=BASE/'versions'; DATA=BASE/'Data'; ACTIVE=BASE/'active-version.txt'
 def digest(b): return hashlib.sha256(b).hexdigest()
+def safe_legacy_member(n):
+    return isinstance(n,str) and 1<=len(n)<=120 and pathlib.Path(n).name==n and all(x not in n for x in ('/', '\\', '..', ':', '\x00'))
 def add(files,version,legacy=False):
-    if not files or any(not safe_app_member(n) for n in files): raise ValueError('Недопустимые имена файлов')
+    if not files or any(not (safe_legacy_member(n) if legacy else safe_app_member(n)) for n in files): raise ValueError('Недопустимые имена файлов')
     entry='race.py' if 'race.py' in files else 'telemetry.py'
     if entry not in files: raise ValueError('Нет точки запуска')
     for n,b in files.items():
@@ -23,7 +25,7 @@ def add(files,version,legacy=False):
 def verify(p):
     m=json.loads((p/'manifest.json').read_text(encoding='utf-8'))
     for n,h in m['hashes'].items():
-        if not safe_app_member(n) or (p/n).is_symlink() or digest((p/n).read_bytes())!=h: raise ValueError('Повреждён файл: '+n)
+        if not (safe_legacy_member(n) if m.get('legacy') else safe_app_member(n)) or (p/n).is_symlink() or digest((p/n).read_bytes())!=h: raise ValueError('Повреждён файл: '+n)
     return m
 def package(path):
     with zipfile.ZipFile(path) as z:
