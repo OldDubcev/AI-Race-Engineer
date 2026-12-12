@@ -15,7 +15,7 @@ class ReplayAccessGuard:
     def __init__(self, store, *, is_recording_active=None, require_active_profile=True):
         if store is None or not callable(getattr(store, "get", None)):
             raise TypeError("Требуется хранилище профилей")
-        if is_recording_active is not None and not callable(is_recording_active):
+        if not callable(is_recording_active):
             raise TypeError("Проверка активной записи должна быть вызываемой")
         self.store = store
         self.is_recording_active = is_recording_active
@@ -46,7 +46,7 @@ class ReplayAccessGuard:
                 if current is None or current.profile_id != profile_id:
                     return False
 
-            if self.is_recording_active is not None and self.is_recording_active(resolved):
+            if self.is_recording_active(resolved):
                 return False
 
             data_root = Path(self.store.data_root)
