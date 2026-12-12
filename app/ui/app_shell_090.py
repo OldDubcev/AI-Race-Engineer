@@ -99,30 +99,30 @@ class AppShell090(tk.Frame):
         self.select(self.sections[0][0])
 
     def _mount_nav_section(self, key, title, icon_name):
-            row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
-            row.pack(fill="x", pady=0)
-            row.pack_propagate(False)
-            # Native Tk PhotoImage from versioned assets/icons/<key>.png.
-            photo = image(self, icon_name, subsample=2)
-            icon = tk.Label(row, image=photo, bg=PALETTE["sidebar"],
-                            bd=0, highlightthickness=0)
-            icon.image_ref = photo
-            icon.pack(side="left", padx=(18, 12))
-            button = tk.Button(
-                row, text=title, command=lambda k=key: self.select(k),
-                bg=PALETTE["sidebar"], fg=PALETTE["muted"],
-                activebackground=PALETTE["surface_raised"],
-                activeforeground=PALETTE["text"],
-                anchor="w", padx=0, pady=0, borderwidth=0,
-                relief="flat", highlightthickness=0, takefocus=1,
-                font=("Segoe UI", TYPE_SCALE["body"]))
-            button.pack(side="left", fill="both", expand=True)
-            button.bind("<Return>", lambda e, k=key: self.select(k))
-            row.bind("<Button-1>", lambda e, k=key: self.select(k))
-            icon.bind("<Button-1>", lambda e, k=key: self.select(k))
-            self._nav_buttons[key] = button
-            self._nav_rows[key] = row
-            self._nav_icons[key] = icon
+        row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
+        row.pack(fill="x", pady=0)
+        row.pack_propagate(False)
+        # Native Tk PhotoImage from versioned assets/icons/<key>.png.
+        photo = image(self, icon_name, subsample=2)
+        icon = tk.Label(row, image=photo, bg=PALETTE["sidebar"],
+                        bd=0, highlightthickness=0)
+        icon.image_ref = photo
+        icon.pack(side="left", padx=(18, 12))
+        button = tk.Button(
+            row, text=title, command=lambda k=key: self.select(k),
+            bg=PALETTE["sidebar"], fg=PALETTE["muted"],
+            activebackground=PALETTE["surface_raised"],
+            activeforeground=PALETTE["text"],
+            anchor="w", padx=0, pady=0, borderwidth=0,
+            relief="flat", highlightthickness=0, takefocus=1,
+            font=("Segoe UI", TYPE_SCALE["body"]))
+        button.pack(side="left", fill="both", expand=True)
+        button.bind("<Return>", lambda e, k=key: self.select(k))
+        row.bind("<Button-1>", lambda e, k=key: self.select(k))
+        icon.bind("<Button-1>", lambda e, k=key: self.select(k))
+        self._nav_buttons[key] = button
+        self._nav_rows[key] = row
+        self._nav_icons[key] = icon
 
     
     def add_section(self, spec, *, capabilities=()):
