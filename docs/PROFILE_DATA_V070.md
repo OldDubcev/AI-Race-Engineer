@@ -33,11 +33,9 @@ Files are fully staged and validated before the profile registry is changed. New
 In Replay:
 - **Закрепить Legacy за пилотом** — select unassigned race, confirm correct profile, attach.
 - **Открепить Legacy** — remove ownership (returns to unassigned Legacy).
-- **Экспорт личного профиля ZIP** — selected pilot and all owned races, including attached Legacy.
-- **Импорт профиля ZIP** — preview pilot, engineer, number of races and explicit UUID handling.
 - **Экспорт/Импорт только Legacy** — old common-archive tools, clearly distinguished from personal profile backup.
 
-In the pre-session garage, **Импорт профиля ZIP** works before game UDP starts. Thus a user can restore their identity on a clean Windows PC without creating a dummy new pilot.
+In the pre-session garage («Ваш гараж / Профили»), **Экспорт выбранного профиля ZIP** exports the selected pilot and owned races (including attached Legacy); **Импорт профиля ZIP** opens the preview and UUID policy chooser. Both actions are colocated as of the proposed v0.7.1 UI patch; in the published v0.7.0, export was in Replay and import was also available in the garage. Import remains available even with no profiles, before game UDP starts. Thus a user can restore identity on a clean Windows PC without creating a dummy pilot.
 
 ## Regression and Windows acceptance
 
