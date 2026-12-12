@@ -117,6 +117,21 @@ class ProtocolTests(unittest.TestCase):
     def test_duplicate_windows_names_rejected(self):
         pkg,mf=self.fixture(names_override=sorted(list(uc.APP_FILES)+['ui/theme.py','ui/THEME.py']))
         with self.assertRaises(uc.UpdateError):uc.validate_bundle(pkg,mf.read_bytes(),{'primary':self.pub},'v0.6.0')
+    def test_historical_versions_allow_flat_extra_files(self):
+        import manager
+        data={'telemetry.py':b'print(1)\n','build_notes.txt':b'older release','settings.ini':b'[legacy]\n'}
+        with mock.patch.object(manager,'LIB',self.base/'versions'):
+            key=manager.add(data,'AI Race Engineer v0.2.5',legacy=True)
+            self.assertTrue(manager.verify(self.base/'versions'/key)['legacy'])
+        self.assertEqual(self.db.read_bytes(),b'ORIGINAL USER RACE')
+    def test_future_signed_module_verification_with_manager(self):
+        import manager
+        data={'race.py':b'print(1)\n','ui/__init__.py':b'','ui/card.py':b'x=1\n','assets/theme.json':b'{}'}
+        with mock.patch.object(manager,'LIB',self.base/'versions'):
+            key=manager.add(data,'0.6.0',legacy=False)
+            self.assertTrue((self.base/'versions'/key/'ui/card.py').exists())
+            self.assertEqual(manager.verify(self.base/'versions'/key)['version'],'0.6.0')
+        self.assertEqual(self.db.read_bytes(),b'ORIGINAL USER RACE')
     def test_lock_excludes_install(self):
         pkg,mf=self.fixture()
         with worker.ExclusiveLock(self.base):
