@@ -10,7 +10,8 @@ from ui.assets_090 import image, install_window_icon
 from ui.dashboard_090 import RaceDashboard090
 from ui.design_system import PALETTE, RESPONSIVE, TYPE_SCALE
 from ui.layout_contract import SECTIONS
-from ui.section_registry_090 import Section090, SectionRegistry090, screen_factory
+from ui.section_registry_090 import (Section090, SectionRegistry090,
+                                     screen_factory, ICONS)
 
 APPROVED_NAV = ("overview", "pace", "compare", "debrief",
                 "tyres", "replay", "profiles")
@@ -28,7 +29,7 @@ class AppShell090(tk.Frame):
         if len(set(keys)) != len(keys) or not keys:
             raise ValueError("Разделы интерфейса должны быть уникальными")
         self._section_registry = SectionRegistry090(
-            Section090(key, title, icon=key)
+            Section090(key, title, icon=key if key in ICONS else "overview")
             for key, title in self.sections)
         self.renderers = {}
         self.current_section = None
@@ -84,7 +85,7 @@ class AppShell090(tk.Frame):
         self.sidebar.pack_propagate(False)
         tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=32).pack(fill="x")
         for key, title in self.sections:
-            self._mount_nav_section(key, title, key)
+            self._mount_nav_section(key, title, key if key in ICONS else "overview")
 
         self.main_area = tk.Frame(work, bg=PALETTE["canvas"])
         self.main_area.pack(side="left", fill="both", expand=True)
