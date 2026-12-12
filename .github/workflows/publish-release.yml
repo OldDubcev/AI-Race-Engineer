@@ -115,6 +115,17 @@ jobs:
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
             throw 'Launcher healthcheck must not initialize customer data'
           }
+      - name: Smoke-test frozen historical-version launcher path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-launcher-run-version-smoke'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $key = (python ci/stage_portable_launcher_smoke.py).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher staging failed' }
+          $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList "--run-version $key --healthcheck" -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Frozen version execution failed: $($check.ExitCode)" }
       - name: Zip portable app and generate SHA-256 checksum
         shell: pwsh
         run: |
