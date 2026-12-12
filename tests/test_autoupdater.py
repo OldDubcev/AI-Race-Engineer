@@ -105,10 +105,10 @@ class TestAutoUpdate(unittest.TestCase):
     def test_manager_healthcheck(self):
         worker.selftest_manager(self.base)
     def test_readonly_release_selects_newest(self):
-        mocked=[{'tag_name':TEST_TAG,'prerelease':False,'assets':[{'name':uc.ASSET},{'name':uc.MANIFEST}]},{'tag_name':'v0.5.0','draft':True},{'tag_name':'v0.4.3','prerelease':True,'assets':[{'name':uc.ASSET},{'name':uc.MANIFEST}]}]
+        mocked=[{'tag_name':TEST_TAG,'prerelease':False,'assets':[{'name':uc.ASSET},{'name':uc.MANIFEST}]},{'tag_name':'v0.5.0','draft':True},{'tag_name':'v0.4.4','prerelease':True,'assets':[{'name':uc.ASSET},{'name':uc.MANIFEST}]}]
         with mock.patch.object(center,'run_gh',return_value=json.dumps(mocked).encode()):
             self.assertEqual(center.find_update('v0.4.0')['tag'],TEST_TAG)
-            self.assertEqual(center.find_update('v0.4.0','preview')['tag'],'v0.4.3')
+            self.assertEqual(center.find_update('v0.4.0','preview')['tag'],'v0.4.4')
     def test_no_update(self):
         with mock.patch.object(center,'run_gh',return_value=b'[]'):self.assertIsNone(center.find_update(TEST_TAG))
     def test_stage_download_mock(self):
