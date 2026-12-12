@@ -1,6 +1,6 @@
 ## v0.8.3 (candidate) — BUG-014 Ctrl+A Select All
 
-- Main Windows PC acceptance: **v0.8.1 basic 11/16 PASS**, additional v0.8.1/v0.8.2 **8/8 PASS**, no failed checklist items. Previously untested base items remain untested; BUG-013 Ctrl+V accepted on Windows.
+- Main Windows PC acceptance: **v0.8.1 initially 11/16 PASS, now 16/16 after the 5 remaining checks**, additional v0.8.1/v0.8.2 **8/8 PASS**, no failed checklist items. Previously untested base items remain untested; BUG-013 Ctrl+V accepted on Windows.
 - New **BUG-014** ([Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20)): Ctrl+A does not select all text in the error report dialog. Fixed in candidate source using physical A key (works with RU/EN layouts) for all 3 fields; right-click “Выделить всё” uses same helper. User acceptance pending.
 - BUG-012 (flashing gh.exe consoles) remains open; FEAT-003 screenshots Ctrl+V and FEAT-004 compact diagnostic bundle (max 100 KiB, no SQLite dumps) remain planned.
 
