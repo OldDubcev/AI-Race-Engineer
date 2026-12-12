@@ -1,3 +1,10 @@
+
+
+### Windows LOCAL PASS — 356 tests (13 Dec 2026)
+Пользователь подтвердил результаты **на исправленной Replay ветке** `feature/are-090-owned-replay-host` после восстановления байт-в-байт подписанного `app/replay.py` и выноса нового `mode=ro` загрузчика в `app/ui/replay_readonly_090.py`: read-only Replay **5 OK за 0,079 с**, autoupdater **18 OK за 2,044 с**, manifest/version labels **5 OK за 0,036 с**, Windows update recovery **40 OK за 4,678 с**; **полный Windows unittest discover: `Ran 356 tests in 23.673s; OK (skipped=2)`**, т.е. 354 PASS, 2 skips, без ошибок. Ранее пользователь также подтвердил targeted owned Replay host **9 OK** после устранения проблемы `Combobox`/Tk selection.
+
+**Локальный исходный код прошёл регрессию.** НЕ следует приравнивать результат к настоящей проверке F1 25 Replay на собственной записи, интеграции во входную точку приложения `app/race.py`, проверке профилей во время реальной записи, frozen Win EXE v0.9.0, мульти-DPI или GitHub Actions CI (квота исчерпана). Нельзя автоматически merge в main/публиковать релиз. Дизайн/PNG-ассеты заморожены по утверждению пользователя; ARE 0.8.4 / Launcher 1.8.1 нетронуты.
+
 ### Windows signed-replay / SQLite cleanup regression fixed (13 Dec 2026)
 
 После устранения UI Combobox-глюка пользователь подтвердил **9 host tests, OK**. Но полный прогон **`Ran 354 tests in 20.107s; FAILED (failures=1, errors=15, skipped=2)`** выявил критическую совместимость: изменение `app/replay.py` ради нового `readonly=True` нарушило зафиксированный `sha256["replay.py"]` в историческом `app/version.json`; updater, rollback, Windows recovery и hash regression корректно отвергали пакет. **ИСПРАВЛЕНО:** `app/replay.py` восстановлен байт-в-байт из успешной baseline ветки (blob SHA `a953223752f788e7e941a2ae0ba680a4159eb7c8`), ни старый манифест, ни подписи не пересоздавались. Новый `app/ui/replay_readonly_090.py` изолирует копию только legacy timeline-algorithm с SQLite URI `mode=ro`; `ReplayOverviewWorker` использует его по умолчанию, существующие вызовы `replay.load()` не меняются.
