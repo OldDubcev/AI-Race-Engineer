@@ -131,6 +131,9 @@ class ProfileStore:
                            'recording_name TEXT PRIMARY KEY, '
                            'profile_id TEXT NOT NULL REFERENCES profiles(profile_id), '
                            'sha256 TEXT NOT NULL, assigned_at TEXT NOT NULL)')
+                db.execute('CREATE TABLE IF NOT EXISTS legacy_reserved ('
+                           'recording_name TEXT PRIMARY KEY, '
+                           'deleted_profile_id TEXT NOT NULL, sha256 TEXT NOT NULL)')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
 
@@ -234,6 +237,10 @@ class ProfileStore:
             db.execute('INSERT INTO deleted_profiles VALUES(?,?,?)',
                        (profile_id, json.dumps(snapshot, ensure_ascii=False), deleted_at))
             db.execute('DELETE FROM sessions WHERE profile_id=?', (profile_id,))
+            db.execute('INSERT INTO legacy_reserved '
+                       '(recording_name,deleted_profile_id,sha256) '
+                       'SELECT recording_name,profile_id,sha256 FROM legacy_assignments '
+                       'WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM legacy_assignments WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM engineers WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM profiles WHERE profile_id=?', (profile_id,))
@@ -319,6 +326,12 @@ class ProfileStore:
                         raise ProfileError('Исходная Legacy-запись отсутствует или изменена')
                     db.execute('INSERT INTO legacy_assignments VALUES (?,?,?,?)',
                                (name, profile_id, expected, assigned_at))
+                    deleted = db.execute(
+                        'DELETE FROM legacy_reserved WHERE recording_name=? '
+                        'AND deleted_profile_id=? AND sha256=?',
+                        (name, profile_id, expected))
+                    if deleted.rowcount != 1:
+                        raise ProfileError('Legacy-запись больше не зарезервирована')
                 db.execute('DELETE FROM deleted_profiles WHERE profile_id=?', (profile_id,))
                 current = db.execute(
                     "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
@@ -414,7 +427,8 @@ class ProfileStore:
             raise ProfileError('Небезопасный каталог Legacy')
         with self._db() as db:
             assigned = {r[0] for r in db.execute(
-                'SELECT recording_name FROM legacy_assignments')}
+                'SELECT recording_name FROM legacy_assignments UNION '
+                'SELECT recording_name FROM legacy_reserved')}
         return sorted(
             (p for p in base.glob('*.sqlite') if p.name not in assigned and
              not p.is_symlink() and p.is_file()),
@@ -443,6 +457,11 @@ class ProfileStore:
         self._check_recording(path)
         before = self._hash(path)
         with self._db() as db, db:
+            reservation = db.execute(
+                'SELECT deleted_profile_id FROM legacy_reserved WHERE recording_name=?',
+                (name,)).fetchone()
+            if reservation:
+                raise ProfileError('Legacy-запись зарезервирована за удалённым профилем')
             existing = db.execute(
                 'SELECT profile_id,sha256 FROM legacy_assignments '
                 'WHERE recording_name=?', (name,)).fetchone()
