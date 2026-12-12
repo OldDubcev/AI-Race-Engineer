@@ -1,3 +1,11 @@
+## Второй технический срез — FEAT-014, measured same-recording lap comparison
+
+- После подтверждённого успешного CI FEAT-015 #52 начат независимый стековый срез FEAT-014 на ветке `feature/are-090-lap-comparison-core`, основанной на `feature/are-090-lap-pace-core`.
+- `app/lap_comparison.py` читает `completed_laps` и сравнивает два разных измеренных круга **одной** очищенной Replay-сессии, вычисляет `delta_b_minus_a_ms` и победителя или ничью; при неполном круге возвращает явную ошибку, а не оценку.
+- `tests/test_lap_comparison_090.py`: 8 deterministic regression tests (delta, tie, bool/invalid, missing jumps, Flashback, immutable rows).
+- **Не готова полная FEAT-014:** пока отсутствует подтверждённый continuous lap-distance в снимках, поэтому нет дистанционно выровненных каналов speed/throttle/brake/ERS и сравнения разных записей/контекстов. Не создаём фиктивные графики по времени.
+- UI/дизайн-макеты, производительность на длинном Replay, Windows/PS5 приёмка и выпуск ещё впереди.
+
 
 ## ПЕРВЫЙ ЭТАП РАЗРАБОТКИ — FEAT-015 (начат, не завершён)
 
