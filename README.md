@@ -1,3 +1,15 @@
+## HOTFIX — проектная поставка 2026.12.12.1 (Launcher 1.8.1)
+
+**Три независимые версии:** поставка проекта `2026.12.12.1`, основное приложение **AI Race Engineer (ARE) 0.8.4** (не изменено), **AI Race Launcher 1.8.1** (новый Windows EXE).
+
+- Исправление [BUG #39](https://github.com/OldDubcev/AI-Race-Engineer/issues/39): при запуске нового Launcher из новой папки установленный менеджер 1.7 не должен блокировать обновление; после согласия пользователя Launcher выполняет Ed25519-проверенную транзакционную миграцию к подписанному ARE v0.8.4, сохраняя Data и возможность отката.
+- [BUG #37](https://github.com/OldDubcev/AI-Race-Engineer/issues/37): в бинарнике Windows указывается FileVersion 1.8.1.0, корректное описание **AI Race Launcher**; README в ZIP теперь различает версию лаунчера и приложения.
+- **Важное ограничение:** подписанная UI-часть менеджера из v0.8.4 может отображать v1.8.0, хотя версия *бинарника Launcher* — v1.8.1. Не путать эти версии. Самообновление Launcher EXE (FEAT-001) пока не реализовано.
+- Старый релиз ARE v0.8.4 не изменён. Сохраните старую папку лаунчера и резервную копию профиля; распакуйте новый Launcher 1.8.1 в отдельную папку.
+- [Полное руководство по hotfix](docs/release-notes/delivery-2026.12.12.1.md). Реальная Windows/PS5 приёмка пока не подтверждена.
+
+---
+
 ## AI Race Engineer v0.8.4 — ARE Quality of Life & Identity
 
 **Published production release:** v0.8.4 with frozen Launcher v1.8.0. Linux/Windows CI and frozen Windows app/Launcher smoke passed. Real user acceptance on Windows 11 / PS5 is **not yet performed**. Last user-accepted version: **v0.8.3**.
