@@ -1,3 +1,10 @@
+## v0.8.1 — Launcher/BUG pipeline foundation (candidate, NOT published)
+
+- FEAT-001: existing Version Manager branded as Launcher and checks signed updates asynchronously on start (approval remains required); offline check errors do not block access to local sessions and old versions.
+- FEAT-002: «Сообщить об ошибке» in Race Control: local REPORT receipts, user-confirmed private GitHub Issues submission, with no automatic personal attachments, plus tests.
+- BUG-007–011 registered retroactively from real v0.7.x Windows acceptance; historical BUG-003–006 preserved, BUG-001/002 not fabricated.
+- Frozen standalone launcher, historical frozen runner, updater for launcher binary and cross-PC migration acceptance **not yet completed**. Keep candidate unmerged until these safety gates.
+
 ## v0.8.0 — Race Control & Windows portable EXE (released; user acceptance pending)
 
 - Race Control dashboard: visible LIVE UDP / Replay source and refreshed main telemetry header, without altering calculations or recording ownership.
