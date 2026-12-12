@@ -5,7 +5,8 @@ that requires existing local GitHub CLI authentication for the private repo.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox
-from bug_reports import ReportError, create_report, submit_report
+from bug_reports import ReportError, create_report, submit_report, list_reports
+from ui.profile_transfer import run_operation
 from ui.theme import COLORS
 
 
@@ -94,7 +95,10 @@ def show_report_dialog(parent, version):
                 parent=dialog):
             return
         try:
-            item = submit_report(receipt)
+            item = run_operation(dialog, 'Отправка отчёта об ошибке',
+                                 lambda progress: (
+                                     progress('Создание приватной GitHub Issue…'),
+                                     submit_report(receipt))[1])
         except (ReportError, OSError) as exc:
             messagebox.showwarning('Отправка не завершена', str(exc),
                                    parent=dialog)
@@ -107,12 +111,72 @@ def show_report_dialog(parent, version):
                             parent=dialog)
         send_button.configure(state='disabled')
 
+    def queued():
+        pending = list_reports(status='pending')
+        if not pending:
+            messagebox.showinfo('Очередь отчётов',
+                                'Нет отложенных отчётов для отправки.',
+                                parent=dialog)
+            return
+        win = tk.Toplevel(dialog)
+        win.title('Отложенные отчёты')
+        win.geometry('600x340')
+        win.minsize(540, 300)
+        win.configure(bg=c['background'])
+        win.transient(dialog)
+        tk.Label(win, text='СОХРАНЁННЫЕ ОТЧЁТЫ',
+                 bg=c['background'], fg=c['blue'],
+                 font=('Segoe UI', 12, 'bold')).pack(anchor='w', padx=20, pady=12)
+        items = tk.Listbox(win, bg=c['surface'], fg=c['text'],
+                           selectbackground=c['surface_high'],
+                           font=('Segoe UI', 10), height=9)
+        items.pack(fill='both', expand=True, padx=20, pady=6)
+        for report in pending:
+            items.insert('end', report['receipt_id'] + ' — ' + report['title'])
+
+        def retry():
+            selected = items.curselection()
+            if not selected:
+                messagebox.showinfo('Отчёт', 'Выберите сохранённый отчёт.',
+                                    parent=win)
+                return
+            report = pending[selected[0]]
+            body = ('Отправить сохранённый отчёт ' + report['receipt_id'] +
+                    ' в приватные GitHub Issues?\\nНичего не прикрепляется автоматически.')
+            if not messagebox.askyesno('Подтвердите отправку', body, parent=win):
+                return
+            try:
+                sent = run_operation(
+                    win, 'Отправка сохранённого отчёта',
+                    lambda progress: (
+                        progress('Отправка в закрытый GitHub…'),
+                        submit_report(report['receipt_id']))[1])
+            except (ReportError, OSError) as exc:
+                messagebox.showwarning('Не отправлено', str(exc), parent=win)
+                return
+            messagebox.showinfo('Отчёт отправлен', sent['issue_url'],
+                                parent=win)
+            win.destroy()
+
+        row = tk.Frame(win, bg=c['background'])
+        row.pack(fill='x', padx=20, pady=12)
+        ttk.Button(row, text='Отправить выбранный',
+                   command=retry, style='Primary.TButton').pack(side='left')
+        ttk.Button(row, text='Закрыть',
+                   command=win.destroy).pack(side='right')
+        win.grab_set()
+        dialog.wait_window(win)
+        if dialog.winfo_exists():
+            dialog.grab_set()
+
     save_button = ttk.Button(actions, text='Сохранить локально',
                              command=save, style='Ghost.TButton')
     save_button.pack(side='left')
     send_button = ttk.Button(actions, text='Сохранить и отправить',
                              command=send, style='Primary.TButton')
     send_button.pack(side='left', padx=8)
+    ttk.Button(actions, text='Отложенные отчёты',
+               command=queued, style='Ghost.TButton').pack(side='left', padx=3)
     ttk.Button(actions, text='Закрыть',
                command=dialog.destroy).pack(side='right')
     title.focus_set()
