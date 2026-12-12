@@ -32,7 +32,7 @@ spec.loader.exec_module(module)
 
 def make_packet(clock):
     data = bytearray(48)
-    data[:2] = b"\\xea\\x07"
+    data[:2] = b"\xea\x07"
     data[6] = 1
     struct.pack_into("<fII", data, 15, clock, 0, 0)
     return bytes(data)
