@@ -1,14 +1,19 @@
-AI Race Engineer v0.6.1 — QA / Profile Management & UX
+AI Race Engineer v0.7.0 — QA / Profile Data & Migration
 
-Change set:
-- Existing ProfileStore registry schema remains user_version=1.
-- Additive deleted_profiles table stores UUID identity, engineer settings and session ownership rows as one JSON snapshot; deleting is one SQLite transaction. Raw recording files and their paths do not change.
-- Restore inserts original UUID identity and session rows, checks all original recording paths exist; fails closed if a file is missing or snapshot is malformed, leaving deletion tombstone intact.
-- Exact, case-sensitive full pilot name confirmation. Same-name profiles distinguish by UUID; no deletion by display name alone.
-- UI deletion dialog, recovery dialog, disabled confirm until exact typed match; switcher protects the identity currently loaded into Race Engineer.
-- Persona dropdown now shows separate descriptions and illustrative future dialogue examples.
+Signed bundle protocol v2, app data_schema=1, profile registry user_version=1 (additive tables). Pure Python + Tkinter / SQLite, offline.
 
-Test scope: scenarios of wrong name, duplicate pilot names, two engineers, deletion of last profile, restore with all session links, rollback-compatible registry v1, unchanged legacy and owned SQLite bytes, tampered restoration, missing file and UI static guard.
-Windows/Linux GitHub CI and real Windows GUI acceptance pending at source-edit time.
+Features:
+- legacy_assignments(recording_name, profile_id, sha256, assigned_at), legacy_reserved for deleted owners.
+- Explicit attach/detach with SQLite read-only quick_check and source SHA-256. Never reassign by name of in-game pilot.
+- No rewrite, rename, copy or move of legacy SQLite during attachment.
+- Replay profile owns native sessions plus explicitly assigned legacy; other profiles' assigned legacy cannot be opened via File Browser.
+- Personal archive SQLite online backups with manifest, SHA-256 and exact file allowlist.
+- Import preserve UUID / copy as independent UUID / merge same source UUID & engineer only. SQLite integrity checks, file-staging, transaction and no overwrite of pre-existing race files; duplicate sessions checked by ID and content.
+- Deleted profile recovery includes legacy ownership, protects assignments from cross-profile access, snapshot format 2 blocks unsafe old-version restoration.
+- Imported archive is not encrypted/signed; do not treat SHA-256 alone as an authenticating signature.
 
-Not implemented: permanent file purge; export/import of a private pilot profile; legacy assignment; actual persona-specific generated speech; finished interior UI redesign; multi-process access lock for independent launched instances. Database-level backup remains user's responsibility until v0.7.0.
+Regression:
+Synthetic tests for two profiles, two engineers, legacy attach/detach/reservation, ZIP corruption/path traversal, import rollback, copied/deduplicated sessions and data immutability. GitHub Windows/Linux CI must pass before publishing.
+
+Limitations:
+Power loss during import may leave unindexed files or a staging directory; no existing data is overwritten or silently deleted. Never delete such files automatically. Separate Data backup needed for full recovery. No physical permanent deletion. Full production Windows UI/PS5 acceptance is still required.

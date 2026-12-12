@@ -8,6 +8,7 @@ import contextlib
 import dataclasses
 import datetime
 import json
+import hashlib
 import pathlib
 import re
 import sqlite3
@@ -126,6 +127,13 @@ class ProfileStore:
                 db.execute('CREATE TABLE IF NOT EXISTS deleted_profiles ('
                            'profile_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, '
                            'deleted_at TEXT NOT NULL)')
+                db.execute('CREATE TABLE IF NOT EXISTS legacy_assignments ('
+                           'recording_name TEXT PRIMARY KEY, '
+                           'profile_id TEXT NOT NULL REFERENCES profiles(profile_id), '
+                           'sha256 TEXT NOT NULL, assigned_at TEXT NOT NULL)')
+                db.execute('CREATE TABLE IF NOT EXISTS legacy_reserved ('
+                           'recording_name TEXT PRIMARY KEY, '
+                           'deleted_profile_id TEXT NOT NULL, sha256 TEXT NOT NULL)')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
 
@@ -220,12 +228,20 @@ class ProfileStore:
             snapshot = {
                 'identity': dataclasses.asdict(identity),
                 'sessions': [list(row) for row in sessions],
-                'snapshot_format': 1,
+                'snapshot_format': 2,
+                'legacy_assignments': [list(row) for row in db.execute(
+                    'SELECT recording_name,profile_id,sha256,assigned_at '
+                    'FROM legacy_assignments WHERE profile_id=?', (profile_id,))],
             }
             deleted_at = _utc()
             db.execute('INSERT INTO deleted_profiles VALUES(?,?,?)',
                        (profile_id, json.dumps(snapshot, ensure_ascii=False), deleted_at))
             db.execute('DELETE FROM sessions WHERE profile_id=?', (profile_id,))
+            db.execute('INSERT INTO legacy_reserved '
+                       '(recording_name,deleted_profile_id,sha256) '
+                       'SELECT recording_name,profile_id,sha256 FROM legacy_assignments '
+                       'WHERE profile_id=?', (profile_id,))
+            db.execute('DELETE FROM legacy_assignments WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM engineers WHERE profile_id=?', (profile_id,))
             db.execute('DELETE FROM profiles WHERE profile_id=?', (profile_id,))
             current = db.execute(
@@ -269,8 +285,10 @@ class ProfileStore:
                 if row is None:
                     raise ProfileError('Удалённый профиль не найден')
                 payload = json.loads(row[0])
-                if payload['snapshot_format'] != 1:
+                if payload['snapshot_format'] not in (1, 2):
                     raise ProfileError('Формат архивного профиля не поддерживается')
+                if payload['snapshot_format'] == 1 and payload.get('legacy_assignments'):
+                    raise ProfileError('Несовместимый снимок Legacy-записей')
                 identity = Identity(**payload['identity'])
                 if identity.profile_id != profile_id:
                     raise ProfileError('Идентификаторы профиля в архиве не совпадают')
@@ -300,6 +318,22 @@ class ProfileStore:
                     if not full_path.is_file() or full_path.is_symlink():
                         raise ProfileError('Не найдена исходная запись: '+relative)
                     db.execute('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)', session)
+                for assignment in payload.get('legacy_assignments', []):
+                    if (not isinstance(assignment, list) or len(assignment) != 4 or
+                        assignment[1] != profile_id):
+                        raise ProfileError('В архиве обнаружена чужая Legacy-запись')
+                    name, _, expected, assigned_at = assignment
+                    path = self._legacy_path(name)
+                    if not path.is_file() or self._hash(path) != expected:
+                        raise ProfileError('Исходная Legacy-запись отсутствует или изменена')
+                    db.execute('INSERT INTO legacy_assignments VALUES (?,?,?,?)',
+                               (name, profile_id, expected, assigned_at))
+                    deleted = db.execute(
+                        'DELETE FROM legacy_reserved WHERE recording_name=? '
+                        'AND deleted_profile_id=? AND sha256=?',
+                        (name, profile_id, expected))
+                    if deleted.rowcount != 1:
+                        raise ProfileError('Legacy-запись больше не зарезервирована')
                 db.execute('DELETE FROM deleted_profiles WHERE profile_id=?', (profile_id,))
                 current = db.execute(
                     "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
@@ -351,6 +385,132 @@ class ProfileStore:
         with self._db() as db:
             return db.execute('SELECT recording_path FROM sessions '
                               'WHERE profile_id=? ORDER BY started_at', (profile_id,)).fetchall()
+
+
+    @staticmethod
+    def _hash(path):
+        result = hashlib.sha256()
+        with pathlib.Path(path).open('rb') as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b''):
+                result.update(chunk)
+        return result.hexdigest()
+
+    def _legacy_path(self, name):
+        if (not isinstance(name, str) or not name.endswith('.sqlite') or
+            name in ('.sqlite', '..sqlite') or '/' in name or '\\' in name or
+            '..' in name or '\x00' in name or len(name) > 200):
+            raise ProfileError('Недопустимое имя Legacy-записи')
+        base = self.data_root / 'recordings'
+        path = base / name
+        if base.is_symlink() or path.is_symlink() or path.parent.resolve() != base.resolve():
+            raise ProfileError('Небезопасный путь Legacy-записи')
+        return path
+
+    @staticmethod
+    def _check_recording(path):
+        """Read-only integrity check; do not modify any existing SQLite file."""
+        if not path.is_file() or path.is_symlink():
+            raise ProfileError('Файл записи не найден')
+        try:
+            uri = path.resolve().as_uri() + '?mode=ro'
+            with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
+                if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                    raise ProfileError('Нарушена целостность SQLite')
+                names = {r[0] for r in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")}
+                if not {'packets', 'snapshots'} <= names:
+                    raise ProfileError('Это не запись AI Race Engineer')
+        except sqlite3.Error as exc:
+            raise ProfileError('Не удалось проверить SQLite') from exc
+
+    def unassigned_legacy(self):
+        base = self.data_root / 'recordings'
+        if base.is_symlink():
+            raise ProfileError('Небезопасный каталог Legacy')
+        with self._db() as db:
+            assigned = {r[0] for r in db.execute(
+                'SELECT recording_name FROM legacy_assignments UNION '
+                'SELECT recording_name FROM legacy_reserved')}
+        return sorted(
+            (p for p in base.glob('*.sqlite') if p.name not in assigned and
+             not p.is_symlink() and p.is_file()),
+            key=lambda p: p.stat().st_mtime, reverse=True)
+
+    def owned_legacy(self, profile_id):
+        if self.get(profile_id) is None:
+            raise ProfileError('Профиль не найден')
+        with self._db() as db:
+            rows = db.execute(
+                'SELECT recording_name,sha256 FROM legacy_assignments '
+                'WHERE profile_id=? ORDER BY assigned_at', (profile_id,)).fetchall()
+        paths = []
+        for name, expected in rows:
+            path = self._legacy_path(name)
+            if path.is_file() and self._hash(path) == expected:
+                paths.append(path)
+            # If missing/changed, do not claim a working recording.
+        return paths
+
+    def assign_legacy(self, profile_id, name):
+        """Atomically attach a VALID existing recording without copying/moving it."""
+        if self.get(profile_id) is None:
+            raise ProfileError('Неизвестный владелец Legacy-записи')
+        path = self._legacy_path(name)
+        self._check_recording(path)
+        before = self._hash(path)
+        with self._db() as db, db:
+            reservation = db.execute(
+                'SELECT deleted_profile_id FROM legacy_reserved WHERE recording_name=?',
+                (name,)).fetchone()
+            if reservation:
+                raise ProfileError('Legacy-запись зарезервирована за удалённым профилем')
+            existing = db.execute(
+                'SELECT profile_id,sha256 FROM legacy_assignments '
+                'WHERE recording_name=?', (name,)).fetchone()
+            if existing is not None:
+                if existing == (profile_id, before):
+                    return False
+                raise ProfileError('Legacy-запись уже закреплена за другим профилем '
+                                   'или её содержимое изменилось')
+            if before != self._hash(path):
+                raise ProfileError('Запись изменилась во время привязки')
+            db.execute('INSERT INTO legacy_assignments VALUES (?,?,?,?)',
+                       (name, profile_id, before, _utc()))
+        return True
+
+    def unassign_legacy(self, profile_id, name):
+        """Revoke one assignment without changing the existing recording file."""
+        if self.get(profile_id) is None:
+            raise ProfileError('Неизвестный владелец Legacy-записи')
+        path = self._legacy_path(name)
+        with self._db() as db, db:
+            owner = db.execute(
+                'SELECT profile_id FROM legacy_assignments WHERE recording_name=?',
+                (name,)).fetchone()
+            if owner is None or owner[0] != profile_id:
+                raise ProfileError('Эта запись не закреплена за выбранным пилотом')
+            db.execute('DELETE FROM legacy_assignments '
+                       'WHERE recording_name=? AND profile_id=?',
+                       (name, profile_id))
+        return path
+
+    def legacy_assignments(self, profile_id):
+        if self.get(profile_id) is None:
+            raise ProfileError('Профиль не найден')
+        with self._db() as db:
+            return db.execute(
+                'SELECT recording_name,sha256 FROM legacy_assignments '
+                'WHERE profile_id=? ORDER BY assigned_at', (profile_id,)
+            ).fetchall()
+
+    def session_rows(self, profile_id):
+        if self.get(profile_id) is None:
+            raise ProfileError('Профиль не найден')
+        with self._db() as db:
+            return db.execute(
+                'SELECT ' + self._SESSION_COLUMNS + ' FROM sessions '
+                'WHERE profile_id=? ORDER BY started_at,rowid', (profile_id,)
+            ).fetchall()
 
     def legacy_count(self):
         """The old common archive is deliberately UNASSIGNED in v0.6.0."""
