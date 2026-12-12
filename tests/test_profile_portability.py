@@ -196,7 +196,7 @@ class ProfilePortabilityTests(unittest.TestCase):
         with self.assertRaises(PortabilityError):
             export_profile_archive(self.store,self.a.profile_id,self.zip)
         self.assertFalse(self.zip.exists())
-        self.assertEqual(self.bahrain.read_bytes(),recording_bytes(17)) if False else None
+        self.assertTrue(self.bahrain.is_file())
 
     def test_staged_import_failure_rolls_back_sql_and_new_files(self):
         self.store.assign_legacy(self.a.profile_id,self.bahrain.name)
