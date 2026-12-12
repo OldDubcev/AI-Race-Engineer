@@ -58,7 +58,7 @@ class WindowsUpdateRecoveryTests(TestAutoUpdate):
                 raise AssertionError("Destroyed Tk root was accessed")
         scope={"closing":closing,"online_events":events,"busy":{"value":True},
                "online_status":Status(),"spawn_worker":spawn,"queue":queue,
-               "root":FakeRoot(),"poll_task":{"id":None}}
+               "root":FakeRoot(),"poll_task":{"id":None},"BASE":ROOT}
         fn=nested_function(ROOT/"client"/"manager.py","poll_online",scope)
         fn()
         self.assertTrue(closing["value"])
