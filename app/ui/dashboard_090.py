@@ -43,7 +43,7 @@ class _Card(tk.Frame):
 
 def _empty(parent, message, *, top=10):
     _label(parent, message, size=10, fg=MUTED, justify="left",
-           anchor="nw", wraplength=290).pack(
+           anchor="nw", wraplength=205).pack(
                fill="both", expand=True, pady=(top, 0))
 
 
