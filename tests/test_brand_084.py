@@ -42,7 +42,7 @@ class BrandingTests(unittest.TestCase):
             ):
                 target = build_version_file(
                     pathlib.Path(tmp), product='AI Race Engineer',
-                    description='AI Race Engineer Launcher' if 'Launcher' in filename else 'AI Race Engineer Race Control',
+                    description='AI Race Launcher' if 'Launcher' in filename else 'AI Race Engineer',
                     original_filename=filename, version=version)
                 data = target.read_text(encoding='utf-8')
                 self.assertIn('VSVersionInfo(', data)
