@@ -1,3 +1,15 @@
+## CI cost-guard — 12 декабря 2026
+
+**CI-001 #60:** GitHub account-level Actions budget $0.00 shows **Usage blocked** (confirmed by user's GitHub Settings screenshot). PR #58–61 jobs failed before runner allocation, and did **not** execute source tests. This is separate from application code defects. **Do not publish 0.9.0 based on these jobs.**
+
+Proposed [CI guard PR](https://github.com/OldDubcev/AI-Race-Engineer/pulls): `.github/workflows/tests.yml` will cancel obsolete in-progress workflow runs in the same PR, skip docs-only PRs, and run Linux/Windows unit jobs for drafts. The expensive Windows bundled EXE smoke runs only when a PR is marked **Ready for review** or a developer explicitly uses **Actions → Updater unit tests → Run workflow** on the integration branch. This does **not** remove any release gate: packaged Windows EXE smoke is still mandatory before merge/release. Both unit jobs have an 8-minute timeout; the full EXE smoke has an 18-minute timeout (each subprocess has its existing internal timeout).
+
+**Owner action:** Review the account-level Actions budget: $0 hard-stop, included compute usage, payment method and spending policy. Do not remove budget or enable unlimited billing without explicit agreement. A nonzero hard-capped limit may enable paid usage: disclose cost before applying. Do not turn private repo public or host runner on personal Windows laptop as a billing workaround.
+
+**Note:** the number of workflow runs (287/day) is not the same as billable minutes. Evaluate actual Actions usage dollars/minutes in billing dashboard. After budget resolution, run one **manually initiated** build on the integration head and verify all jobs actually executed.
+
+---
+
 ## GitHub Issues — ревизия 12 декабря 2026
 
 Из 25 проверенных открытых задач **закрыто 5 по подтверждённым основаниям**, остаются открытыми **20**: три принятые функции ARE 0.8.4 (FEAT-003, FEAT-006, FEAT-009), одна отменённая пользователем функция (FEAT-005 → FEAT-013) и один тестовый REPORT #42. Частично реализованные и не прошедшие пользовательскую приёмку задачи остались открытыми. [Подробный аудит с обоснованием по каждому типу Issue](docs/ISSUE_AUDIT_2026-12-12.md). Никаких изменений кода приложения или Launcher при ревизии нет.
