@@ -104,12 +104,25 @@ def show_report_dialog(parent, version):
     c = COLORS
     dialog = tk.Toplevel(parent)
     dialog.title('AI Race Engineer — Сообщить об ошибке')
-    dialog.geometry('780x790')
-    dialog.minsize(730, 710)
+    dialog.geometry(f"{min(760, parent.winfo_screenwidth()-60)}x"
+                    f"{min(700, parent.winfo_screenheight()-130)}")
+    dialog.minsize(620, 500)
     dialog.configure(bg=c['background'])
     dialog.transient(parent)
-    frame = tk.Frame(dialog, bg=c['background'])
-    frame.pack(fill='both', expand=True, padx=24, pady=18)
+    # The original notebook can be 1366x768 / 125% scaling. Allow the
+    # report to scroll rather than clipping attachment and Submit controls.
+    scroller=tk.Frame(dialog,bg=c['background'])
+    scroller.pack(fill='both',expand=True)
+    canvas=tk.Canvas(scroller,bg=c['background'],highlightthickness=0)
+    scrollbar=ttk.Scrollbar(scroller,orient='vertical',command=canvas.yview)
+    scrollbar.pack(side='right',fill='y')
+    canvas.pack(side='left',fill='both',expand=True)
+    canvas.configure(yscrollcommand=scrollbar.set)
+    frame=tk.Frame(canvas,bg=c['background'],padx=24,pady=18)
+    window=canvas.create_window((0,0),window=frame,anchor='nw')
+    frame.bind('<Configure>',lambda _e:canvas.configure(scrollregion=canvas.bbox('all')))
+    canvas.bind('<Configure>',lambda e:canvas.itemconfig(window,width=e.width))
+    canvas.bind('<MouseWheel>',lambda e:canvas.yview_scroll(-1 if e.delta>0 else 1,'units'))
     tk.Label(frame, text='СООБЩИТЬ ОБ ОШИБКЕ',
              bg=c['background'], fg=c['blue'],
              font=('Segoe UI', 15, 'bold')).pack(anchor='w')
