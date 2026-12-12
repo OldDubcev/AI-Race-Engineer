@@ -1,4 +1,4 @@
-import pathlib, sqlite3, time, json, zlib, struct
+import pathlib, sqlite3, time, json, zlib, struct, contextlib
 
 def header(b): return struct.unpack_from('<fII',b,15)
 def rewind(b):
@@ -60,7 +60,7 @@ class Archive:
   self.uid=None
 
 def load(path,clean=False):
- with sqlite3.connect(path) as db:
+ with contextlib.closing(sqlite3.connect(path)) as db:
   rows=[(t,json.loads(s)) for t,s in db.execute('select t,state from snapshots order by t,rowid')]
   if not clean:return rows
   # Match snapshots to the last received packet in each capture batch.
@@ -85,7 +85,7 @@ def library(root):
  result=[]
  for p in pathlib.Path(root).glob('*.sqlite'):
   try:
-   with sqlite3.connect(p) as db:
+   with contextlib.closing(sqlite3.connect(p)) as db:
     n=db.execute('select count(*) from snapshots').fetchone()[0]
     if not n:continue
     t=db.execute('select max(t) from snapshots').fetchone()[0];name='Пилот неизвестен'

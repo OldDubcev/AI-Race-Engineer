@@ -5,10 +5,10 @@
     "race.py": "bd51335f1b28bbc510a6024d5d3364fd88177ffc5703c135d7329719073d0179",
     "README.txt": "f9ba40d1bebca24bdbf570576d99e930c6cd746aa1e920f3492735bb871b7beb",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
-    "QA_REPORT.txt": "f88983b269b08820a62b649ab33d413bf0f5369784f66b2b91fa29871fa52a31",
-    "replay.py": "6e3d5c16cd21bb658a4161716d9615f7d2a20115054acd476c5b78190f09d202",
+    "QA_REPORT.txt": "3ad5513b1d5ab14cbaef7cfa909677d21ed34b35024ea0f140fdfbe58569c0f6",
+    "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "53a3ea6a315e8f7790d8dab8b3649cae83251e10091abad2cf042adf9f1bf9db"
   },
   "data_schema": 1,
-  "release_notes": "BUG-005: имена пилотов больше не пропадают в пелотоне после сходов или сокращения списка участников. Исправлено для LIVE и Replay; записи, стратегии и схема данных не изменены."
+  "release_notes": "BUG-005: имена пилотов сохраняются в LIVE и Replay после сокращения пакета участников; BUG-006: Replay явно закрывает SQLite, чтобы записи не оставались заблокированными в Windows. Стратегия и пользовательские данные не изменены."
 }
