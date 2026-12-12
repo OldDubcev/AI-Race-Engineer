@@ -9,7 +9,7 @@ import sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'app'))
 from bug_reports import (ReportError, create_report, read_report,
-                         submit_report, issue_body)
+                         submit_report, issue_body, list_reports)
 
 
 class BugReportTests(unittest.TestCase):
@@ -75,6 +75,36 @@ class BugReportTests(unittest.TestCase):
             submit_report(item['receipt_id'],self.base,gh='gh',runner=bad)
         self.assertNotIn('PRIVATE',str(ctx.exception))
         self.assertEqual(read_report(item['receipt_id'],self.base)['status'],'pending')
+
+    def test_queue_keeps_unsent_reports_until_explicit_submission(self):
+        first=self.create()
+        second=create_report('Нет UDP','Пакеты отсутствуют','Запустить игру',
+                             'v0.8.1',self.base)
+        self.assertEqual(len(list_reports(self.base,status='pending')),2)
+        def runner(args,**kwargs):
+            return types.SimpleNamespace(returncode=0,
+                                         stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/99\\n')
+        submit_report(first['receipt_id'],self.base,gh='gh',runner=runner)
+        left=list_reports(self.base,status='pending')
+        self.assertEqual([x['receipt_id'] for x in left],[second['receipt_id']])
+        self.assertEqual(len(list_reports(self.base,status='submitted')),1)
+
+    def test_frozen_launcher_host_never_requires_python_executable(self):
+        source=(ROOT/'client/launcher_host.py').read_text(encoding='utf-8')
+        self.assertIn("def _run_version(key, healthcheck=False):",source)
+        self.assertIn("from manager import verify,LIB",source)
+        self.assertIn("def _bootstrap():",source)
+        self.assertIn("validate_bundle(",source)
+        self.assertIn("sys.modules.pop(module,None)",source)
+        manager=(ROOT/'client/manager.py').read_text(encoding='utf-8')
+        self.assertIn("LAUNCHER_VERSION='1.7.0'",manager)
+        self.assertIn("env['ARE_LAUNCHER_BASE']=str(BASE)",manager)
+        self.assertIn("[sys.executable,'--run-version',key]",manager)
+        self.assertIn("[sys.executable,'--update-worker'",manager)
+        workflow=(ROOT/'.github/workflows/tests.yml').read_text(encoding='utf-8')
+        self.assertIn('ci/build_windows_launcher.py',workflow)
+        self.assertIn('--manager-healthcheck',workflow)
+        self.assertIn('--run-version $key --healthcheck',workflow)
 
     def test_receipt_path_traversal_rejected(self):
         with self.assertRaises(ReportError):
