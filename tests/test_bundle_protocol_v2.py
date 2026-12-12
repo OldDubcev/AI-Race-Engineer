@@ -51,7 +51,7 @@ class ProtocolTests(unittest.TestCase):
     def fixture(self, extras=None, *, protocol=2, min_manager='1.6', schema=1, names_override=None):
         tag='v0.6.0'
         app={n:(ROOT/'app'/n).read_bytes() for n in uc.APP_FILES if n!='version.json'}
-        app.update(extras or {'ui/__init__.py':b'# UI package\n', 'ui/cards.py':b'def render(): return "ready"\n', 'assets/theme.json':b'{"background":"#091321"}'})
+        app.update({'ui/__init__.py':b'# UI package\n', 'ui/cards.py':b'def render(): return "ready"\n', 'assets/theme.json':b'{"background":"#091321"}'} if extras is None else extras)
         meta=json.loads((ROOT/'app'/'version.json').read_text(encoding='utf-8'))
         meta.update(version='0.6.0',bundle_protocol=protocol,data_schema=schema)
         meta['sha256']={name:hashlib.sha256(blob).hexdigest() for name,blob in app.items()}
@@ -109,10 +109,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(uc.safe_app_member('ui/../theme.py'))
     def test_legacy_manifest_still_accepted(self):
         # Legacy protocol has exactly eight signed fields and no protocol marker.
-        from test_autoupdater import bundle
-        payload,manifest=bundle(self.private)
-        pkg=self.base/'legacy.bundle.zip';pkg.write_bytes(payload)
-        signed=uc.validate_bundle(pkg,manifest,{'primary':self.pub},'v'+json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))['version'])
+        pkg,mf=self.fixture(protocol=1,extras={},min_manager='1.5')
+        signed=uc.validate_bundle(pkg,mf.read_bytes(),{'primary':self.pub},'v0.6.0')
         self.assertNotIn('bundle_protocol',signed['signed'])
     def test_duplicate_windows_names_rejected(self):
         pkg,mf=self.fixture(names_override=sorted(list(uc.APP_FILES)+['ui/theme.py','ui/THEME.py']))
