@@ -1,4 +1,5 @@
 name: ARE v0.8.4 integration validation (no release)
+# Integration pass 2: screenshot syntax, portable bookmarks, session packet, manifest hashes.
 on:
   push:
     branches: [main]
