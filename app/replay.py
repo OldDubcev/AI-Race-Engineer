@@ -60,8 +60,16 @@ class Archive:
   if self.db:self.db.commit();self.db.close();self.db=None
   self.uid=None
 
-def load(path,clean=False):
- with contextlib.closing(sqlite3.connect(path)) as db:
+def load(path,clean=False, *,readonly=False):
+ # 0.9 owned Replay analytics uses SQLite's URI read-only mode.
+ # The legacy playback API keeps its historical default unchanged.
+ # A missing path cannot create a new database when readonly=True.
+ if readonly:
+  candidate=pathlib.Path(path)
+  db_conn=sqlite3.connect(candidate.resolve(strict=True).as_uri()+'?mode=ro',uri=True)
+ else:
+  db_conn=sqlite3.connect(path)
+ with contextlib.closing(db_conn) as db:
   rows=[(t,json.loads(s)) for t,s in db.execute('select t,state from snapshots order by t,rowid')]
   if not clean:return rows
   # Match snapshots to the last received packet in each capture batch.
