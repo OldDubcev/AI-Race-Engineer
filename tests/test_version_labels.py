@@ -41,13 +41,7 @@ class VersionLabelTests(unittest.TestCase):
     def test_manifest_hashes(self):
         meta=json.loads((ROOT/'app/version.json').read_text(encoding='utf-8'))
         import hashlib
-        self.assertRegex(meta['version'], r'^\d+\.\d+\.\d+
-        for name,value in meta['sha256'].items():
-            with self.subTest(name=name):
-                self.assertEqual(hashlib.sha256((ROOT/'app'/name).read_bytes()).hexdigest(),value)
-
-if __name__=='__main__':unittest.main()
-)
+        self.assertRegex(meta['version'], r'^\d+\.\d+\.\d+$')
         for name,value in meta['sha256'].items():
             with self.subTest(name=name):
                 self.assertEqual(hashlib.sha256((ROOT/'app'/name).read_bytes()).hexdigest(),value)
