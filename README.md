@@ -1,3 +1,16 @@
+## AI Race Engineer v0.8.4 — ARE Quality of Life & Identity
+
+**Next feature-batched release:** v0.8.4. The code is integrated in the release branch; publishing and real Windows/PS5 acceptance are separate final gates. Latest previously accepted release: **v0.8.3**.
+
+- **Selected ARE Precision Monogram (Option B)** original vector branding, multi-size Windows icons for Race Control and Launcher, restrained visual polish with familiar tabs.
+- Replay manual bookmarks with ZIP profile portability (v3 only when bookmarks exist), last completed lap facts, passive UDP quality indicator and session/circuit metadata when verified.
+- Feedback: Snipping Tool image Ctrl+V with preview/local queue/private opt-in delivery, strict compact opt-in diagnostics (no SQLite or raw telemetry), and hidden gh.exe console windows.
+- **Important upgrade instruction:** frozen **Launcher v1.8.0** is required; old 1.7.0 binary does **not** self-update. Download and unpack the full new Launcher Windows ZIP from the private GitHub v0.8.4 Release into a NEW folder. Existing Data stays in %LOCALAPPDATA%. Signed manager/app updates require explicit consent. Preserve v0.8.3 and backup your profile first.
+- Frozen Launcher binary self-update (FEAT-001) remains an open separate feature; do not claim this capability in v0.8.4.
+- Follow [release notes](docs/release-notes/v0.8.4.md), [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31), and [Windows acceptance](docs/ACCEPTANCE_V08_QOL_IDENTITY.md). CI is not a substitute for real user PASS.
+
+---
+
 ## CURRENT STATUS — 12 December 2026
 
 **Latest user-accepted signed release: v0.8.3.** Main Windows PC was accepted: v0.8.1 16/16, follow-up v0.8.1/v0.8.2 8/8 and v0.8.3 BUG-014 4/4. The next feature-batched v0.8.x release (working label v0.8.4) is **planned, NOT released**.

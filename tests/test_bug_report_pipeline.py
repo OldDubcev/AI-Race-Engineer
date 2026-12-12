@@ -9,7 +9,8 @@ import sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'app'))
 from bug_reports import (ReportError, create_report, read_report,
-                         submit_report, issue_body, list_reports)
+                         submit_report, issue_body, list_reports,
+                         attach_screenshots, remove_pending_screenshots)
 
 
 class BugReportTests(unittest.TestCase):
@@ -23,6 +24,110 @@ class BugReportTests(unittest.TestCase):
     def create(self):
         return create_report('Replay глючит','Загрузка зависла','Открыл Replay и выбрал гонку',
                              'v0.8.0',self.base)
+
+    def test_bug012_private_github_submission_hides_windows_console(self):
+        item=self.create()
+        calls=[]
+        def runner(args, **kwargs):
+            calls.append(kwargs)
+            return types.SimpleNamespace(
+                returncode=0,
+                stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/42')
+        with mock.patch('bug_reports.os',types.SimpleNamespace(name='nt',replace=__import__('os').replace)), \
+             mock.patch.object(__import__('bug_reports').subprocess,
+                               'CREATE_NO_WINDOW',0x08000000,create=True):
+            submit_report(item['receipt_id'],self.base,gh='gh',runner=runner)
+        self.assertEqual(calls[0]['creationflags'],0x08000000)
+
+    def test_bug012_update_cli_uses_hidden_console(self):
+        sys.path.insert(0,str(ROOT/'client'))
+        import update_center
+        output=types.SimpleNamespace(returncode=0,stdout=b'[]')
+        with mock.patch.object(update_center,'os',types.SimpleNamespace(name='nt')), \
+             mock.patch.object(update_center.subprocess,'CREATE_NO_WINDOW',
+                               0x08000000,create=True), \
+             mock.patch.object(update_center,'gh_exe',return_value='gh.exe'), \
+             mock.patch.object(update_center.subprocess,'run',return_value=output) as run:
+            self.assertEqual(update_center.run_gh(['api','test']),b'[]')
+            self.assertEqual(run.call_args.kwargs['creationflags'],0x08000000)
+
+    def test_feat004_safe_diagnostic_preview_is_small_and_allowlisted(self):
+        import diagnostics
+        text=diagnostics.preview('0.8.3')
+        self.assertLess(len(text.encode('utf-8')),1024)
+        snapshot=__import__('json').loads(text)
+        self.assertEqual(snapshot['schema'],'are-diagnostics-v1')
+        self.assertEqual(set(snapshot['context']),set(diagnostics.ALLOWED_FIELDS))
+        self.assertNotIn('UUID',text)
+        self.assertNotIn('sqlite',text.lower())
+        self.assertNotIn('home',text.lower())
+        self.assertNotIn('USERPROFILE',text)
+        self.assertRaises(ValueError,diagnostics.format_snapshot,{
+            **snapshot['context'],'secret':'token'})
+
+    def test_feat004_diagnostics_opt_in_and_explicit_disable(self):
+        import diagnostics
+        snippet=diagnostics.preview('0.8.3')
+        with_diagnostics=create_report('Crash','App exited','Open Replay','0.8.3',
+                                       self.base,diagnostics=snippet)
+        without=create_report('Slow','No packet','Start game','0.8.3',
+                              self.base,diagnostics=None)
+        self.assertIn('schema',issue_body(with_diagnostics))
+        self.assertNotIn('Техническая сводка',issue_body(without))
+        self.assertEqual(read_report(with_diagnostics['receipt_id'],
+                                     self.base)['diagnostics'],snippet)
+        with self.assertRaises(ReportError):
+            create_report('x','y','z','0.8.3',self.base,
+                          diagnostics='{"schema":"invalid"}')
+
+    def test_feat003_clipboard_image_normalization_is_small(self):
+        from PIL import Image
+        from screenshots import normalize, ScreenshotError
+        image = Image.new('RGB', (2400, 1200), 'navy')
+        payload, extension = normalize(image)
+        self.assertIn(extension, ('png','jpg'))
+        self.assertLessEqual(len(payload), 850*1024)
+        self.assertIn(payload[:2], (bytes.fromhex('8950'),bytes.fromhex('ffd8')))
+        with self.assertRaises(ScreenshotError):
+            normalize('not an image')
+
+    def test_feat003_offline_image_delete_before_send(self):
+        item=self.create()
+        screenshot=(bytes.fromhex('89504e470d0a1a0a')+b'0001', 'png')
+        attached=attach_screenshots(item['receipt_id'],[screenshot],self.base)
+        self.assertEqual(len(attached['screenshots']),1)
+        self.assertTrue((self.base/item['receipt_id']/'01.png').is_file())
+        deleted=remove_pending_screenshots(item['receipt_id'],self.base)
+        self.assertFalse(deleted['screenshots'])
+        self.assertFalse((self.base/item['receipt_id']/'01.png').exists())
+        self.assertEqual(read_report(item['receipt_id'],self.base)['status'],'pending')
+
+    def test_feat003_private_upload_and_idempotent_issue(self):
+        item=self.create()
+        screenshot=(bytes.fromhex('89504e470d0a1a0a')+b'0002','png')
+        attach_screenshots(item['receipt_id'],[screenshot],self.base)
+        calls=[]
+        def runner(args,**kwargs):
+            calls.append((args,kwargs))
+            if args[1]=='api' and '--method' not in args:
+                return types.SimpleNamespace(returncode=1,stdout='',stderr='404')
+            if args[1]=='api':
+                self.assertIn('feedback-attachments',kwargs['input'])
+                return types.SimpleNamespace(returncode=0,stdout=(
+                    '{"content":{"path":"report-attachments/'+item['receipt_id']+
+                    '/01.png"}}'),stderr='')
+            return types.SimpleNamespace(
+                returncode=0,stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/44',
+                stderr='')
+        sent=submit_report(item['receipt_id'],self.base,gh='gh',runner=runner)
+        self.assertEqual(sent['status'],'submitted')
+        self.assertTrue(sent['screenshots'][0]['uploaded'])
+        self.assertIn('blob/feedback-attachments',issue_body(sent))
+        with self.assertRaises(ReportError):
+            remove_pending_screenshots(item['receipt_id'],self.base)
+        self.assertEqual(submit_report(item['receipt_id'],self.base,gh='gh',runner=runner),
+                         sent)
+        self.assertEqual(len(calls),3)  # GET, private PUT, issue create
 
     def test_receipt_saved_offline_without_network(self):
         item=self.create()
@@ -97,7 +202,7 @@ class BugReportTests(unittest.TestCase):
         self.assertIn("validate_bundle(",source)
         self.assertIn("sys.modules.pop(module,None)",source)
         manager=(ROOT/'client/manager.py').read_text(encoding='utf-8')
-        self.assertIn("LAUNCHER_VERSION='1.7.0'",manager)
+        self.assertIn("LAUNCHER_VERSION='1.8.0'",manager)
         self.assertIn("env['ARE_LAUNCHER_BASE']=str(BASE)",manager)
         self.assertIn("[sys.executable,'--run-version',key]",manager)
         self.assertIn("[sys.executable,'--update-worker'",manager)

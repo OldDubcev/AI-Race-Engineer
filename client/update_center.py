@@ -31,7 +31,11 @@ def gh_exe():
 
 def run_gh(args,timeout=45):
     try:
-        p=subprocess.run([gh_exe(),*args],capture_output=True,timeout=timeout,check=False)
+        # Hidden PyInstaller apps must not spawn visible gh.exe consoles.
+        # CREATE_NO_WINDOW is Windows-only; keep subprocess semantics elsewhere.
+        flags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0
+        p=subprocess.run([gh_exe(),*args],capture_output=True,timeout=timeout,
+                         check=False,creationflags=flags)
     except (OSError,subprocess.TimeoutExpired) as e:
         raise UpdateError('Нет ответа от GitHub. Проверьте подключение к интернету.') from e
     if p.returncode!=0:

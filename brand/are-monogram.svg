@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="ARE — AI Race Engineer">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BDD2E8"/></linearGradient>
+  </defs>
+  <!-- Original geometric ARE mark, designed as three independent readable glyphs -->
+  <g fill="url(#metal)">
+    <!-- A: twin diagonal legs and crossbar -->
+    <path d="M35 362L125 149H167L255 362H207L145 211L84 362Z"/>
+    <path d="M99 309H190L174 272H114Z"/>
+    <!-- R: single stem with angled bowl and kicker -->
+    <path d="M248 149H325Q396 149 396 208Q396 250 365 265L410 362H358L319 283H295V362H248Z M295 191V245H327Q350 245 350 219Q350 191 327 191Z" fill-rule="evenodd"/>
+    <!-- E: three broad rails -->
+    <path d="M411 149H491V190H411ZM411 234H478V274H411ZM411 321H491V362H411Z"/>
+    <path d="M405 149H443V362H405Z"/>
+  </g>
+  <path d="M406 149H491V190H406Z" fill="#4DC8FF"/>
+</svg>

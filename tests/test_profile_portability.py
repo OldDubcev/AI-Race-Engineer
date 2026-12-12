@@ -113,6 +113,42 @@ class ProfilePortabilityTests(unittest.TestCase):
         self.assertEqual(self.store.owned_legacy(self.a.profile_id),[self.bahrain])
         self.unchanged()
 
+    def test_v3_bookmarks_are_portable_without_modifying_sqlite(self):
+        from bookmarks import add, read
+        original = self.original.read_bytes()
+        add(self.original, 45.5, 'Обгон')
+        export_profile_archive(self.store, self.a.profile_id, self.zip)
+        with zipfile.ZipFile(self.zip) as z:
+            manifest = json.loads(z.read('manifest.json'))
+            self.assertEqual(manifest['format'], 'are-profile-v3')
+            self.assertEqual(len(manifest['bookmarks']), 1)
+            self.assertEqual(len(z.read('bookmarks/0000.json')),
+                             manifest['bookmarks'][0]['size'])
+        target = self.fresh()
+        result = import_profile_archive(target, self.zip)
+        restored = list(target.recording_dir(result['profile_id']).glob('*.sqlite'))
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(read(restored[0])[0]['label'], 'Обгон')
+        self.assertEqual(self.original.read_bytes(), original)
+
+    def test_bad_v3_bookmark_checksum_rejected_before_profile_mutation(self):
+        from bookmarks import add
+        add(self.original, 23.1, 'Повтор')
+        export_profile_archive(self.store, self.a.profile_id, self.zip)
+        with zipfile.ZipFile(self.zip) as z:
+            members = {name: z.read(name) for name in z.namelist()}
+        manifest = json.loads(members['manifest.json'])
+        manifest['bookmarks'][0]['sha256'] = 'f' * 64
+        members['manifest.json'] = json.dumps(manifest).encode('utf-8')
+        bad = self.base / 'bad_bookmarks.zip'
+        with zipfile.ZipFile(bad, 'w') as z:
+            for name, data in members.items():
+                z.writestr(name, data)
+        target = self.fresh()
+        with self.assertRaises(PortabilityError):
+            import_profile_archive(target, bad)
+        self.assertEqual(target.list_profiles(), [])
+
     def test_export_contains_owned_native_and_attached_only(self):
         self.store.assign_legacy(self.a.profile_id,self.bahrain.name)
         self.assertEqual(export_profile_archive(self.store,self.a.profile_id,self.zip),2)

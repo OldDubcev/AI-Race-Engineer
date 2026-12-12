@@ -28,15 +28,21 @@ class WindowsPortableTests(unittest.TestCase):
         self.assertEqual(len(gui),1)
         self.assertLess(tests[0],gui[0])
 
-    def test_release_builds_portable_after_signed_source(self):
+    def test_release_smokes_both_windows_exes_before_atomic_signed_publication(self):
         workflow=(ROOT/'.github/workflows/publish-release.yml').read_text(encoding='utf-8')
         self.assertIn('portable-windows:',workflow)
-        self.assertIn('needs: publish',workflow)
+        self.assertIn('needs: verify',workflow)
+        self.assertIn('needs: [verify, portable-windows]',workflow)
+        self.assertIn('actions/upload-artifact@v4',workflow)
+        self.assertIn('actions/download-artifact@v4',workflow)
+        self.assertIn('WaitForExit(45000)',workflow)
         self.assertIn('pyinstaller==6.16.0',workflow)
         self.assertIn('AI Race Engineer.exe',workflow)
         self.assertIn('--healthcheck',workflow)
         self.assertIn('Get-FileHash $zip -Algorithm SHA256',workflow)
-        self.assertIn('gh release upload',workflow)
+        self.assertIn('gh release create',workflow)
+        self.assertNotIn('gh release upload',workflow)
+        self.assertIn('sha256sum --check',workflow)
         self.assertIn('not Authenticode-signed',workflow)
         self.assertNotIn('--onefile',workflow)
 

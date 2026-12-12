@@ -9,6 +9,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from generate_brand_assets import build as build_brand_icon
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'out'/'windows-launcher'
@@ -23,11 +24,14 @@ def command():
     key=ROOT/'keys'/'release-public.json'
     if set(json.loads(key.read_text(encoding='utf-8')))!={'primary'}:
         raise RuntimeError('Missing trusted public signing key')
+    icon=build_brand_icon()
     argv=[
         sys.executable,'-m','PyInstaller',
+        '--icon',str(icon),
         '--noconfirm','--clean','--onedir','--windowed',
         '--name','AI Race Launcher',
         '--paths',str(ROOT/'client'),
+        '--paths',str(ROOT/'app'),
         '--distpath',str(OUT/'dist'),
         '--workpath',str(OUT/'build'),
         '--specpath',str(OUT/'spec'),
@@ -42,6 +46,12 @@ def command():
         'tkinter.filedialog','tkinter.messagebox','time','os','uuid',
         'cryptography','update_center','update_crypto','update_worker',
         'subprocess','traceback','platform',
+        'qol','bookmarks','diagnostics','screenshots',
+        'session_metadata','replay','storage','strategy','profiles',
+        'profile_portability','ui.theme','ui.onboarding','ui.profile_transfer',
+        'ui.bug_report',
+        'PIL.Image','PIL.ImageGrab','PIL.ImageTk', 'PIL.ImageOps',
+        'tkinter.simpledialog',
     ):
         argv.extend(('--hidden-import',module))
     argv.append(str(ROOT/'client'/'launcher_host.py'))
