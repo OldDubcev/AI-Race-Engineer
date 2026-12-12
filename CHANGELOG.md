@@ -1,3 +1,11 @@
+## v0.8.1 Launcher v1.7.0 candidate — frozen runtime, signed source updates and BUG queue
+
+- Implemented independent Windows frozen Launcher.exe with embedded Python runtime and signed-release bootstrap; starts saved archived versions through verified source folders. Existing launcher manager.py and update_worker.py are refreshed through Ed25519-signed source bundles, independently displayed as Launcher v1.7.0.
+- On startup checks GitHub releases asynchronously. No auto-install without confirmation and no required network for installed local profiles/replays.
+- Main Race Control «Сообщить об ошибке»: offline REPORT receipt queue, retry of pending reports, opt-in private GitHub Issues, no automatic telemetry or SQLite attachment. Official BUG-NNN assigned centrally at triage.
+- Host binary itself remains a fixed bootstrap until separately signed binary-runtime updater is implemented during 0.8.x. Private GitHub requires one-time GH CLI authentication.
+- Windows frozen launcher smoke, archived app runner and signed manager healthchecks added to CI. Real main-PC acceptance still pending. Candidate remains unreleased until QA gates.
+
 ## v0.8.1 — Launcher/BUG pipeline foundation (candidate, NOT published)
 
 - FEAT-001: existing Version Manager branded as Launcher and checks signed updates asynchronously on start (approval remains required); offline check errors do not block access to local sessions and old versions.
