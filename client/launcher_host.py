@@ -141,6 +141,19 @@ if __name__=='__main__':
     try:
         main()
     except Exception as exc:
+        # Healthchecks are noninteractive CI/CLI entry points. A tkinter
+        # messagebox on failure can block Start-Process -Wait indefinitely.
+        # Fail closed with status 1, preserving the real exception in the
+        # explicit test output file only when authorized by the environment.
+        if '--healthcheck' in sys.argv or '--manager-healthcheck' in sys.argv:
+            diagnostic=os.environ.get('ARE_HEALTHCHECK_ERROR_PATH')
+            if diagnostic:
+                try:
+                    pathlib.Path(diagnostic).write_text(
+                        type(exc).__name__+': '+str(exc),encoding='utf-8')
+                except OSError:
+                    pass
+            sys.exit(1)
         # Never reveal private source contents, OAuth credentials or telemetry.
         root=tk.Tk()
         root.withdraw()
