@@ -1,3 +1,10 @@
+## v0.7.4 candidate: selected Replay export and bounded archive work
+
+- **Экспорт выбранной гонки ZIP** uses Replay selector, not most recently viewed recording. When no recording selected, control disabled. Original SQLite untouched; ZIP written atomically.
+- Profile manager automatically pauses playback before opening, reducing competition between Replay and backup/compression. Replay resumes via manual Play.
+- Streaming compression reports actual processed MiB, still uses ZIP compression level 1 and existing per-recording SHA-256 integrity checks. SQLite online backup has a two-minute callback-based safety timeout if a live writer prevents progress.
+- Profile ZIP remains are-profile-v2 with pilot/engineer metadata, title and owned recordings. Long-term AI memory is future functionality.
+
 # v0.7.0 — Safe Profile Data & Migration
 
 **Status:** implementation in PR #6; automated and user acceptance results are tracked separately. No personal telemetry is committed to this repository.

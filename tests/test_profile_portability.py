@@ -266,6 +266,33 @@ class ProfilePortabilityTests(unittest.TestCase):
         self.assertEqual(repeated['duplicates'],2)
         self.unchanged()
 
+    def test_live_backup_timeout_preserves_original_recording(self):
+        import profile_portability as transfer
+        from unittest import mock
+        target=self.base/'timed_out.sqlite'
+        with mock.patch.object(transfer.time,'monotonic',side_effect=[0.0,121.0]):
+            with self.assertRaisesRegex(PortabilityError,'двух минут'):
+                transfer._backup(self.original,target)
+        self.unchanged()
+
+    def test_streaming_export_reports_actual_processed_bytes(self):
+        stages=[]
+        self.assertEqual(export_profile_archive(
+            self.store,self.a.profile_id,self.zip,progress=stages.append),1)
+        self.assertTrue(any('МиБ' in text for text in stages))
+        with zipfile.ZipFile(self.zip) as z:
+            self.assertIn('recordings/0000.sqlite',z.namelist())
+            payload=z.read('recordings/0000.sqlite')
+            manifest=json.loads(z.read('manifest.json'))
+            self.assertEqual(hashlib.sha256(payload).hexdigest(),
+                             manifest['records'][0]['sha256'])
+            self.assertGreater(len(payload),0)
+        restored=self.fresh()
+        imported=import_profile_archive(restored,self.zip)
+        self.assertEqual(imported['imported'],1)
+        self.assertEqual(len(restored.session_rows(self.a.profile_id)),1)
+        self.unchanged()
+
     def test_merge_other_profile_rejected_even_same_display_name(self):
         export_profile_archive(self.store,self.a.profile_id,self.zip)
         with self.assertRaises(PortabilityError):

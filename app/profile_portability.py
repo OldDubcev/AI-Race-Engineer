@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import time
 import uuid
 import zipfile
 
@@ -51,7 +52,17 @@ def _backup(source, target):
         with contextlib.closing(sqlite3.connect(source.resolve().as_uri()+'?mode=ro',
                                                uri=True, timeout=15)) as src:
             with contextlib.closing(sqlite3.connect(target, timeout=15)) as dst:
-                src.backup(dst)
+                started = time.monotonic()
+
+                def bounded_progress(status, remaining, total):
+                    # Active SQLite writers can prevent a backup from finishing.
+                    # Never leave the user staring at an endless compression stage.
+                    if time.monotonic() - started > 120:
+                        raise PortabilityError(
+                            'Резервное копирование гонки заняло более двух минут. '
+                            'Завершите запись текущей сессии, закройте другие '
+                            'программы, работающие с SQLite, и повторите экспорт.')
+                src.backup(dst, pages=256, progress=bounded_progress, sleep=0.1)
     except sqlite3.Error as exc:
         raise PortabilityError('Не удалось создать безопасную SQLite-копию') from exc
     _verify_sqlite(target)
@@ -166,7 +177,20 @@ def export_profile_archive(store, profile_id, target, progress=None):
                     _report(progress, f'Контрольная сумма {index+1} из {len(contents)}…')
                     digest = _digest(snapshot)
                     _report(progress, f'Сжатие гонки {index+1} из {len(contents)}…')
-                    z.write(snapshot, name)
+                    done = 0
+                    with snapshot.open('rb') as source_file, z.open(name, 'w', force_zip64=True) as entry:
+                        while True:
+                            chunk = source_file.read(8 * 1024 * 1024)
+                            if not chunk:
+                                break
+                            entry.write(chunk)
+                            done += len(chunk)
+                            if done == size or done // (64 * 1024 * 1024) != (
+                                    (done - len(chunk)) // (64 * 1024 * 1024)):
+                                _report(progress, (
+                                    f'Сжатие гонки {index+1}/{len(contents)}: '
+                                    f'{done / (1024*1024):.1f} из '
+                                    f'{size / (1024*1024):.1f} МиБ…'))
                     manifest['records'].append({
                         'path': name,
                         'kind': kind,
