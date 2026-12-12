@@ -1,3 +1,9 @@
+## FEAT-011, первый архитектурный срез (draft PR)
+
+- [AS-IS и начальный список рисков](ARCHITECTURE_AUDIT_ARE_090_PHASE1.md); `benchmarks/benchmark_replay_090.py` для безопасного синтетического baseline Replay.
+- Повторяемые замеры на реальном Windows, Python RSS, `load(clean=True)`, большие ZIP, LIVE UDP, старт Launcher и UX latency — **пока не выполнены**.
+- Сохранить read-only подход, UUID/SQLite/архивы/ZIP v3 и запуск старых версий.
+
 # AI Race Engineer (ARE) 0.9.0 — Visual & Intelligence
 
 **Статус:** scope утверждён пользователем 12 декабря 2026, **только планирование**. Код ARE, Launcher, подписи, сборки и версии не меняются. [Релизный трекер #50](https://github.com/OldDubcev/AI-Race-Engineer/issues/50).
