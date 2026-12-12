@@ -29,6 +29,22 @@ class ProfileShellTests(unittest.TestCase):
         self.assertIn('profile_store.unassigned_legacy()',src)
         self.assertIn('if path.is_symlink() or path.resolve().parent not in allowed:',src)
         self.assertIn('Эта Legacy-запись принадлежит другому профилю',src)
+    def test_profile_transfer_controls_live_in_garage(self):
+        garage = (APP/'ui/onboarding.py').read_text(encoding='utf-8')
+        race = (APP/'race.py').read_text(encoding='utf-8')
+        self.assertIn("from ui.profile_transfer import export_pilot, import_pilot", garage)
+        self.assertIn("def export_archive():", garage)
+        self.assertIn("person = selected()", garage)
+        self.assertIn("export_pilot(dialog, store, person.profile_id)", garage)
+        self.assertIn("def import_archive():", garage)
+        self.assertIn("reload(result['profile_id'])", garage)
+        self.assertIn("text='Экспорт выбранного профиля ZIP'", garage)
+        self.assertIn("text='Импорт профиля ZIP'", garage)
+        self.assertNotIn("'Экспорт личного профиля ZIP'", race)
+        self.assertNotIn("'Импорт профиля ZIP'", race)
+        self.assertIn("'Экспорт только Legacy'", race)
+        self.assertIn("'Импорт только в Legacy'", race)
+
     def test_recording_owner_guard_before_storing_snapshot(self):
         src=(APP/'race.py').read_text(encoding='utf-8')
         self.assertIn("profile_store.register_recording(identity.profile_id,archive.path",src)
