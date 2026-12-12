@@ -114,19 +114,20 @@ archive=Archive(profile_store.recording_dir(identity.profile_id,create=True)); r
 registered_paths=set()
 replay_tab=tk.Frame(nb,bg=BG);nb.add(replay_tab,text='04 / RACE REPLAY')
 lab(replay_tab,'RACE REPLAY  /  МОИ ЗАЕЗДЫ И LEGACY',20,B,BG).pack(fill='x',padx=20,pady=16)
-replay_label=lab(replay_tab,'Ваши записи хранятся отдельно. Старый архив помечен «НЕ ПРИВЯЗАНО».',12,FG,BG);replay_label.pack(fill='x',padx=20,pady=10)
+replay_label=lab(replay_tab,'Сначала видны только ваши записи. Старый архив — отдельно по кнопке «Показать Legacy».',12,FG,BG);replay_label.pack(fill='x',padx=20,pady=10)
 playing=False; replay_path=None; replay_clock=0; replay_last=0; replay_times=[]; replay_index=0
 mode=tk.StringVar(value='clean'); rate=tk.StringVar(value='1')
 style.configure('TButton',background='#294778',foreground=FG,padding=8,borderwidth=0);style.map('TButton',background=[('active','#36578d')]);style.configure('TCombobox',padding=5)
-choices=[]; selection=ttk.Combobox(replay_tab,state='readonly',width=80);selection.pack(fill='x',padx=20,pady=8)
+choices=[]; legacy_visible=False; selection=ttk.Combobox(replay_tab,state='readonly',width=80);selection.pack(fill='x',padx=20,pady=8)
 def refresh():
  global choices
  owned=library(archive.root)
- legacy=library(RECORDINGS)
  choices=[(path,'МОЙ ПРОФИЛЬ  /  '+label) for path,label in owned]
- choices.extend((path,'НЕ ПРИВЯЗАНО  /  '+label) for path,label in legacy)
+ if legacy_visible:
+  choices.extend((path,'НЕ ПРИВЯЗАНО  /  '+label) for path,label in library(RECORDINGS))
  selection['values']=[x[1] for x in choices]
  if choices:selection.current(0)
+ else:selection.set('')
 def fmt_time(t):
  t=max(0,int(t));return f'{t//60:02}:{t%60:02}'
 def render_player():
@@ -187,6 +188,13 @@ def export():
 ttk.Button(replay_tab,text='▶ Смотреть гонку',command=open_replay).pack(fill='x',padx=20,pady=12)
 selection.bind('<Return>',lambda e:open_replay())
 buttons=tk.Frame(replay_tab,bg=BG);buttons.pack(fill='x',padx=20)
+def toggle_legacy():
+ global legacy_visible
+ legacy_visible=not legacy_visible
+ legacy_button.config(text='Скрыть Legacy' if legacy_visible else 'Показать Legacy')
+ refresh()
+legacy_button=ttk.Button(buttons,text='Показать Legacy',command=toggle_legacy)
+legacy_button.pack(side='left',padx=3)
 for title,cmd in [('Обновить архив',refresh),('Открыть Legacy SQLite',browse),('Экспорт ZIP',export),('Папка моих записей',lambda:os.startfile(str(archive.root)))]:ttk.Button(buttons,text=title,command=cmd).pack(side='left',padx=3)
 def profile_export():
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
