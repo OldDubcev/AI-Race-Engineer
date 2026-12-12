@@ -228,7 +228,7 @@ class ProfileStore:
             snapshot = {
                 'identity': dataclasses.asdict(identity),
                 'sessions': [list(row) for row in sessions],
-                'snapshot_format': 1,
+                'snapshot_format': 2,
                 'legacy_assignments': [list(row) for row in db.execute(
                     'SELECT recording_name,profile_id,sha256,assigned_at '
                     'FROM legacy_assignments WHERE profile_id=?', (profile_id,))],
@@ -285,8 +285,10 @@ class ProfileStore:
                 if row is None:
                     raise ProfileError('Удалённый профиль не найден')
                 payload = json.loads(row[0])
-                if payload['snapshot_format'] != 1:
+                if payload['snapshot_format'] not in (1, 2):
                     raise ProfileError('Формат архивного профиля не поддерживается')
+                if payload['snapshot_format'] == 1 and payload.get('legacy_assignments'):
+                    raise ProfileError('Несовместимый снимок Legacy-записей')
                 identity = Identity(**payload['identity'])
                 if identity.profile_id != profile_id:
                     raise ProfileError('Идентификаторы профиля в архиве не совпадают')
