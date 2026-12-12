@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 import sys
 from generate_brand_assets import build as build_brand_icon
+from windows_version_info import build_version_file
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'out'/'windows-launcher'
@@ -25,9 +26,14 @@ def command():
     if set(json.loads(key.read_text(encoding='utf-8')))!={'primary'}:
         raise RuntimeError('Missing trusted public signing key')
     icon=build_brand_icon()
+    version_file=build_version_file(
+        OUT/'resources', product='AI Race Engineer',
+        description='AI Race Engineer Launcher',
+        original_filename='AI Race Launcher.exe', version='1.8.0')
     argv=[
         sys.executable,'-m','PyInstaller',
         '--icon',str(icon),
+        '--version-file',str(version_file),
         '--noconfirm','--clean','--onedir','--windowed',
         '--name','AI Race Launcher',
         '--paths',str(ROOT/'client'),
