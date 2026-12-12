@@ -42,6 +42,31 @@ class WorkerTests(unittest.TestCase):
         finally:
             worker.close()
 
+    def test_access_revoked_during_load_never_publishes_model(self):
+        entered = threading.Event()
+        release = threading.Event()
+        allowed = {"value": True}
+        def verify(profile, path):
+            return allowed["value"]
+        def loader(path, clean=False):
+            entered.set()
+            release.wait(timeout=2)
+            return [1, 2]
+        worker = ReplayOverviewWorker(
+            verify, loader,
+            lambda rows, selected_laps: {"rows": list(rows)})
+        try:
+            worker.request("p1", "race.sqlite")
+            self.assertTrue(entered.wait(1))
+            allowed["value"] = False
+            release.set()
+            kind, message = self.wait(worker)
+            self.assertEqual(kind, "error")
+            self.assertNotIn("race.sqlite", message)
+        finally:
+            release.set()
+            worker.close()
+
     def test_denied_profile_never_loads_recording(self):
         calls = []
         worker = ReplayOverviewWorker(lambda profile, path: False,
