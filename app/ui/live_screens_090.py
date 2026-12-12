@@ -9,6 +9,7 @@ from tkinter import ttk
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
 from live_presenters_090 import project_live, _time
+from ui.car_schematic_090 import CarSchematic090
 
 BG = PALETTE["canvas"]
 SURFACE = PALETTE["surface"]
@@ -17,60 +18,116 @@ MUTED = PALETTE["muted"]
 
 
 class RaceControl090(tk.Frame):
+    """Live Race Control with a car-centric telemetry composition.
+
+    The vector car is a portable interim fallback for the approved photoreal
+    asset, while live numbers are actual widgets (not flattened screenshots).
+    """
+
+    FIELDS = (
+        ("speed", "СКОРОСТЬ", "км/ч"),
+        ("gear", "ПЕРЕДАЧА", ""),
+        ("rpm", "ОБОРОТЫ", "об/мин"),
+        ("position", "ПОЗИЦИЯ", ""),
+        ("lap", "КРУГ", ""),
+        ("lastlap", "ПРЕДЫДУЩИЙ КРУГ", ""),
+        ("current", "ТЕКУЩЕЕ ВРЕМЯ", ""),
+        ("ers", "ЗАРЯД ERS", "%"),
+        ("fuel", "ТОПЛИВО", "кг"),
+        ("reserve", "ЗАПАС ТОПЛИВА", "кр."),
+    )
+
     def __init__(self, master):
         super().__init__(master, bg=BG)
-        tk.Label(self,text="RACE CONTROL  /  ПАНЕЛЬ ПИЛОТА",
-                 fg=FG,bg=BG,font=("Segoe UI",18,"bold"),anchor="w").pack(
-                     fill="x",pady=(5,18))
-        self.state=tk.Label(self,text="Ожидание UDP",fg=MUTED,bg=BG,
-                            anchor="w",font=("Segoe UI",11))
-        self.state.pack(fill="x",pady=(0,12))
-        self.values={}
-        fields=(("speed","Скорость","км/ч"),("gear","Передача",""),
-                ("rpm","Обороты","об/мин"),("position","Позиция",""),
-                ("lap","Круг",""),("lastlap","Предыдущий круг",""),
-                ("current","Текущее время",""),("compound","Шины",""),
-                ("age","Возраст шин","кр."),("wear","Износ шин","%"),
-                ("surface","Поверхность шин","°"),("inner","Внутри шин","°"),
-                ("ers","Заряд ERS","%"),("fuel","Топливо","кг"),
-                ("reserve","Запас топлива","кр."))
-        grid=tk.Frame(self,bg=BG)
-        grid.pack(fill="both",expand=True)
-        for column in range(3):
-            grid.columnconfigure(column,weight=1)
-        for ix,(key,label,unit) in enumerate(fields):
-            card=tk.Frame(grid,bg=SURFACE,highlightthickness=1,
-                          highlightbackground=PALETTE["divider"])
-            card.grid(row=ix//3,column=ix%3,sticky="nsew",padx=5,pady=5)
-            tk.Label(card,text=label,fg=MUTED,bg=SURFACE,
-                     font=("Segoe UI",10),anchor="w").pack(fill="x",padx=12,pady=(8,0))
-            value=tk.Label(card,text="—",fg=FG,bg=SURFACE,
-                           font=("Segoe UI",14,"bold"),anchor="w")
-            value.pack(fill="x",padx=12,pady=(2,9))
-            self.values[key]=(value,unit)
+        tk.Label(self, text="RACE CONTROL  /  ПАНЕЛЬ ПИЛОТА",
+                 fg=FG, bg=BG, font=("Segoe UI", 18, "bold"),
+                 anchor="w").pack(fill="x", pady=(5, 12))
+        self.state = tk.Label(self, text="Ожидание UDP", fg=MUTED, bg=BG,
+                              anchor="w", font=("Segoe UI", 11))
+        self.state.pack(fill="x", pady=(0, 10))
+        self.layout = tk.Frame(self, bg=BG)
+        self.layout.pack(fill="both", expand=True)
+        self.layout.columnconfigure(0, weight=7, minsize=350)
+        self.layout.columnconfigure(1, weight=6, minsize=350)
+        self.layout.rowconfigure(0, weight=1)
+        self.car_view = CarSchematic090(self.layout)
+        self.car_view.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right = tk.Frame(self.layout, bg=BG)
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        self.values = {}
+        # Grouped, space-efficient instrumental telemetry; car visualization
+        # occupies the larger half, replacing 15 equal rectangular tiles.
+        for col in range(3):
+            right.columnconfigure(col, weight=1, uniform="telemetry")
+        groups = (
+            (("speed", 0), ("gear", 1), ("rpm", 2)),
+            (("position", 0), ("lap", 1)),
+            (("lastlap", 0), ("current", 1)),
+            (("ers", 0), ("fuel", 1), ("reserve", 2)),
+        )
+        fields = {key: (title, unit) for key, title, unit in self.FIELDS}
+        for row, group in enumerate(groups):
+            right.rowconfigure(row, weight=1)
+            for key, col in group:
+                title, unit = fields[key]
+                colspan = 2 if key == "current" else 1
+                card = tk.Frame(right, bg=SURFACE, highlightthickness=1,
+                                highlightbackground=PALETTE["divider"])
+                card.grid(row=row, column=col, columnspan=colspan,
+                          sticky="nsew", padx=4, pady=4)
+                tk.Label(card, text=title, fg=MUTED, bg=SURFACE,
+                         font=("Segoe UI", 9, "bold"),
+                         anchor="w").pack(fill="x", padx=10, pady=(13, 4))
+                value = tk.Label(card, text="—",
+                                 fg=PALETTE["accent"] if key == "current" else FG,
+                                 bg=SURFACE,
+                                 font=("Segoe UI", 16, "bold"),
+                                 anchor="w")
+                value.pack(fill="x", padx=10, pady=(0, 10))
+                self.values[key] = (value, unit)
+        tyre_title = tk.Label(right, text="ШИНЫ  /  ДАННЫЕ ЧЕТЫРЁХ КОЛЁС",
+                              fg=PALETTE["accent"], bg=BG,
+                              font=("Segoe UI", 11, "bold"),
+                              anchor="w")
+        tyre_title.grid(row=4, column=0, columnspan=3,
+                        sticky="ew", padx=5, pady=(7, 2))
+        right.rowconfigure(4, weight=0)
+        self.tyre_summary = tk.Label(
+            right, text="Состав: — · Возраст: —",
+            fg=FG, bg=SURFACE, anchor="w", justify="left",
+            font=("Segoe UI", 11), padx=12, pady=12)
+        self.tyre_summary.grid(row=5, column=0, columnspan=3,
+                               sticky="ew", padx=4, pady=4)
+        # Compatibility: consumers can still inspect legacy field labels
+        # without requiring the same wheel data to appear twice as 4-tuples.
 
-    def render(self,model,*,simulated=False):
-        if model.get("source")!="live-f1-25":
-            self.state.configure(text="СИМУЛЯЦИЯ · нет тестового потока"
-                                 if simulated else "Нет подтверждённой LIVE-телеметрии")
-            data={}
+    def render(self, model, *, simulated=False):
+        if model.get("source") != "live-f1-25":
+            self.state.configure(
+                text="СИМУЛЯЦИЯ · нет тестового потока"
+                if simulated else "Нет подтверждённой LIVE-телеметрии")
+            data = {}
         else:
-            self.state.configure(text="СИМУЛЯЦИЯ · искусственные данные F1 25"
-                                 if simulated else "LIVE · измеренные данные F1 25")
-            data=model.get("car",{})
-        for key,(widget,unit) in self.values.items():
-            value=data.get(key)
+            self.state.configure(
+                text="СИМУЛЯЦИЯ · искусственные данные F1 25"
+                if simulated else "LIVE · измеренные данные F1 25")
+            data = model.get("car", {})
+        self.car_view.render(data)
+        for key, (widget, unit) in self.values.items():
+            value = data.get(key)
             if value is None:
-                out="—"
-            elif key in ("lastlap","current"):
-                out=_time(value)
-            elif isinstance(value,(list,tuple)):
-                out=" / ".join(f"{n:.1f}" if isinstance(n,float) else str(n) for n in value)
-            elif isinstance(value,float):
-                out=f"{value:.2f}"
+                out = "—"
+            elif key in ("lastlap", "current"):
+                out = _time(value)
+            elif isinstance(value, float):
+                out = f"{value:.2f}"
             else:
-                out=str(value)
-            widget.configure(text=out+(f" {unit}" if out!="—" and unit else ""))
+                out = str(value)
+            widget.configure(text=out + (f" {unit}" if out != "—" and unit else ""))
+        compound = data.get("compound") or "—"
+        age = data.get("age")
+        self.tyre_summary.configure(
+            text=f'Состав: {compound}  ·  Возраст: {age if age is not None else "—"} кр.')
 
 
 class Peloton090(tk.Frame):
