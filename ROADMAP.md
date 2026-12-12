@@ -2,7 +2,7 @@
 
 По прямому требованию пользователя логотип и семь иконок разделов теперь являются **физическими PNG-файлами** в `assets/branding/` и `assets/icons/`, а не отрисовываются Tk-полигонами в runtime. Добавлены master `assets/branding/are-logo.svg`, PNG-иконка окна и отдельный Windows `.ico`. Новый `app/ui/assets_090.py` загружает только разрешённые имена ресурсов нативным Tk `PhotoImage`, сохраняет ссылки на изображения и ищет их как из исходников, так и в будущей PyInstaller сборке. `AppShell090` использует новые файлы без изменений существующего Replay/controller/profile API. Будущий EXE-интеграционный контракт и проверка манифеста — `ci/ui_assets_manifest_090.py`; **пакет 0.8.4 / Launcher 1.8.1 не меняется**.
 
-Полные детали, ограничения `.ico` и [Windows-проверки](docs/ARE_090_IMAGE_ASSETS.md). Добавлены `tests/test_image_assets_090.py` (8 проверок: бинарные подписи, настоящий Tk PNG иконки, whitelisted lookup, navigation switching, PyInstaller args). **Новая ветка пока не проверена локально; предыдущие 326 PASS относятся к старому UI.** GitHub Actions заблокирован исчерпанием квоты, PR draft; перед merge/релизом обязательны локальные unit/GUI и настоящий frozen EXE smoke.
+Полные детали, ограничения `.ico` и [Windows-проверки](docs/ARE_090_IMAGE_ASSETS.md). Добавлены `tests/test_image_assets_090.py` (7 проверок: бинарные подписи, настоящий Tk PNG иконки, whitelisted lookup, navigation switching, PyInstaller args). **Новая ветка пока не проверена локально; предыдущие 326 PASS относятся к старому UI.** GitHub Actions заблокирован исчерпанием квоты, PR draft; перед merge/релизом обязательны локальные unit/GUI и настоящий frozen EXE smoke.
 
 ---
 
