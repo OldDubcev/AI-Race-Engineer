@@ -189,8 +189,8 @@ def export_profile_archive(store, profile_id, target, progress=None):
                                     (done - len(chunk)) // (64 * 1024 * 1024)):
                                 _report(progress, (
                                     f'Сжатие гонки {index+1}/{len(contents)}: '
-                                    f'{done // (1024*1024)} из '
-                                    f'{(size + 1024*1024 - 1) // (1024*1024)} МиБ…'))
+                                    f'{done / (1024*1024):.1f} из '
+                                    f'{size / (1024*1024):.1f} МиБ…'))
                     manifest['records'].append({
                         'path': name,
                         'kind': kind,
