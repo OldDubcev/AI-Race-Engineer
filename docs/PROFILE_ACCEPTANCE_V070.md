@@ -8,7 +8,7 @@
 - Keep your backup while checking the new release. Don't run two Race Engineer processes on the same Data folder.
 - Install signed v0.7.0 via Version Manager.
 
-## v0.7.3 additional acceptance checks (pending signed release)
+## v0.7.3 additional acceptance checks (signed release published; Windows acceptance pending)
 
 1. Set independent profile title `TOP F1 Career`, keep pilot `Никита`, engineer unchanged; restart and verify names/UUID/owned races.
 2. Export this profile, verify title/identity and old race in the ZIP after importing on a temporary clean profile store. The v2 archive must retain title. Older are-profile-v1 ZIPs must also import.
