@@ -101,6 +101,21 @@ def _write_report(report, base=None):
         temp.unlink(missing_ok=True)
 
 
+def list_reports(base=None, status=None):
+    """List local receipts without reading personal telemetry or user profiles."""
+    if status is not None and status not in STATUS:
+        raise ReportError('Неизвестный статус отчёта')
+    result=[]
+    for path in data_folder(base).glob('REPORT-*.json'):
+        try:
+            item=read_report(path.stem,base)
+        except ReportError:
+            continue
+        if status is None or item['status']==status:
+            result.append(item)
+    return sorted(result,key=lambda row:row['created_at'],reverse=True)
+
+
 def issue_body(report):
     """Only explicitly supplied fields; never attach telemetry or identifiers."""
     return (
