@@ -5,6 +5,9 @@ Tk view of an already checked Replay view-model: never accesses ProfileStore,
 SQLite, sockets, user Data/, or invents racing values from the concept image.
 """
 import tkinter as tk
+from tkinter import ttk
+
+from ui.lap_pair_selection_090 import options as measured_lap_options, compare as compare_measured_laps
 
 from ui.design_system import PALETTE
 from ui.overview_presentation_090 import build_chart_geometry, read_overview
@@ -206,6 +209,8 @@ class RaceDashboard090(tk.Frame):
             tk.Frame(self.session.body, height=1, bg=GRID).pack(fill="x")
 
     def _comparison(self):
+        # A supplied comparison remains a verified static result, as used
+        # by earlier Replay integrations and the explicitly synthetic demo.
         if self.prepared.get("comparison"):
             text = self.prepared["comparison"]
             _label(self.compare.body,
@@ -216,10 +221,66 @@ class RaceDashboard090(tk.Frame):
                    fg=ACCENT, anchor="w", justify="left",
                    wraplength=500).pack(fill="x", pady=(9, 8))
             _label(self.compare.body,
-                   "Время круга из одной очищенной записи Replay.\n"
+                   "Время круга из одной очищенной записи Replay.\\n"
                    "Данные по секторам пока недоступны.", size=9,
                    fg=MUTED, justify="left", anchor="w").pack(fill="x")
             return
+
+        measured = measured_lap_options(self.prepared)
+        if len(measured) >= 2 and not self.preview_demo:
+            # Purely in-memory, never performs another Replay load or hits
+            # ProfileStore/SQLite on Tk's event thread. Only the already
+            # verified current recording contributes options.
+            choices = tuple(
+                f"Круг {number} · {number_ms // 60000}:"
+                f"{(number_ms % 60000) // 1000:02d}."
+                f"{number_ms % 1000:03d}"
+                for number, number_ms in measured
+            )
+            group = tk.Frame(self.compare.body, bg=SURFACE)
+            group.pack(fill="x", pady=(3, 5))
+            selectors = []
+            for title in ("Круг A", "Круг B"):
+                block = tk.Frame(group, bg=SURFACE)
+                block.pack(side="left", fill="x", expand=True, padx=(0, 10))
+                _label(block, title, size=9, fg=MUTED,
+                       anchor="w").pack(fill="x", pady=(0, 3))
+                selector = ttk.Combobox(block, values=choices,
+                                        state="readonly", width=22)
+                selector.pack(fill="x")
+                selectors.append(selector)
+            self.lap_selectors = tuple(selectors)
+            result = _label(
+                self.compare.body, "Выберите два разных измеренных круга Replay",
+                size=10, fg=MUTED, anchor="w", justify="left",
+                wraplength=490)
+            result.pack(fill="x", pady=(7, 4))
+            self.lap_comparison_result = result
+
+            def update_result(_event=None):
+                a, b = (selector.current() for selector in selectors)
+                if a < 0 or b < 0:
+                    result.configure(
+                        text="Выберите два разных измеренных круга Replay",
+                        fg=MUTED)
+                    return
+                try:
+                    decision = compare_measured_laps(
+                        self.prepared, measured[a][0], measured[b][0])
+                except ValueError:
+                    result.configure(
+                        text="Выберите два разных измеренных круга", fg=MUTED)
+                    return
+                result.configure(text=decision["text"], fg=ACCENT)
+
+            for selector in selectors:
+                selector.bind("<<ComboboxSelected>>", update_result)
+            _label(self.compare.body,
+                   "Измеренные времена из одной записи · "
+                   "без секторной телеметрии",
+                   size=9, fg=MUTED, anchor="w").pack(fill="x")
+            return
+
         group = tk.Frame(self.compare.body, bg=SURFACE)
         group.pack(fill="x", pady=(4, 8))
         for title in ("Круг A", "Круг B"):
@@ -233,7 +294,8 @@ class RaceDashboard090(tk.Frame):
             _label(block, "Не выбран", size=11,
                    bg=PALETTE["surface_raised"]).pack(
                        anchor="w", padx=12, pady=(2, 8))
-        _label(self.compare.body, "Дельта пока неизвестна · выберите два круга Replay",
+        _label(self.compare.body,
+               "Недостаточно двух подтверждённых кругов Replay",
                fg=MUTED, size=9, anchor="w", wraplength=475).pack(fill="x")
 
     def _telemetry(self):
