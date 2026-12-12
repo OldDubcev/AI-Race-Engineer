@@ -12,7 +12,7 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 - **v0.7.2 released (Windows acceptance pending):** background ZIP transfer with responsive indeterminate progress and real stage messages; new copied pilots receive unique visible names; profile garage displays short UUID, creation/import/change dates and allows renaming labels without altering UUIDs. Format of exported ZIP remains `are-profile-v1`. User acceptance still required.
 - **v1.0 goal:** fully offline and free local race engineer with personal memory, Russian voice, complete weekend support, strategy and coaching. Many components are not yet implemented and require real validation.
 
-- **v0.7.3 candidate (not released):** distinct editable profile title vs pilot name, ZIP format v2 carrying title (old v1 ZIPs still readable), shared nonblocking progress dialog for Replay load and Replay/Legacy ZIP operations. No historical AI memory or engineer dialogue log is implemented: exporter cannot include information not yet collected. Windows acceptance pending.
+- **v0.7.3 released (Windows acceptance pending):** distinct editable profile title vs pilot name, ZIP format v2 carrying title (old v1 ZIPs still readable), shared nonblocking progress dialog for Replay load and Replay/Legacy ZIP operations. No historical AI memory or engineer dialogue log is implemented: exporter cannot include information not yet collected. Windows acceptance pending.
 
 ## Product documents
 
