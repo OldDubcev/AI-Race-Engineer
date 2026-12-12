@@ -1,3 +1,11 @@
+## v0.8.4 delivery and post-release status
+
+- Bundle FEAT-003–010 and BUG-012 in one grouped feature release, with chosen ARE Option B identity.
+- **FEAT-001 split:** current manager and app signed updates remain functional, but native frozen Launcher EXE self-update not ready. v0.8.4 intentionally ships a **manual one-time full Launcher 1.8.0 ZIP replacement** with old Launcher retained; FEAT-001 stays open until secure binary updater implemented/tested.
+- The detailed support for bookmarks, last completed lap, packet health, verified library metadata and clipboard report screenshots is in [release notes](docs/release-notes/v0.8.4.md). Real PS5/Windows acceptance is still outstanding; no checkbox pre-marked PASS.
+- v0.9 Intelligence Dashboard, Setup Laboratory, local AI and voice remain future work. All accepted historical tests remain preserved. Issue tracker [#31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31).
+
+---
 # Current release scope — v0.8.x Quality of Life & Identity
 
 **Updated:** 12 December 2026. **Current published and Windows-tested:** v0.8.3 (BUG-014 4/4 PASS). **Earlier acceptance:** v0.8.1 cumulative 16/16, follow-up 8/8; v0.7.3 11/11; v0.7.4 6/6. **Next version:** working label v0.8.4, not shipped. All historically written plans below must be read as *dated design history*, not current implementation status.
