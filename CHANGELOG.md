@@ -1,3 +1,9 @@
+## v0.8.1 acceptance update — 11/16 (documentation, no new binary)
+
+- Main Windows PC: user completed **11 PASS, 0 FAIL, 5 untested**. Local REPORT receipt, queue after restart, explicit consent, private GitHub Issue and duplicate prevention now confirmed. [Issue #17](https://github.com/OldDubcev/AI-Race-Engineer/issues/17) closed as a test; no BUG-NNN assigned.
+- FEAT-004 ([Issue #19](https://github.com/OldDubcev/AI-Race-Engineer/issues/19)): proposed opt-in diagnostic bundle with preview, safe-size log excerpts, Replay/UDP context, redaction and individual authorization for personal UUID/SQLite/raw telemetry. **Not implemented**.
+- BUG-012 still open, BUG-013 patch v0.8.2 pending physical Windows validation. Earlier PASS results retained.
+
 ## v0.8.2 — BUG-013 clipboard text paste hotfix (candidate; not released)
 
 - BUG-013: текст из буфера обмена Windows вставляется в три текстовых поля формы баг-репорта через Ctrl+V независимо от английской/русской раскладки; добавлены Shift+Insert и контекстное меню «Вставить».
