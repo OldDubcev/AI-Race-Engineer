@@ -91,8 +91,7 @@ def main(argv=None):
     try:
         root.mainloop()
     finally:
-        if root.winfo_exists():
-            shutdown()
+        bridge.close()
 
 
 if __name__ == "__main__":
