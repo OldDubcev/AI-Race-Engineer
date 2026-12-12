@@ -1,0 +1,45 @@
+name: Signed AI Race Engineer Release
+
+on:
+  push:
+    paths:
+      - "app/version.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Build, verify and sign release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private source repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install cryptography
+        run: python -m pip install "cryptography>=43,<47"
+      - name: Verify unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build authenticated bundle and signed manifest
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+        run: python ci/build_release.py
+      - name: Publish new immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG=$(python -c "import json; print('v'+json.load(open('app/version.json',encoding='utf-8'))['version'])")
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite $TAG"
+            exit 1
+          fi
+          gh release create "$TAG" out/AI-Race-Engineer.bundle.zip out/are-release.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AI Race Engineer $TAG" \
+            --notes "Signed release. Application and Version Manager update, reversible, Windows 11 acceptance required." 
