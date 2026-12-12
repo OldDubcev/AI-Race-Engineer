@@ -1,3 +1,10 @@
+## v0.8.3 — BUG-014 Ctrl+A selection hotfix (candidate; not yet released)
+
+- BUG-014: Ctrl+A selects all existing text in all report fields, with both Russian and English keyboard layouts. Right-click “Выделить всё” shares the same behavior; disabled fields remain protected.
+- Previously accepted BUG-013 Ctrl+V/Shift+Insert and saved REPORT queue are unchanged. Added headless Entry/Text behavioral regression tests.
+- Windows acceptance baseline retained: v0.8.1 cumulative 16/16, follow-up 8/8 PASS. No checked item failed; remaining base scope not silently assumed completed.
+- BUG-012 still open; FEAT-003 screenshot paste and FEAT-004 lightweight diagnostics still planned.
+
 ## v0.8.1 acceptance update — 11/16 (documentation, no new binary)
 
 - Main Windows PC: user completed **11 PASS, 0 FAIL, 5 untested**. Local REPORT receipt, queue after restart, explicit consent, private GitHub Issue and duplicate prevention now confirmed. [Issue #17](https://github.com/OldDubcev/AI-Race-Engineer/issues/17) closed as a test; no BUG-NNN assigned.

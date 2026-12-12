@@ -1,3 +1,13 @@
+## Cumulative v0.8.1 acceptance clarification — 16/16 PASS
+
+The eight additional user checks contain **all five previously untested** v0.8.1 checklist items plus three BUG-013 regression checks. Accordingly, the original v0.8.1 checklist is now **16/16 PASS**, and the follow-up is **8/8 PASS**. None of the original five remain untested. The newly reported Ctrl+A failure is **BUG-014**, a distinct issue outside those passed tests.
+
+## Subsequent v0.8.1 / v0.8.2 checks: 8/8 PASS
+
+User completed all 8 additional checks: update check responsive; previous versions listed and launchable after installing new release; rollback on a temporary profile; no private data in Launcher EXE directory; actual BUG linked with registry; Ctrl+V in all 3 report fields with Russian/English layouts, Shift+Insert/context Paste, replacement of selected/multiline text. **No failures**. Earlier 11/16 results are now 16/16 with the previously unchecked five explicitly passed; previous 0.7.x accepted checks remain preserved; only explicitly covered formerly untested dimensions can be treated as passed.
+
+New observation: **Ctrl+A fails** in bug-report form, registered [BUG-014](https://github.com/OldDubcev/AI-Race-Engineer/issues/20), not part of the 8 PASS tests. v0.8.3 focused acceptance: Ctrl+A in title, description and steps under RU and EN layouts; right-click “Выделить всё”; replace selection using Ctrl+V; saved report stays read-only. Source fix CI does not equal manual Windows acceptance. FEAT-003 screenshot clipboard still separate.
+
 ## Дополнение реальной приёмки — 11/16 PASS
 
 Результат второго прохода на основном Windows ПК: **11 PASS, 0 FAIL, 5 не проверено, 0 недоступно**. К ранее принятым проверкам добавлены: создание локального `REPORT-...`, сохранение после перезапуска, подтверждение перед отправкой, успешная приватная GitHub Issue и отсутствие дубликатов при повторной отправке. Приватная [тестовая Issue #17](https://github.com/OldDubcev/AI-Race-Engineer/issues/17) с REPORT-5E82DB11A161 обнаружена и закрыта как тест. Проверка центрального связывания реального бага с BUG-кодом по-прежнему не выполнена — не подменять её тестовой Issue.
