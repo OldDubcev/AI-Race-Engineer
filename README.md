@@ -1,4 +1,10 @@
-- **v0.7.4 released (user acceptance pending):** Replay ZIP export uses selected library race even without loading it; button disables when no race selected. Replay playback pauses on opening the profile manager to prevent high-CPU playback while exporting; SQLite backup has bounded progress and a timeout against active-writer starvation. Profile and Replay ZIP compression streams data in chunks and shows true processed MiB. v0.7.3 passed 11/11 Windows acceptance checks; two newly discovered UX/performance issues prompted this patch. User acceptance of v0.7.4 still pending.
+## v0.8.0 candidate — Race Control & first Windows EXE
+
+- Prior Windows user acceptance: **v0.7.3 11/11 PASS**, **v0.7.4 6/6 PASS**, no new defects. The large profile ZIP exported in **30 seconds** and measured **760 MB** (not a controlled speed benchmark).
+- v0.8.0 adds a Race Control header and explicit UDP LIVE / Replay status. Existing calculations, profile ZIPs, recording ownership and telemetry packet decoding are retained.
+- GitHub Actions now builds a Windows 11 **portable onedir EXE** with PyInstaller, without console, BAT/CMD or installed Python. It is packaged as a separate GitHub Release ZIP; the source bundle remains Ed25519-signed for Version Manager.
+- **EXE is not Authenticode-signed**, nor an installer or self-updating binary. Windows SmartScreen may show a prompt. A separate SHA-256 checksum verifies asset integrity, not publisher identity.
+- Extract the *entire* ZIP and run AI Race Engineer.exe. Profiles and races live in the existing %LOCALAPPDATA%/AI Race Engineer/Data, not beside the EXE. The first launch on the user's main PC and actual two-PC import are still untested.
 
 # AI Race Engineer
 
