@@ -92,7 +92,7 @@ class ProtocolTests(unittest.TestCase):
         pkg,mf=self.fixture(schema=2)
         with self.assertRaises(uc.UpdateError):uc.validate_bundle(pkg,mf.read_bytes(),{'primary':self.pub},'v0.6.0')
     def test_reject_newer_manager_requirement(self):
-        pkg,mf=self.fixture(min_manager='1.7')
+        pkg,mf=self.fixture(min_manager='1.8')
         with self.assertRaises(uc.UpdateError):uc.validate_bundle(pkg,mf.read_bytes(),{'primary':self.pub},'v0.6.0')
     def test_reject_invalid_names_even_when_signed(self):
         for name in ['../bad.py','ui/../escape.py','assets/icon.exe','C:/evil.py','ui\\evil.py','ui/THIS.py','assets/../../Data/test.json','ui//evil.py']:
