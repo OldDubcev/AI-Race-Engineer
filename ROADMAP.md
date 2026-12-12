@@ -1,3 +1,6 @@
+
+**Visual pass 2:** отдельный dev-only `ci/preview_dashboard_090.py --demo` теперь показывает маркированные синтетические времена кругов для оценки наполненного графика и сравнения. Продакшен не принимает демонстрационные значения автоматически; обязательна настоящая Replay validation и Windows screenshot user gate.
+
 ## ARE 0.9.0 — VISUAL-FIX-02, второй проход по утверждённому макету
 
 Создан отдельный слой визуальной точности поверх [FEAT-012 PR #63](https://github.com/OldDubcev/AI-Race-Engineer/pull/63), подробнее в [документе визуальных и совместимых критериев](docs/ARE_090_VISUAL_FIDELITY_PASS2.md). Шапка и нейтральная status capsule, единые векторные иконки меню, уточнённые 7 карточек с тремя рядами и заголовками, честные placeholder states без выдуманной телеметрии, измеренные оси графика и сохранённые разрывы кругов. GUI код изолирован от `race.py`, ProfileStore, Launcher; контракты `register_screen`, `unregister_screen`, `set_source_status` и Replay presentation сохранены. **Исправлена обратная совместимость** с прежним footer-only host/stub. Новые локальные GUI-регрессии в `tests/test_visual_fidelity_090.py`. Изменения не merged, нет CI PASS до восстановления квоты; нужна Windows визуальная приёмка по новому скриншоту.
