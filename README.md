@@ -1,6 +1,6 @@
 ## AI Race Engineer v0.8.4 — ARE Quality of Life & Identity
 
-**Next feature-batched release:** v0.8.4. The code is integrated in the release branch; publishing and real Windows/PS5 acceptance are separate final gates. Latest previously accepted release: **v0.8.3**.
+**Published production release:** v0.8.4 with frozen Launcher v1.8.0. Linux/Windows CI and frozen Windows app/Launcher smoke passed. Real user acceptance on Windows 11 / PS5 is **not yet performed**. Last user-accepted version: **v0.8.3**.
 
 - **Selected ARE Precision Monogram (Option B)** original vector branding, multi-size Windows icons for Race Control and Launcher, restrained visual polish with familiar tabs.
 - Replay manual bookmarks with ZIP profile portability (v3 only when bookmarks exist), last completed lap facts, passive UDP quality indicator and session/circuit metadata when verified.
@@ -13,7 +13,7 @@
 
 ## CURRENT STATUS — 12 December 2026
 
-**Latest user-accepted signed release: v0.8.3.** Main Windows PC was accepted: v0.8.1 16/16, follow-up v0.8.1/v0.8.2 8/8 and v0.8.3 BUG-014 4/4. The next feature-batched v0.8.x release (working label v0.8.4) is **planned, NOT released**.
+**Latest published signed release: v0.8.4. Latest user-accepted release: v0.8.3 (v0.8.4 acceptance still UNTESTED).** Main Windows PC was accepted: v0.8.1 16/16, follow-up v0.8.1/v0.8.2 8/8 and v0.8.3 BUG-014 4/4. The feature-batched v0.8.4 release is **published**; real Windows/PS5 user acceptance is still pending.
 
 User-approved new features FEAT-005…010: Replay bookmarks, last completed lap summary, UDP health, library cards, restrained UI polish, original logo/Windows icons. Open carried work: BUG-012 and FEAT-001/003/004. Every feature and defect is tracked through a GitHub Issue; [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) connects them. [Release plan](docs/RELEASE_PLAN_V08_QOL_IDENTITY.md), [combined Windows QA](docs/ACCEPTANCE_V08_QOL_IDENTITY.md), [branding brief](docs/BRAND_IDENTITY_BRIEF.md), [issue rules](docs/ISSUE_TRACKING_POLICY.md).
 
