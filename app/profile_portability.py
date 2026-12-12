@@ -282,7 +282,7 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                                (engineer_id, profile_id, original.engineer_name,
                                 original.persona, original.language))
                 existing = {}
-                existing_ids = set()
+                existing_ids = {}
                 native = db.execute('SELECT '+store._SESSION_COLUMNS+
                                     ' FROM sessions WHERE profile_id=?',
                                     (profile_id,)).fetchall()
@@ -292,9 +292,10 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                         raise PortabilityError('Отсутствует существующая запись профиля')
                     snapshot = stage / f'existing_{index:04d}.sqlite'
                     _backup(p, snapshot)
-                    existing[_digest(snapshot)] = row[2]
+                    canonical = _digest(snapshot)
+                    existing.setdefault(canonical,set()).add(row[0])
                     snapshot.unlink()
-                    existing_ids.add(row[0])
+                    existing_ids[row[0]]=canonical
                 # A legacy race already assigned to this profile can be in an
                 # imported archive too. Compare canonical SQLite backups.
                 legacy = db.execute(
@@ -306,23 +307,28 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                         raise PortabilityError('Legacy-запись изменилась: '+name)
                     snapshot = stage / f'legacy_{index:04d}.sqlite'
                     _backup(p, snapshot)
-                    existing[_digest(snapshot)] = name
+                    existing.setdefault(_digest(snapshot),set()).add(None)
                     snapshot.unlink()
                 for index, item in enumerate(records):
-                    if item['sha256'] in existing:
+                    digest = item['sha256']
+                    session = item['session']
+                    source_session = session[0] if session else None
+                    if mode != 'copy' and source_session in existing_ids:
+                        if existing_ids[source_session] != digest:
+                            raise PortabilityError('UUID сессии занят другими данными')
+                        continue
+                    # For same-content data without a stable session UUID,
+                    # duplicates are safe to skip. Distinct session UUIDs
+                    # remain separate even if SQLite bytes happen to match.
+                    if (source_session is None or item['kind'] == 'legacy') and digest in existing:
                         continue
                     src = stage / f'{index:04d}.sqlite'
-                    filename = 'import_'+item['sha256'][:24]+'.sqlite'
+                    filename = 'import_'+digest[:24]+f'_{index:04d}.sqlite'
                     dst = root / filename
                     if dst.exists() or dst.is_symlink():
-                        # Can be an orphan from power loss, never silently overwrite it.
                         raise PortabilityError('Файл уже существует. Импорт остановлен: '+filename)
                     os.replace(src, dst)
                     copied.append(dst)
-                    session = item['session']
-                    source_session = session[0] if session else None
-                    if mode == 'merge' and source_session in existing_ids:
-                        raise PortabilityError('UUID сессии занят другими данными')
                     sid = source_session if mode != 'copy' and source_session else str(uuid.uuid4())
                     relative = dst.relative_to(store.data_root).as_posix()
                     metadata = session[3:] if session else [None]*7
@@ -331,8 +337,8 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                         (sid, profile_id, relative, metadata[0], metadata[1],
                          metadata[2], metadata[3], metadata[4], metadata[5],
                          metadata[6] or _utc()))
-                    existing_ids.add(sid)
-                    existing[item['sha256']] = relative
+                    existing_ids[sid] = digest
+                    existing.setdefault(digest,set()).add(sid)
                     inserted += 1
                 active = db.execute(
                     "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
