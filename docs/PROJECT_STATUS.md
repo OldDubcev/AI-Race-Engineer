@@ -1,3 +1,13 @@
+## v0.8.4 release integration — ARE QoL & Identity
+
+- User approved grouped feature release and Option B brand, and requested production deployment. Release code assembled in `release/v0.8.4-integrated` from latest `main`, with app/version.json 0.8.4 and aligned core app/manager. User's old v0.8.3 profile and Replay acceptance are preserved.
+- WIP source was validated by independent GitHub Actions workflow: Ubuntu/Windows test suite and PyInstaller frozen app/Launcher smoke PASS; official signed publish workflow still to run on merged release commit.
+- New v0.8.4 needs frozen **Launcher v1.8.0** because Pillow image handling isn't present in old frozen v1.7.0. Binary self-update FEAT-001 is **not implemented**; deliberately require explicit safe manual upgrade to a new extracted folder first, preserve old executable for rollback.
+- [Detailed release notes](release-notes/v0.8.4.md) and [Windows acceptance checklist](ACCEPTANCE_V08_QOL_IDENTITY.md) document missing human PS5 test, privacy and signed update gating. Close individual FEAT/BUG Issues only after evidence, not CI alone.
+- Branch source and release notes do not themselves mean tag was published. Final release job needs to complete before users install v0.8.4.
+
+---
+
 ## CURRENT APPROVED SCOPE — v0.8.x QoL & Identity (12 Dec 2026)
 
 - **Latest released, Windows-user-accepted:** v0.8.3 (BUG-014 4/4 PASS). Earlier acceptance v0.8.1 cumulative 16/16, follow-up 8/8; prior v0.7.3 11/11 and v0.7.4 6/6 preserved.
