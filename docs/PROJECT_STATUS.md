@@ -1,3 +1,8 @@
+## BUG-013 text Ctrl+V — v0.8.2 candidate
+
+- Пользователь сообщил, что в форме баг-репорта не вставляется даже обычный текст через Ctrl+V. Открыта [Issue #16](https://github.com/OldDubcev/AI-Race-Engineer/issues/16) и назначен постоянный BUG-013. Патч связывает вставку с физической клавишей V независимо от русской раскладки, добавляет Shift+Insert и контекстное меню. Подтверждение на Windows ожидается.
+- FEAT-003 (скриншот через Ctrl+V) пока **не реализована**, её нельзя считать исправленной этим патчем. BUG-012 также остаётся открытым.
+
 ## Main Windows PC / v0.8.1 live acceptance (user report, 12 Dec 2026)
 
 - Main PC Launcher and Race Control started; laptop profile imported and Replay works. **Detailed checklist 7 PASS, 0 FAIL, 9 untested**. Earlier v0.7.3 11/11 and v0.7.4 6/6 acceptance preserved.
