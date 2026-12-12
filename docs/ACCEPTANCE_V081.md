@@ -1,3 +1,11 @@
+## Real main-PC acceptance, 12 December 2026 — user reported
+
+**7 PASS / 0 FAIL / 9 NOT TESTED**, no inaccessible items. Independently confirmed: first Launcher startup on main PC, profile ZIP transfer from laptop, Race Control launch, Replay functional. Within the detailed checks PASS: Launcher 1.7.0 / app 0.8.1 labels; update install requires consent; offline launch/Replay; profile title, pilot name, engineer, UUID and session list match; restart persistence; no Python or console required for Race Control launch; bug-report form opens.
+
+**Not tested:** visible automatic update status (brief GitHub CLI command windows were observed and logged as **BUG-012**, not counted as failed test); old-version list/launch; rollback; no personal SQLite in launcher folder; report receipt persistence; offline queue after restart; send consent; private GitHub issue/deduplication; triage linkage. Empty historical version list on a fresh machine with only v0.8.1 is expected. **FEAT-003**: user proposes optional screenshot attachments; pending security design.
+
+Historical acceptance preserved: v0.7.3 11/11 PASS, v0.7.4 6/6 PASS, 760 MB profile export in 30 sec. No untested item was marked failed. Last user report is not full product acceptance.
+
 # v0.8.1 Windows Launcher Acceptance
 
 **New architecture under test:** Launcher v1.7.0 + Race Control v0.8.1; Windows source bundle remains Ed25519-signed. This is not the final automatic binary runtime self-updater.
