@@ -106,3 +106,20 @@ def completed_lap_index(rows):
             previous = lap
         result.append(current)
     return result
+
+def next_completed_lap(previous_frame, current_frame, previous_result):
+    """O(1) incremental LIVE projection for a newly saved snapshot."""
+    previous = previous_frame.get('data', {}) if isinstance(previous_frame, dict) else {}
+    current = current_frame.get('data', {}) if isinstance(current_frame, dict) else {}
+    prev_lap, lap = previous.get('lap'), current.get('lap')
+    if type(prev_lap) is not int or type(lap) is not int:
+        return previous_result
+    if lap < prev_lap:
+        return None
+    last = current.get('lastlap')
+    if lap == prev_lap + 1 and type(last) is int and last > 0:
+        return {'lap': prev_lap, 'time_ms': last,
+                'compound': current.get('compound')
+                if type(current.get('compound')) is int else None,
+                'source': 'measured'}
+    return previous_result
