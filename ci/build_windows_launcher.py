@@ -45,7 +45,9 @@ def command():
         'tkinter.filedialog','tkinter.messagebox','time','os','uuid',
         'cryptography','update_center','update_crypto','update_worker',
         'subprocess','traceback','platform',
-        'qol','bookmarks','diagnostics','tkinter.simpledialog',
+        'qol','bookmarks','diagnostics','screenshots',
+        'PIL.Image','PIL.ImageGrab','PIL.ImageTk', 'PIL.ImageOps',
+        'tkinter.simpledialog',
     ):
         argv.extend(('--hidden-import',module))
     argv.append(str(ROOT/'client'/'launcher_host.py'))
