@@ -289,7 +289,7 @@ def metrics(rows):
     return wear, valid_fuel
 
 
-def analyse(rows):
+def analyse(rows, engineer_name='Инженер'):
     """Compact, cautious Russian output for the existing Tkinter analytics tab."""
     r = assess(rows)
     if r['status'] == 'empty':
@@ -319,5 +319,5 @@ def analyse(rows):
     lines.append(f'Достоверность: топливо — {f["confidence"]}; шины — {t["confidence"]}.')
     if r['excluded_caution_laps']:
         lines.append(f'Исключено нейтрализованных кругов: {r["excluded_caution_laps"]}.')
-    lines.append('Владимир: ' + r['recommendation'])
+    lines.append(str(engineer_name).strip()[:48] + ': ' + r['recommendation'])
     return '\n'.join(lines)
