@@ -1,0 +1,139 @@
+name: Launcher-only project delivery
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'release/project-delivery.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify project delivery and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python -m compileall -q app client updater ci tests
+      - run: python -m unittest discover -s tests -v
+      - name: Validate independent delivery versions
+        shell: pwsh
+        run: |
+          $delivery = Get-Content release/project-delivery.json -Raw | ConvertFrom-Json
+          $app = Get-Content app/version.json -Raw | ConvertFrom-Json
+          if ($delivery.project_release -ne '2026.12.12.1' -or
+              $delivery.launcher_version -ne '1.8.1' -or
+              $delivery.app_version -ne '0.8.4' -or
+              $delivery.app_release_tag -ne 'v0.8.4' -or
+              $app.version -ne $delivery.app_version) {
+            throw 'Invalid independent release/app/launcher version mapping'
+          }
+
+  windows:
+    name: Build and verify Launcher 1.8.1
+    runs-on: windows-latest
+    needs: verify
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python ci/build_windows_launcher.py
+      - name: Check frozen Launcher startup and native version resource
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-launcher-hotfix-health'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $info = (Get-Item $exe).VersionInfo
+          if ($info.FileVersion -ne '1.8.1.0' -or $info.ProductName -ne 'AI Race Engineer' -or
+              $info.FileDescription -ne 'AI Race Engineer Launcher') {
+            throw "Incorrect Launcher native resource: $($info | Format-List | Out-String)"
+          }
+          $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
+          if (-not $check.WaitForExit(45000)) {
+            Stop-Process -Id $check.Id -Force -ErrorAction SilentlyContinue
+            throw 'Frozen Launcher healthcheck timed out'
+          }
+          if ($check.ExitCode -ne 0) { throw "Frozen Launcher healthcheck failed: $($check.ExitCode)" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
+            throw 'Frozen Launcher touched user Data in healthcheck'
+          }
+      - name: Produce Launcher-only package and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $delivery = Get-Content release/project-delivery.json -Raw | ConvertFrom-Json
+          $name = "AI-Race-Launcher-v$($delivery.launcher_version)-Windows.zip"
+          $notes = @(
+            "AI Race Engineer Launcher v$($delivery.launcher_version) - Windows 11"
+            "Project delivery: $($delivery.project_release)"
+            "Race Control app version: $($delivery.app_version) (unchanged)"
+            'Extract the entire ZIP into a new folder. Run AI Race Launcher.exe.'
+            'Requires GitHub CLI access to the private repository (gh auth login).'
+            'When upgrading an existing Launcher 1.7 installation, consent to the signed migration.'
+            'The existing v0.8.4 Ed25519-signed Race Control bundle is used for migration.'
+            'Original profile and recording files remain in %LOCALAPPDATA%\\AI Race Engineer\\Data.'
+            'The manager UI may display v1.8.0 (signed modules); the frozen Launcher binary is v1.8.1.'
+            'The EXE is not Authenticode-signed; do not download from mirrors.'
+          ) -join [Environment]::NewLine
+          Set-Content -Path 'out/windows-launcher/dist/AI Race Launcher/README-LAUNCHER.txt' -Value $notes -Encoding UTF8
+          Compress-Archive -Path 'out/windows-launcher/dist/AI Race Launcher' -DestinationPath $name -CompressionLevel Optimal
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content "$name.sha256" -Encoding ASCII
+          Write-Host "LAUNCHER_HOTFIX_READY $name SHA256=$hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-launcher-181
+          path: |
+            AI-Race-Launcher-v1.8.1-Windows.zip
+            AI-Race-Launcher-v1.8.1-Windows.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish project delivery 2026.12.12.1
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: [verify, windows]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-launcher-181
+          path: out/hotfix
+      - name: Check package checksum and immutable release tag
+        run: |
+          set -euo pipefail
+          cd out/hotfix
+          sha256sum --check AI-Race-Launcher-v1.8.1-Windows.zip.sha256
+      - name: Publish Launcher-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=delivery-2026.12.12.1
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Delivery already published; refusing overwrite"
+            exit 1
+          fi
+          gh release create "$TAG" \
+            out/hotfix/AI-Race-Launcher-v1.8.1-Windows.zip \
+            out/hotfix/AI-Race-Launcher-v1.8.1-Windows.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AI Race Engineer Delivery 2026.12.12.1 — Launcher 1.8.1 Hotfix" \
+            --notes-file docs/release-notes/delivery-2026.12.12.1.md
