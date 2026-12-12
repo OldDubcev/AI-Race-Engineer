@@ -38,7 +38,7 @@ class BrandingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for filename, version in (
                 ('AI Race Launcher.exe', '1.8.1'),
-                ('AI Race Engineer.exe', '0.8.4'),
+                ('AI Race Engineer.exe', '0.8.5'),
             ):
                 target = build_version_file(
                     pathlib.Path(tmp), product='AI Race Engineer',
