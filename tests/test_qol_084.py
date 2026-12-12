@@ -1,5 +1,6 @@
 """QoL regression tests: never require a GUI, PS5 or private user data."""
 import json
+import contextlib
 import pathlib
 import sqlite3
 import sys
@@ -28,7 +29,7 @@ class QoLTests(unittest.TestCase):
         self.assertIsNone(from_packet(bytes(packet[:-1])))
         with tempfile.TemporaryDirectory() as root:
             p=pathlib.Path(root)/'session.sqlite'
-            with sqlite3.connect(p) as db:
+            with contextlib.closing(sqlite3.connect(p)) as db, db:
                 db.execute('create table snapshots(t real,state text)')
                 db.execute('create table packets(t real,b blob)')
                 db.execute('insert into snapshots values (?,?)',
@@ -90,7 +91,7 @@ class QoLTests(unittest.TestCase):
     def test_bookmarks_atomic_and_do_not_modify_original_sqlite(self):
         with tempfile.TemporaryDirectory() as tmp:
             race = pathlib.Path(tmp) / 'race.sqlite'
-            with sqlite3.connect(race) as conn:
+            with contextlib.closing(sqlite3.connect(race)) as conn, conn:
                 conn.execute('create table snapshots(t real,state text)')
             original = race.read_bytes()
             a = bookmarks.add(race, 48.2, 'Пит-стоп')
