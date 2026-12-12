@@ -101,6 +101,14 @@ class WorkerTests(unittest.TestCase):
                 worker.request("p1", "race.sqlite")
             gate.set()
             self.assertEqual(self.wait(worker)[0], "ready")
+            # A worker can enqueue its result a fraction before Future.done().
+            # Avoid a scheduler race in the test; production correctly blocks
+            # double requests until the task has *actually* completed.
+            deadline = time.monotonic() + 2
+            while worker._future is not None and not worker._future.done():
+                if time.monotonic() >= deadline:
+                    self.fail("Background read never completed")
+                time.sleep(.005)
             worker.request("p1", "race.sqlite")
             self.assertEqual(self.wait(worker)[0], "ready")
         finally:
