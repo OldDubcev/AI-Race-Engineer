@@ -97,6 +97,11 @@ def export_profile_archive(store, profile_id, target):
     sessions = store.session_rows(profile_id)
     native = {r[2]: list(r) for r in sessions}
     original = list(root.glob('*.sqlite')) if root.is_dir() else []
+    native_files={p.relative_to(store.data_root).as_posix() for p in original}
+    if not set(native) <= native_files:
+        raise PortabilityError('В реестре профиля отсутствует исходная запись')
+    for relative in native:
+        _safe_file(store, relative)
     if any(p.is_symlink() for p in original):
         raise PortabilityError('Небезопасная ссылка в каталоге записей')
     legacy = store.legacy_assignments(profile_id)
@@ -292,7 +297,9 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                     existing_ids.add(row[0])
                 # A legacy race already assigned to this profile can be in an
                 # imported archive too. Compare canonical SQLite backups.
-                legacy = store.legacy_assignments(profile_id)
+                legacy = db.execute(
+                    'SELECT recording_name,sha256 FROM legacy_assignments '
+                    'WHERE profile_id=?', (profile_id,)).fetchall()
                 for index, (name, raw_digest) in enumerate(legacy):
                     p = store._legacy_path(name)
                     if not p.is_file() or store._hash(p) != raw_digest:
