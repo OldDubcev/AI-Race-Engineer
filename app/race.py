@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from replay import Archive, load, library, rewind
+from replay import Archive, load, library, rewind, merge_participant_names
 from storage import RECORDINGS, export_profile, import_profile
 from strategy import analyse
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
@@ -224,7 +224,9 @@ def tick():
     pending_rewind=event[1];live_rows[:]=[x for x in live_rows if x[0]<pending_rewind];safety=live_rows[-1][1]["data"].get("safety",0) if live_rows else 0;data.clear();stamps.clear();baseline=None;delta=None;tick.boundary=False
    elif pending_rewind is not None and live_clock<=pending_rewind+1:pending_rewind=None
    if b[6]==3 and b[29:33]==b"SCAR" and len(b)>34:safety=0 if b[34]==3 else b[33]
-   count+=1;last=now;d=decode(b);data.update(d);stamps.update({k:now for k in d});captured[b[6]]=b.hex();fd=field_packet(b);field.update(fd);fieldstamps.update({k:now for k in fd})
+   count+=1;last=now;d=decode(b);data.update(d);stamps.update({k:now for k in d});captured[b[6]]=b.hex();fd=field_packet(b)
+   if 'names' in fd:fd['names']=merge_participant_names(field.get('names'),fd['names'])
+   field.update(fd);fieldstamps.update({k:now for k in fd})
   status.config(text='LIVE  •  2026' if now-last<2 else 'НЕТ СИГНАЛА',fg=G if now-last<2 else M)
   foot.config(text=f'Болид {idx}   •   Пакеты {count:,}   •   * Новые поля предварительные   •   Стратегия: оценка • голос отключён')
  fresh=dict(data) if now-last>=2 else {k:v for k,v in data.items() if now-stamps[k]<3}

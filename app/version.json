@@ -1,14 +1,14 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "sha256": {
-    "race.py": "5f254123f656fa6549b1e8f0fa0e88d6ef1064ca4c62df1bcebe274c3ac24629",
-    "README.txt": "b9f7ee23c1910106245bca48ef92ccf0ebff395c6636cb802ff209dd4470d48a",
+    "race.py": "bd51335f1b28bbc510a6024d5d3364fd88177ffc5703c135d7329719073d0179",
+    "README.txt": "f9ba40d1bebca24bdbf570576d99e930c6cd746aa1e920f3492735bb871b7beb",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
-    "QA_REPORT.txt": "9ce9bdaf1ad6daf2d4d4ec5dc14461b0dbd7cc0fb763859f97db4662436297f7",
-    "replay.py": "81e38886431c5272902945b62dd8df0a07b9178aaa73d76f40c73366e983dc74",
+    "QA_REPORT.txt": "3ad5513b1d5ab14cbaef7cfa909677d21ed34b35024ea0f140fdfbe58569c0f6",
+    "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "53a3ea6a315e8f7790d8dab8b3649cae83251e10091abad2cf042adf9f1bf9db"
   },
   "data_schema": 1,
-  "release_notes": "Strategy Intelligence: независимая оценка топлива и шин на полных кругах, SC/VSC-фильтрация, Flashback-защита, обработка реального финиша, рекомендации Владимира с оценкой достоверности. Пит-окно пока не рассчитывается."
+  "release_notes": "BUG-005: имена пилотов сохраняются в LIVE и Replay после сокращения пакета участников; BUG-006: Replay явно закрывает SQLite, чтобы записи не оставались заблокированными в Windows. Стратегия и пользовательские данные не изменены."
 }

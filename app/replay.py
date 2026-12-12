@@ -1,9 +1,45 @@
-import pathlib, sqlite3, time, json, zlib, struct
+import pathlib, sqlite3, time, json, zlib, struct, contextlib
 
 def header(b): return struct.unpack_from('<fII',b,15)
 def rewind(b):
  if len(b)>=41 and b[6]==3 and b[29:33]==b'FLBK': return struct.unpack_from('<If',b,33)
 def unpack(b): return b if b[:2]==b'\xea\x07' else zlib.decompress(b)
+
+def merge_participant_names(previous, incoming):
+ """Keep the last known name for each session-local car index.
+
+ F1 may transmit a shorter participant list after retirements, while the
+ remaining cars (including the player) still use their original indices.
+ Never overwrite a known name with a blank or a missing entry.
+ """
+ merged={}
+ for source in (previous, incoming):
+  if not isinstance(source, dict):continue
+  for raw_index, name in source.items():
+   try:
+    if isinstance(raw_index, bool):continue
+    index=int(raw_index)
+   except (TypeError, ValueError, OverflowError):continue
+   if 0<=index<24 and isinstance(name,str) and name.strip():
+    merged[index]=name.strip()
+ return merged
+
+def restore_participant_names(rows):
+ """Enrich only the retained Replay timeline, never discarded Flashbacks.
+
+ Each clean Replay frame carries the names known up to that frame. Replay
+ seek can then move in either direction without losing a retired driver's
+ label. No driver-specific name or team is hard-coded.
+ """
+ known={}
+ for _, state in rows:
+  if not isinstance(state,dict):continue
+  field=state.get('field')
+  if not isinstance(field,dict):
+   field={};state['field']=field
+  known=merge_participant_names(known,field.get('names'))
+  field['names']=dict(known)
+ return rows
 class Archive:
  def __init__(self,root):
   self.root=pathlib.Path(root); self.root.mkdir(exist_ok=True); self.db=None; self.uid=None; self.paths={}
@@ -24,15 +60,15 @@ class Archive:
   self.uid=None
 
 def load(path,clean=False):
- with sqlite3.connect(path) as db:
+ with contextlib.closing(sqlite3.connect(path)) as db:
   rows=[(t,json.loads(s)) for t,s in db.execute('select t,state from snapshots order by t,rowid')]
   if not clean:return rows
   # Match snapshots to the last received packet in each capture batch.
-  out=[]; j=0; last=None; pending=None; names={}; safety=0
+  out=[]; j=0; last=None; pending=None; safety=0
   for t,blob in db.execute('select t,b from packets order by rowid'):
    while j<len(rows) and rows[j][0]<t:
     if last is not None and pending is None and (not out or last>=out[-1][0]):
-     state=rows[j][1];state["data"]["safety"]=safety; names.update(state.get("field",{}).get("names",{}));state.setdefault("field",{}).setdefault("names",dict(names));out.append((last,rows[j]))
+     state=rows[j][1];state["data"]["safety"]=safety;out.append((last,rows[j]))
     j+=1
    b=unpack(blob); clock,frame,overall=header(b); event=rewind(b)
    if event:
@@ -43,13 +79,13 @@ def load(path,clean=False):
   while j<len(rows):
    if last is not None and pending is None and (not out or last>=out[-1][0]):out.append((last,rows[j]))
    j+=1
-  return [(clock, row[1]) for clock,row in out]
+  return restore_participant_names([(clock, row[1]) for clock,row in out])
 
 def library(root):
  result=[]
  for p in pathlib.Path(root).glob('*.sqlite'):
   try:
-   with sqlite3.connect(p) as db:
+   with contextlib.closing(sqlite3.connect(p)) as db:
     n=db.execute('select count(*) from snapshots').fetchone()[0]
     if not n:continue
     t=db.execute('select max(t) from snapshots').fetchone()[0];name='Пилот неизвестен'
