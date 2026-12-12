@@ -98,11 +98,16 @@ class ControllerTests(unittest.TestCase):
         host, worker, ctl = self.make()
         host.registered["overview"] = object()
         ctl.open("pilot-1", "record.sqlite")
+        # Opening a different recording immediately clears the previous view.
+        self.assertEqual(host.deleted, ["overview"])
+        self.assertEqual(host.registered, {})
         ctl.invalidate()
         self.assertEqual(worker.invalidations, 1)
         self.assertEqual(host.tasks, {})
         self.assertEqual(host.registered, {})
-        self.assertEqual(host.deleted, ["overview"])
+        # Invalidation clears the section again to guarantee stale content
+        # cannot survive a profile switch, even when it was already empty.
+        self.assertEqual(host.deleted, ["overview", "overview"])
         self.assertEqual(host.status[-1], "Источник не подключён")
 
     def test_recording_switch_clears_old_chart_before_worker_returns(self):
