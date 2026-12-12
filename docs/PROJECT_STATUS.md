@@ -39,3 +39,13 @@
 - В `tests/test_private_releases.py` добавлены изолированные mock-тесты; создан `.github/workflows/tests.yml` для Windows и Linux. В момент записи CI запущен, результат ещё не подтверждён.
 - Реальная авторизация Windows через `gh auth login`, проверка подписей, скачивание, автоустановка и обновление самого менеджера ещё не реализованы/не проверены.
 - Принятая пользователем версия приложения **v0.4.0** не изменена.
+
+## Guarded code installer prototype — 2026-12-12
+
+- Published `updater/safe_install.py` and `tests/test_safe_install.py`.
+- The installer rechecks the signed manifest and the immutable ZIP contents, acquires the same `manager.lock` used by the currently accepted Version Manager, registers version code in `versions/`, and can atomically change `active-version.txt` only with an explicit compatibility allowlist.
+- Keeps old code intact for manual rollback; creates an update-history checkpoint before activating; tested simulated errors, corrupt signatures, repeated installs, a lock conflict, and a user data sentinel.
+- Tests use temporary directories and **ephemeral test-only signing keys**. No production signing key or real GitHub Release exists.
+- NOT integrated into the user's Version Manager, NOT used on the user's actual Windows installation. The existing Version Manager 1.3 does not know future version tags, so activation must remain disabled until a compatible manager version is released and tested.
+- A direct legacy `race.py` process can bypass the current lock. Full active-session protection, signed production release, self-update, startup health-check and Windows end-to-end testing against real private Releases remain open.
+- CI for this change was started; any prior red builds and follow-up commits must be checked before declaring success.
