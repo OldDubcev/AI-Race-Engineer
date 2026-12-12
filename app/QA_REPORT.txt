@@ -1,4 +1,4 @@
-AI Race Engineer v0.5.1 — Strategy Intelligence Acceptance Preview
+AI Race Engineer v0.5.2 — Strategy Intelligence Acceptance Preview
 
 Linux local unit tests: 13/13 strategy-specific synthetic tests PASS. (No real race files uploaded.)
 Original Antonelli recording: SQLite integrity OK; Replay after Flashback 388 snapshots; tyre full laps 3; fuel full laps 3; fuel rate ~1.02 kg/lap; FL wear rate ~3.45 percentage points/lap; no caution flags in these 3 laps.
@@ -10,3 +10,5 @@ Known limitations: no automatic pit-window/undercut model; SC/VSC classification
 PATCH v0.5.1 / BUG-005: F1 participant packets may shrink from 22 to 20 after retirements, while active player index remains 21. Preserve previously known names for LIVE, and rebuild per-frame cache on clean Replay retained timeline. Synthetic name tests: 7/7 PASS. Bahrain raw 3196 snapshots, clean 2889; VERSTAPPEN restored at lap 17, lap 27 and final frame. Original SQLite read-only and unmodified. Acceptance on user Windows 11 pending.
 
 BUG-006: SQLite connections in Replay load() and library() are now explicitly closed. The synthetic temporary-database test exercises this and must pass on Windows CI as well as Linux.
+
+BRIDGE v0.5.2: Signed legacy v1 manifest remains accepted for first upgrade from Version Manager 1.5.1. New Version Manager 1.6 supports reviewed modular v2 app members (Python UI modules and static resources), with signature/hash/path checks. Explicitly blocks data_schema !=1. Local v1/v2 compatibility, tampering, traversal, rollback, nested install and data sentinel tests pass. Production Windows acceptance pending; no migration is performed.
