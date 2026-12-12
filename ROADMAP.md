@@ -1,3 +1,24 @@
+## NEXT APPROVED PRODUCT SCOPE — ARE 0.9.0 (PLANNING ONLY)
+
+**Confirmed by user, 12 December 2026.** This is the next **AI Race Engineer (ARE) application** target, not a release already built/published. The project delivery version, ARE version and AI Race Launcher EXE version remain independent. **No implementation or binary release has begun.**
+
+**Canonical tracker:** [ARE 0.9.0 — #50](https://github.com/OldDubcev/AI-Race-Engineer/issues/50) · [Approved release plan](docs/RELEASE_PLAN_ARE_V090.md).
+
+| Approved for ARE 0.9.0 | Issue | User-visible outcome |
+|---|---|---|
+| Full premium UI redesign + prominent ARE Precision Monogram | [FEAT-012 #41](https://github.com/OldDubcev/AI-Race-Engineer/issues/41) | Compare and approve mockups BEFORE coding |
+| Two-lap comparison | [FEAT-014 #45](https://github.com/OldDubcev/AI-Race-Engineer/issues/45) | Verified speed/time/brake/throttle traces |
+| Lap pace and consistency chart | [FEAT-015 #46](https://github.com/OldDubcev/AI-Race-Engineer/issues/46) | Laptimes and valid-stint trends |
+| Post-race debrief | [FEAT-016 #47](https://github.com/OldDubcev/AI-Race-Engineer/issues/47) | Source-backed offline facts, not imagined AI |
+| Tyre temperature/wear trends | [FEAT-017 #48](https://github.com/OldDubcev/AI-Race-Engineer/issues/48) | Verified per-tyre history and stint comparison |
+| Current session card | [FEAT-018 #49](https://github.com/OldDubcev/AI-Race-Engineer/issues/49) | Circuit, session/mode, car/team/driver when known |
+
+**Explicitly DEFERRED:** NEW-05 interactive Replay event timeline and NEW-06 driver results history. Also not included: Local AI, voice, Setup Laboratory or advanced predictive strategy.
+
+**Preparatory/safety work:** FEAT-011 #34 architecture audit; FEAT-013 #44 remove Replay bookmark UI without deleting Data or breaking imported ZIP v3; BUG-012 #14 Windows command-window flashes; FEAT-010 #30 and BUG #37 branding/icons/shortcuts. Frozen Launcher EXE self-update #23 remains separate, not silently included. The user submitted ARE 0.8.4 acceptance **23 PASS / 5 FAIL / 15 N/A**, recorded [here](docs/ACCEPTANCE_V08_QOL_IDENTITY.md). Earlier status below is historical and must not override this decision.
+
+---
+
 ## CURRENT MILESTONE — v0.8.4 PUBLISHED
 
 [ARE v0.8.4](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.8.4) published on 12 December 2026 with portable Race Control, frozen Launcher 1.8.0, signed update bundle and SHA-256 files; official [CI #48996533025](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/48996533025) 4/4 jobs SUCCESS. User Windows/PS5 acceptance PENDING; v0.8.3 is last user-accepted version. Keep [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) open until acceptance.
