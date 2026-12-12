@@ -29,7 +29,7 @@ def command():
     version_file=build_version_file(
         OUT/'resources', product='AI Race Engineer',
         description='AI Race Engineer Launcher',
-        original_filename='AI Race Launcher.exe', version='1.8.0')
+        original_filename='AI Race Launcher.exe', version='1.8.1')
     argv=[
         sys.executable,'-m','PyInstaller',
         '--icon',str(icon),
