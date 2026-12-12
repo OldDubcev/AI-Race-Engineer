@@ -39,7 +39,10 @@ class ProfileShellTests(unittest.TestCase):
             self.assertRegex(COLORS[key],r'^#[0-9a-f]{6}$')
     def test_no_fake_rnd_or_ai(self):
         shell=(APP/'ui/onboarding.py').read_text(encoding='utf-8')
-        self.assertIn('Характер (будущие реплики)',shell)
+        self.assertIn('Характер инженера',shell)
+        self.assertIn('Пример будущей реплики',shell)
+        self.assertIn('delete_selected',shell)
+        self.assertIn('show_deleted',shell)
         self.assertNotIn('chatgpt',shell.lower())
         self.assertNotIn('api_key',shell.lower())
 

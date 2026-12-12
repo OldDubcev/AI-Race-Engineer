@@ -1,19 +1,19 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "sha256": {
-    "race.py": "d59c48b90034faddad61bbea772692dc3acfc086ad94eebd53f7c9bb49507611",
+    "race.py": "c4449014923ea89f90ae381874e2f1b70e16fc2409c7d9d8ae2e3c246e9aa9ff",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
     "replay.py": "ca7188d84cd584230eea6ee2e22b4460615c4dc4b1b610a35905f4377e16276d",
     "strategy.py": "3ab7bf53885ae897a74ab21bdf317b6b1c88245ced85619e4c80965405627f80",
-    "README.txt": "d5d5324dada732cb9c2365e538e6fa9791e9c783018e765cda4077fde783eb8d",
-    "QA_REPORT.txt": "361b76779b5e4ec5305fc28c867482b61458169d0edf7ef0f2cbff32ffa5a97b",
-    "profiles.py": "b128a44775eb1ce7cb96326c47c75c4711f9318b2b453ae39c6de66802e08a80",
+    "README.txt": "2419d2b54e523b1ca2cb448a61fd74092fc56c22ca0c46b38d8f3f8a3ad0f6b9",
+    "QA_REPORT.txt": "57a6b90ccaf385eaf30029bf8da38ee3c782fafdb3a9ee7bbf7310ff65e00249",
+    "profiles.py": "43e92ad324cd5c3e4511d72749ff9a84e7167be70bc1c395a9b9d4625b281be6",
     "ui/__init__.py": "4f16ccf28a9ce4acac4f6fcfdec024fc4c6a3130c3074d51ee61d45ee0d3a5cd",
     "ui/theme.py": "8f7eac243119caa8425f7653560e3fc9144c8cb83316b396bdafe622b570c3f0",
-    "ui/onboarding.py": "a164a13feb912a42f06ddaf65dae050a5df5abeac1e88c5e515c7b17b9c03c8a"
+    "ui/onboarding.py": "a79bbe5767d6f60ab72e4a40abdef9cc2a17a6ec0393ce683f4d0608c064d57c"
   },
   "data_schema": 1,
-  "release_notes": "Profile Identity + Design Foundation: персональные офлайн-профили и инженеры, выбор при запуске, новый тёмный каркас и отдельные каталоги новых сессий с владельцем. Старые гонки остаются непривязанными и неизменными. Экспорт профилей и полный редизайн внутренних экранов — следующие этапы.",
+  "release_notes": "Profile Management & UX: удаление профиля только после точного ввода имени, восстановление прежнего пилота/инженера/записей без удаления SQLite, подробные описания характеров с примерами будущих реплик. Телеметрия и стратегия не изменились.",
   "bundle_protocol": 2
 }
