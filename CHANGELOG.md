@@ -1,3 +1,10 @@
+## v0.8.1 — Windows main-PC acceptance addendum (no new software release)
+
+- User confirmed first Launcher + Race Control start on main PC, imported personal profile with matching title, pilot, engineer, UUID and recordings; Replay and offline launch work. Detailed checklist **7/16 PASS, 9 not tested, 0 failed**.
+- **BUG-012** ([Issue #14](https://github.com/OldDubcev/AI-Race-Engineer/issues/14)): transient GitHub CLI console windows appear during automatic Launcher update checks. Open, **not fixed**; visible nonblocking update state and suppressing child console are acceptance requirements.
+- **FEAT-003** ([Issue #15](https://github.com/OldDubcev/AI-Race-Engineer/issues/15)): optional screenshot attachment with preview and explicit consent; pending secure design, not available in v0.8.1.
+- Previously accepted v0.7.3 11/11 and v0.7.4 6/6 remain unchanged. Single-version history on new PC is expected; history/rollback not tested.
+
 ## v0.8.1 Launcher v1.7.0 — signed source and Windows Launcher released; user acceptance pending
 
 - Implemented independent Windows frozen Launcher.exe with embedded Python runtime and signed-release bootstrap; starts saved archived versions through verified source folders. Existing launcher manager.py and update_worker.py are refreshed through Ed25519-signed source bundles, independently displayed as Launcher v1.7.0.
