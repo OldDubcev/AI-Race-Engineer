@@ -1,0 +1,55 @@
+name: "Bug / Defect intake"
+description: "Report a reproducible defect. Permanent BUG-NNN is assigned centrally during triage."
+title: "[BUG INTAKE] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "A permanent BUG-NNN is assigned after checking docs/BUG_REGISTER.md. Never invent/reuse a code. Do not attach full SQLite databases, telemetry recordings, keys or tokens."
+  - type: input
+    id: version
+    attributes:
+      label: Race Control / Launcher versions
+      placeholder: "e.g. Race Control 0.8.3, Launcher source UI 1.7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options: ["Launcher / Updates", "LIVE UDP", "Replay", "Profiles / Import / Export", "Feedback", "UI / Branding", "Other"]
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: "What happened? Include visible error text, not passwords or raw profiles."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / impact
+      description: "Windows version, LIVE/Replay mode, data-loss risk, frequency. No real UUIDs."
+    validations:
+      required: false
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification / regression acceptance
+      description: "What must work to consider this fixed?"
+    validations:
+      required: false
