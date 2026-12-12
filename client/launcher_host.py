@@ -111,6 +111,59 @@ def _run_version(key, healthcheck=False):
     return _execute(script,['--healthcheck'] if healthcheck else [])
 
 
+def _installed_manager_version():
+    """Read display-version metadata without executing existing on-disk code."""
+    source=(BASE/'manager.py').read_text(encoding='utf-8')
+    match=re.search(r"(?m)^LAUNCHER_VERSION\\s*=\\s*['\"](\\d+\\.\\d+\\.\\d+)['\"]",source)
+    if not match:
+        raise RuntimeError('Не удалось определить версию установленного менеджера. Данные не изменены.')
+    return tuple(int(part) for part in match.group(1).split('.'))
+
+
+def _repair_legacy_manager():
+    """One-time, opt-in, signed migration from pre-1.8.1 manager installations.
+
+    Keep both installed app and manager untouched if consent, trust, download,
+    signed validation or the transactional updater fails. Existing user Data/
+    is never part of the signed bundle or installation transaction.
+    """
+    if _installed_manager_version()>=(1,8,1):
+        return
+    window=tk.Tk()
+    window.withdraw()
+    try:
+        approved=messagebox.askyesno(
+            'Обновление Launcher 1.8.1',
+            'Найден устаревший менеджер Launcher.\\n\\n'
+            'Для запуска нового Race Control требуется переход на '
+            'совместимый менеджер и приложение из подписанного GitHub Release.\\n\\n'
+            'После вашего согласия пакет будет проверен по Ed25519, '
+            'а прежние файлы и версия приложения сохранены для отката. '
+            'Профили и записи гонок не затрагиваются.\\n\\n'
+            'Продолжить обновление?')
+    finally:
+        window.destroy()
+    if not approved:
+        raise RuntimeError('Обновление отменено. Старые версии и пользовательские данные сохранены.')
+
+    # Frozen bootstrap's validated modules are loaded BEFORE on-disk manager.
+    from update_center import find_update,stage_download,version
+    from update_crypto import validate_bundle,load_trusted_keys
+    from update_worker import apply
+    trusted=load_trusted_keys(packaged_source('release-public.json'))
+    installed_trust=load_trusted_keys(BASE/'update_trust.json')
+    if installed_trust!=trusted:
+        raise RuntimeError('Ключ доверия установленного менеджера отличается от ключа Launcher. Обновление остановлено.')
+    available=find_update('0.0.0')
+    if not available or version(available['tag'])<(0,8,5):
+        raise RuntimeError('Подходящий подписанный hotfix не опубликован. Данные не изменены.')
+    archive,manifest=stage_download(available['tag'],BASE)
+    validate_bundle(archive,manifest.read_bytes(),trusted,available['tag'])
+    apply(BASE,archive,manifest,available['tag'])
+    if _installed_manager_version()<(1,8,1):
+        raise RuntimeError('Подписанный пакет не обновил менеджер. Обратитесь к журналу установки.')
+
+
 def main():
     args=sys.argv[1:]
     if args==['--healthcheck']:
@@ -134,6 +187,7 @@ def main():
         raise RuntimeError('Недопустимый параметр Launcher')
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
+    _repair_legacy_manager()
     return _run_manager([])
 
 
