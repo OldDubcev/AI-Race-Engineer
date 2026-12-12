@@ -1,5 +1,9 @@
 ## ARE 0.9.0 — интеграционная проверка аналитики, аудита и UI-фундамента
 
+**Проверка интеграции:** `app/ui/overview_model.py` теперь соединяет измеренные `completed_laps` / `pace_trend` / `compare_two_laps` с декларативным реестром панелей. Карточка сравнения включается **только при двух завершённых кругах** (доработка контракта, обнаруженная при интеграции), и не показываются неизвестные сессии, шины или данные. Новые `tests/test_integrated_foundation_090.py` проверяют совместимость, Flashback, отсутствие мутаций, реестр панелей и изолированный benchmark. Полная визуальная интеграция Tk пока не сделана.
+
+
+
 **Разработка: интеграционная тестовая ветка `integration/are-090-foundation`, без merge в main и без релиза.** Составлены технические срезы [FEAT-015 #52](https://github.com/OldDubcev/AI-Race-Engineer/pull/52) (темп), [FEAT-014 #53](https://github.com/OldDubcev/AI-Race-Engineer/pull/53) (2 круга), [FEAT-011 #54](https://github.com/OldDubcev/AI-Race-Engineer/pull/54) (архитектурный baseline) и [FEAT-012 #55](https://github.com/OldDubcev/AI-Race-Engineer/pull/55) (модульный минималистичный дизайн-контракт). Изменения из #54/#55 перенесены в интеграционную ветку как независимые файлы (не git merge этих PR); конфликты документации согласованы вручную.
 
 См. [AS-IS аудит](docs/ARCHITECTURE_AUDIT_ARE_090_PHASE1.md), [модульный UI-контракт](docs/ARE_090_MODULAR_UI_CONTRACT.md), [план ARE 0.9.0](docs/RELEASE_PLAN_ARE_V090.md). Объединённые тесты `tests/test_integrated_foundation_090.py` проверяют совместное использование измеренных кругов, рассчитанного тренда, сравнения и capability-реестра. Дизайн v2 (minimal / flat / без glow) утверждён как направление, однако настоящий GUI AppShell пока **не внедрён**. Продукция 0.8.4 / Launcher 1.8.1 остаётся неизменной.
