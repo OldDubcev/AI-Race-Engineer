@@ -32,7 +32,7 @@ class BugReportTests(unittest.TestCase):
             return types.SimpleNamespace(
                 returncode=0,
                 stdout='https://github.com/OldDubcev/AI-Race-Engineer/issues/42')
-        with mock.patch('bug_reports.os.name','nt'), \
+        with mock.patch('bug_reports.os',types.SimpleNamespace(name='nt')), \
              mock.patch.object(__import__('bug_reports').subprocess,
                                'CREATE_NO_WINDOW',0x08000000,create=True):
             submit_report(item['receipt_id'],self.base,gh='gh',runner=runner)
@@ -42,7 +42,7 @@ class BugReportTests(unittest.TestCase):
         sys.path.insert(0,str(ROOT/'client'))
         import update_center
         output=types.SimpleNamespace(returncode=0,stdout=b'[]')
-        with mock.patch.object(update_center.os,'name','nt'), \
+        with mock.patch.object(update_center,'os',types.SimpleNamespace(name='nt')), \
              mock.patch.object(update_center.subprocess,'CREATE_NO_WINDOW',
                                0x08000000,create=True), \
              mock.patch.object(update_center,'gh_exe',return_value='gh.exe'), \
