@@ -13,6 +13,7 @@ Offline-first personal race engineering software for Windows 11 / F1 25 with 202
 ## Product documents
 
 - [**Full Roadmap**](ROADMAP.md)
+- [**Staged UI + Profiles release and regression plan**](docs/UI_PROFILES_ROLLOUT.md)
 - [**Profile & personal engineer design**](docs/PROFILE_ARCHITECTURE.md)
 - [**Game context, career car development & future F1 compatibility**](docs/GAME_CONTEXT_AND_COMPATIBILITY.md)
 - [**Setup Engineering — free-practice tuning and telemetry-guided A/B tests**](docs/SETUP_ENGINEERING.md)
