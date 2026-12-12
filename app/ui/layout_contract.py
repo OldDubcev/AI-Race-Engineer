@@ -9,12 +9,14 @@ from dataclasses import dataclass
 KNOWN_STATES = frozenset({"ready", "loading", "unavailable", "error"})
 SECTIONS = (
     ("overview", "Обзор"),
+    ("peloton", "Пелотон"),
     ("pace", "Темп"),
     ("compare", "Сравнение кругов"),
     ("debrief", "Разбор гонки"),
     ("tyres", "Шины"),
     ("replay", "Replay"),
     ("profiles", "Профиль"),
+    ("diagnostics", "Диагностика"),
 )
 # UI composition is not feature implementation. Hidden panels MUST NOT render
 # made-up values, placeholder graph traces or claim their feature is ready.
