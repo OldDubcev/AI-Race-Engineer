@@ -1,3 +1,15 @@
+## CI cost-guard — 12 декабря 2026
+
+**CI-001 #60:** GitHub account-level Actions budget $0.00 shows **Usage blocked** (confirmed by user's GitHub Settings screenshot). PR #58–61 jobs failed before runner allocation, and did **not** execute source tests. This is separate from application code defects. **Do not publish 0.9.0 based on these jobs.**
+
+Proposed [CI guard PR](https://github.com/OldDubcev/AI-Race-Engineer/pulls): `.github/workflows/tests.yml` will cancel obsolete in-progress workflow runs in the same PR, skip docs-only PRs, and run Linux/Windows unit jobs for drafts. The expensive Windows bundled EXE smoke runs only when a PR is marked **Ready for review** or a developer explicitly uses **Actions → Updater unit tests → Run workflow** on the integration branch. This does **not** remove any release gate: packaged Windows EXE smoke is still mandatory before merge/release. Both unit jobs have an 8-minute timeout; the full EXE smoke has an 18-minute timeout (each subprocess has its existing internal timeout).
+
+**Owner action:** Review the account-level Actions budget: $0 hard-stop, included compute usage, payment method and spending policy. Do not remove budget or enable unlimited billing without explicit agreement. A nonzero hard-capped limit may enable paid usage: disclose cost before applying. Do not turn private repo public or host runner on personal Windows laptop as a billing workaround.
+
+**Note:** the number of workflow runs (287/day) is not the same as billable minutes. Evaluate actual Actions usage dollars/minutes in billing dashboard. After budget resolution, run one **manually initiated** build on the integration head and verify all jobs actually executed.
+
+---
+
 # AI Race Engineer (ARE) 0.9.0 — Visual & Intelligence
 
 **Статус:** scope утверждён пользователем 12 декабря 2026, **только планирование**. Код ARE, Launcher, подписи, сборки и версии не меняются. [Релизный трекер #50](https://github.com/OldDubcev/AI-Race-Engineer/issues/50).
