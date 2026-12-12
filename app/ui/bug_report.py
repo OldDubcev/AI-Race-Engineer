@@ -5,8 +5,10 @@ that requires existing local GitHub CLI authentication for the private repo.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox
-from bug_reports import ReportError, create_report, submit_report, list_reports
+from PIL import Image, ImageTk
+from bug_reports import ReportError, create_report, submit_report, list_reports, attach_screenshots
 from diagnostics import preview as diagnostic_preview
+from screenshots import from_clipboard, ScreenshotError, MAX_SCREENSHOTS
 from ui.profile_transfer import run_operation
 from ui.theme import COLORS
 
@@ -54,7 +56,7 @@ def select_all_text(widget):
     return 'break'
 
 
-def wire_text_clipboard(widget):
+def wire_text_clipboard(widget, on_image=None):
     """Explicit paste shortcut and context-menu, per editable widget."""
     def ctrl_key(event):
         # Windows physical V key = keycode 86, even on Russian layout.
@@ -64,6 +66,12 @@ def wire_text_clipboard(widget):
         if not (event.state & 0x4):
             return None
         if is_v:
+            try:
+                value = widget.clipboard_get()
+            except tk.TclError:
+                if on_image is not None:
+                    on_image()
+                return 'break'
             return paste_text_from_clipboard(widget)
         # Ctrl+A must use the physical key on RU keyboard layouts as well.
         is_a = (event.keycode == 65 or
@@ -95,8 +103,8 @@ def show_report_dialog(parent, version):
     c = COLORS
     dialog = tk.Toplevel(parent)
     dialog.title('AI Race Engineer — Сообщить об ошибке')
-    dialog.geometry('730x720')
-    dialog.minsize(680, 645)
+    dialog.geometry('780x790')
+    dialog.minsize(730, 710)
     dialog.configure(bg=c['background'])
     dialog.transient(parent)
     frame = tk.Frame(dialog, bg=c['background'])
@@ -118,7 +126,7 @@ def show_report_dialog(parent, version):
                          bg=c['surface'], fg=c['text'],
                          insertbackground=c['text'], relief='flat')
         field.pack(fill='x', ipady=8)
-        wire_text_clipboard(field)
+        wire_text_clipboard(field, on_image=lambda: paste_screenshot())
         return field
 
     title = entry('Краткое описание *')
@@ -159,6 +167,59 @@ def show_report_dialog(parent, version):
              bg=c['background'], fg=c['muted'],
              wraplength=600, justify='left',
              font=('Segoe UI', 9)).pack(anchor='w', pady=(5, 2))
+    shots = []
+    screenshot_status = tk.StringVar(value='Скриншоты: нет (Win + Shift + S → Ctrl + V)')
+    preview_image = tk.Label(frame, bg=c['background'], fg=c['muted'])
+    preview_image.pack(anchor='w')
+    tk.Label(frame, textvariable=screenshot_status, bg=c['background'],
+             fg=c['muted'], font=('Segoe UI', 9)).pack(anchor='w')
+
+    def update_shot_preview():
+        if not shots:
+            preview_image.config(image='', text='')
+            preview_image.image = None
+            screenshot_status.set('Скриншоты: нет (Win + Shift + S → Ctrl + V)')
+            return
+        from io import BytesIO
+        image = Image.open(BytesIO(shots[-1][0]))
+        image.thumbnail((175, 85))
+        thumb = ImageTk.PhotoImage(image)
+        preview_image.config(image=thumb)
+        preview_image.image = thumb
+        screenshot_status.set(f'Скриншоты: {len(shots)}/{MAX_SCREENSHOTS} • '
+                              f'последний {len(shots[-1][0])//1024} КиБ')
+
+    def paste_screenshot():
+        if state['receipt_id'] is not None:
+            return
+        if len(shots) >= MAX_SCREENSHOTS:
+            messagebox.showinfo('Скриншот', 'Максимум три изображения', parent=dialog)
+            return
+        try:
+            shots.append(from_clipboard())
+        except (ScreenshotError, OSError) as exc:
+            messagebox.showwarning('Буфер обмена', str(exc), parent=dialog)
+            return
+        update_shot_preview()
+
+    def delete_screenshot():
+        if state['receipt_id'] is not None or not shots:
+            return
+        shots.pop()
+        update_shot_preview()
+
+    shot_row = tk.Frame(frame, bg=c['background'])
+    shot_row.pack(fill='x', pady=(3, 0))
+    ttk.Button(shot_row, text='Вставить скриншот (Ctrl + V)',
+               command=paste_screenshot, style='Ghost.TButton').pack(side='left')
+    ttk.Button(shot_row, text='Удалить последний', command=delete_screenshot,
+               style='Ghost.TButton').pack(side='left', padx=8)
+    # Ctrl+V on the dialog background; text widgets handle text and bitmap
+    # separately, preserving the already accepted keyboard shortcuts.
+    dialog.bind('<Control-KeyPress>', lambda e:
+                paste_screenshot() if e.keycode == 86
+                and not isinstance(e.widget, (tk.Entry, tk.Text)) else None)
+
     receipt_info = tk.StringVar(value='Отчёт ещё не сохранён')
     tk.Label(frame, textvariable=receipt_info,
              bg=c['background'], fg=c['muted'],
@@ -179,6 +240,12 @@ def show_report_dialog(parent, version):
         except (ReportError, OSError) as exc:
             messagebox.showerror('Отчёт', str(exc), parent=dialog)
             return None
+        try:
+            if shots:
+                item = attach_screenshots(item['receipt_id'], list(shots))
+        except (ReportError, OSError) as exc:
+            messagebox.showerror('Скриншоты',str(exc),parent=dialog)
+            return None
         state['receipt_id'] = item['receipt_id']
         receipt_info.set('Сохранено локально: ' + item['receipt_id'])
         for widget in (title, details, steps):
@@ -192,8 +259,8 @@ def show_report_dialog(parent, version):
             return
         if not messagebox.askyesno(
                 'Отправить отчёт',
-                'Отправить явно введённый текст в приватный GitHub Issues?\n'
-                'Профили, SQLite и телеметрия не отправляются.\n\n'
+                'Отправить введённый текст и выбранные вложения в приватный GitHub?\n'
+                f'Скриншотов: {len(shots)}. Файлы попадут в приватную ветку GitHub, '\n                'где сохраняются в истории репозитория.\n'\n                'Профили, SQLite и телеметрия не отправляются.\n\n'
                 'Отправка требует авторизации GitHub CLI на этом компьютере.',
                 parent=dialog):
             return
