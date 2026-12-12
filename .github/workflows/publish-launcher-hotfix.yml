@@ -60,7 +60,7 @@ jobs:
           $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
           $info = (Get-Item $exe).VersionInfo
           if ($info.FileVersion -ne '1.8.1.0' -or $info.ProductName -ne 'AI Race Engineer' -or
-              $info.FileDescription -ne 'AI Race Engineer Launcher') {
+              $info.FileDescription -ne 'AI Race Launcher') {
             throw "Incorrect Launcher native resource: $($info | Format-List | Out-String)"
           }
           $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
@@ -79,13 +79,13 @@ jobs:
           $delivery = Get-Content release/project-delivery.json -Raw | ConvertFrom-Json
           $name = "AI-Race-Launcher-v$($delivery.launcher_version)-Windows.zip"
           $notes = @(
-            "AI Race Engineer Launcher v$($delivery.launcher_version) - Windows 11"
+            "AI Race Launcher v$($delivery.launcher_version) - Windows 11"
             "Project delivery: $($delivery.project_release)"
-            "Race Control app version: $($delivery.app_version) (unchanged)"
+            "AI Race Engineer (ARE) app version: $($delivery.app_version) (unchanged)"
             'Extract the entire ZIP into a new folder. Run AI Race Launcher.exe.'
             'Requires GitHub CLI access to the private repository (gh auth login).'
             'When upgrading an existing Launcher 1.7 installation, consent to the signed migration.'
-            'The existing v0.8.4 Ed25519-signed Race Control bundle is used for migration.'
+            'The existing v0.8.4 Ed25519-signed AI Race Engineer (ARE) bundle is used for migration.'
             'Original profile and recording files remain in %LOCALAPPDATA%\\AI Race Engineer\\Data.'
             'The manager UI may display v1.8.0 (signed modules); the frozen Launcher binary is v1.8.1.'
             'The EXE is not Authenticode-signed; do not download from mirrors.'
