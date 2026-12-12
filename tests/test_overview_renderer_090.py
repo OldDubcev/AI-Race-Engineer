@@ -81,7 +81,7 @@ class MeasuredOverviewRendererTests(unittest.TestCase):
             build_chart_geometry([{"lap": i+1, "time_ms": 91000}
                                   for i in range(MAX_CHART_LAPS + 1)])
         for bad_dimensions in ((0, 200, 22), (100, 22, 22),
-                               (True, 100, 22), (100, 100, -1)):
+                               (True, 100, 22), (100, 100, -1), (100, 100, "22")):
             with self.subTest(dims=bad_dimensions), self.assertRaises(ValueError):
                 build_chart_geometry([], width=bad_dimensions[0],
                                      height=bad_dimensions[1],
@@ -99,6 +99,11 @@ class MeasuredOverviewRendererTests(unittest.TestCase):
         model = build_overview(self.rows, (1, 2))
         model["comparison"]["delta_b_minus_a_ms"] = 1000000
         self.assertIsNone(read_overview(model)["comparison"])
+
+    def test_mismatched_summary_is_hidden(self):
+        model = build_overview(self.rows)
+        model["pace"]["best_ms"] = 99999
+        self.assertEqual(read_overview(model)["status"], "unavailable")
 
     def test_gui_module_can_import_without_creating_root(self):
         self.assertTrue(callable(ReplayOverview090))
