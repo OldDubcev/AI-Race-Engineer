@@ -56,7 +56,7 @@ class RaceDashboard090(tk.Frame):
         self._build()
 
     def _build(self):
-        for row, weight, minimum in ((0, 5, 245), (1, 3, 165), (2, 2, 136)):
+        for row, weight, minimum in ((0, 5, 226), (1, 3, 158), (2, 2, 128)):
             self.rowconfigure(row, weight=weight, minsize=minimum)
         for column in range(12):
             self.columnconfigure(column, weight=1, uniform="dashboard")
@@ -104,7 +104,7 @@ class RaceDashboard090(tk.Frame):
         _label(bar, "Измеренные круги", size=9, fg=MUTED,
                anchor="e").pack(side="right")
         self.chart = tk.Canvas(
-            self.pace.body, bg=SURFACE, height=225, bd=0,
+            self.pace.body, bg=SURFACE, height=165, bd=0,
             highlightthickness=0)
         self.chart.pack(fill="both", expand=True, pady=(5, 1))
         self.chart.bind("<Configure>", self._draw_pace)
