@@ -1,4 +1,5 @@
 """Profile Identity regression; all tests use temporary Data directories."""
+import contextlib
 import pathlib
 import sqlite3
 import sys
@@ -19,7 +20,7 @@ class ProfileIdentityTests(unittest.TestCase):
         self.legacy=self.data/'recordings'
         self.legacy.mkdir(parents=True)
         self.legacy_db=self.legacy/'legacy_bahrain.sqlite'
-        with sqlite3.connect(self.legacy_db) as db:
+        with contextlib.closing(sqlite3.connect(self.legacy_db)) as db, db:
             db.execute('create table snapshots(t real,state text)')
             db.execute('create table packets(t real,b blob)')
             db.execute("insert into snapshots values(1,'{}')")
@@ -103,7 +104,7 @@ class ProfileIdentityTests(unittest.TestCase):
         self.assertEqual(self.store.get(a.profile_id).persona,'эмоциональный')
     def test_unknown_registry_schema_refused_without_migration(self):
         self.store.db_path.unlink()
-        with sqlite3.connect(self.store.db_path) as db:
+        with contextlib.closing(sqlite3.connect(self.store.db_path)) as db, db:
             db.execute('pragma user_version=9')
         with self.assertRaises(ProfileError):ProfileStore(self.data)
         self.assertEqual(self.legacy_db.read_bytes(),self.legacy_bytes)
@@ -131,7 +132,7 @@ class ProfileIdentityTests(unittest.TestCase):
         p=self.store.recording_dir(a.profile_id)/'one.sqlite'
         p.write_bytes(b'BYTES')
         self.store.register_recording(a.profile_id,p,'1234567890abcdef',2026,21)
-        with sqlite3.connect(self.store.db_path) as db:
+        with contextlib.closing(sqlite3.connect(self.store.db_path)) as db, db:
             row=db.execute('SELECT game_context_id,career_save_id,car_spec_id '
                            'FROM sessions').fetchone()
         self.assertEqual(row,(None,None,None))
