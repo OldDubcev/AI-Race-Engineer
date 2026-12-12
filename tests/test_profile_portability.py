@@ -73,6 +73,26 @@ class ProfilePortabilityTests(unittest.TestCase):
             self.store.assign_legacy(self.b.profile_id,self.bahrain.name)
         self.unchanged()
 
+    def test_unassign_legacy_is_reversible_and_never_touches_file(self):
+        self.store.assign_legacy(self.a.profile_id,self.bahrain.name)
+        with self.assertRaises(ProfileError):
+            self.store.unassign_legacy(self.b.profile_id,self.bahrain.name)
+        self.store.unassign_legacy(self.a.profile_id,self.bahrain.name)
+        self.assertIn(self.bahrain,self.store.unassigned_legacy())
+        self.store.assign_legacy(self.b.profile_id,self.bahrain.name)
+        self.assertEqual(self.store.owned_legacy(self.b.profile_id),[self.bahrain])
+        self.unchanged()
+
+    def test_deleted_legacy_is_held_even_if_another_user_wants_it(self):
+        self.store.assign_legacy(self.a.profile_id,self.antonelli.name)
+        self.store.delete_profile(self.a.profile_id,'Никита')
+        self.assertNotIn(self.antonelli,self.store.unassigned_legacy())
+        with self.assertRaises(ProfileError):
+            self.store.assign_legacy(self.b.profile_id,self.antonelli.name)
+        self.store.restore_profile(self.a.profile_id)
+        self.assertIn(self.antonelli,self.store.owned_legacy(self.a.profile_id))
+        self.unchanged()
+
     def test_invalid_sqlite_and_traversal_rejected_without_owner(self):
         bad=self.legacy/'wrong.sqlite';bad.write_bytes(b'NOT SQLITE')
         for name in ('../fp1.sqlite','a/../fp1.sqlite','C:\\Users\\bad.sqlite','wrong.sqlite'):
