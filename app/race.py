@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from replay import Archive, load, library, recording_info, rewind, merge_participant_names
+from session_metadata import from_packet as session_from_packet
 from storage import RECORDINGS, export_profile, import_profile
 from strategy import analyse
 from profiles import ProfileStore, ProfileError
@@ -34,7 +35,13 @@ def decode(b):
  p,i=b[6],b[27]
  if i>=24 or len(b)!=SIZES.get(p):return {}
  u=lambda f,o:struct.unpack_from('<'+f,b,o)[0]
- if p==1:return dict(track=u('b',30),air=u('b',31),total=b[32])
+ if p==1:
+  session=session_from_packet(b)
+  result=dict(track=u('b',30),air=u('b',31),total=b[32])
+  if session:
+   result.update(session_type_id=session['session_type_id'],
+                 circuit_id=session['circuit_id'])
+  return result
  o=29+i*{2:57,6:59,7:59,10:46}[p]
  if p==6:return dict(speed=u('H',o),gear=u('b',o+15),rpm=u('H',o+16),surface=list(b[o+30:o+34]),inner=list(b[o+34:o+38]),throttle=u('f',o+2),brake=u('f',o+10))
  if p==10:return dict(wear=list(struct.unpack_from('<4f',b,o)))
@@ -151,7 +158,7 @@ def update_library_info(_event=None):
  try:
   details=recording_info(choices[i][0])
   library_info_label.config(text=(f"Сессия: {details['session']}  •  Трасса: {details['circuit']}  •  "
-      f"Дата: {details['date']}  •  Последний записанный круг: {details['current_lap'] or '—'}  •  "
+      f"Дата файла: {details['date']}  •  Последний записанный круг: {details['current_lap'] or '—'}  •  "
       f"Кадры: {details['frames']}"))
  except (OSError,ValueError) as exc:
   library_info_label.config(text='Сведения недоступны: '+str(exc))
