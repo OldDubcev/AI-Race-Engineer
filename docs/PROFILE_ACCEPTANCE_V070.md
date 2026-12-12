@@ -1,6 +1,6 @@
 # v0.7.0 — Windows acceptance (Profile Data & Migration)
 
-**Current status:** signed v0.7.1 is installed; 19/25 expanded Windows acceptance checks completed. Export, import-as-copy, replay validation passed, while duplicate imports, merge, corrupt ZIP and restore remain untested. v0.7.2 is a candidate (not released). No new race required.
+**Current status:** signed v0.7.1 is installed; 19/25 expanded Windows acceptance checks completed. Export, import-as-copy, replay validation passed, while duplicate imports, merge, corrupt ZIP and restore remain untested. v0.7.2 signed patch is published, awaiting user installation and Windows acceptance. No new race required.
 
 ## Before install
 
