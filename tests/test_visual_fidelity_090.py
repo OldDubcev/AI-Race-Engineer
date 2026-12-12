@@ -91,6 +91,20 @@ class VisualPassTwoTests(unittest.TestCase):
         self.assertIsInstance(widget, RaceDashboard090)
         self.assertEqual(widget.prepared["count"], 1)
 
+    def test_demo_preview_is_clearly_isolated_from_real_replay(self):
+        ci = Path(__file__).resolve().parents[1] / "ci"
+        sys.path.insert(0, str(ci))
+        from preview_dashboard_090 import synthetic_preview_model
+        demo = synthetic_preview_model()
+        self.assertEqual(demo["lap_count"], 56)
+        self.assertEqual(demo["availability"], "ready")
+        self.assertIsNotNone(demo["comparison"])
+        demo_board = RaceDashboard090(self.root, model=demo, demo=True)
+        self.assertTrue(demo_board.preview_demo)
+        regular_board = RaceDashboard090(self.root)
+        self.assertFalse(regular_board.preview_demo)
+        self.assertEqual(regular_board.prepared["status"], "unavailable")
+
     def test_vector_icon_draws_without_font_glyphs(self):
         c = tk.Canvas(self.root, width=22, height=22)
         for key in ("overview", "pace", "compare", "debrief",
