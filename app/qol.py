@@ -86,3 +86,23 @@ def lap_text(record, formatter):
     return ('КРУГ ' + str(record['lap']) + '  •  '
             + formatter(record['time_ms']) + '  •  шины: ' + tyre
             + '  •  топливо/износ: нет подтверждённых точек')
+
+def completed_lap_index(rows):
+    """One-pass prefix index for O(1) Replay seek; no DB reads per repaint."""
+    result = []
+    previous = None
+    current = None
+    for _clock, frame in rows:
+        data = frame.get('data', {}) if isinstance(frame, dict) else {}
+        lap, last = data.get('lap'), data.get('lastlap')
+        if type(lap) is int and lap >= 1:
+            if previous is not None and lap == previous + 1 and type(last) is int and last > 0:
+                current = {'lap': previous, 'time_ms': last,
+                           'compound': data.get('compound')
+                           if type(data.get('compound')) is int else None,
+                           'source': 'measured'}
+            elif previous is not None and lap < previous:
+                current = None
+            previous = lap
+        result.append(current)
+    return result
