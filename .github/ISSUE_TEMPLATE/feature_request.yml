@@ -1,0 +1,51 @@
+name: "Feature / Enhancement"
+description: "Propose a user-visible improvement. Permanent FEAT-NNN assigned centrally."
+title: "[FEAT INTAKE] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Each approved feature receives a unique FEAT-NNN after checking existing Issues. Separate new functionality from ordinary BUG fixes. No scope automatically belongs to a release until approved."
+  - type: input
+    id: story
+    attributes:
+      label: User outcome
+      description: "What can the pilot do after this is delivered?"
+      placeholder: "As a pilot, I can ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options: ["Launcher / Updates", "LIVE UDP", "Replay", "Lap / Telemetry", "Library", "Feedback", "UI / Branding", "Other"]
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: In-scope behavior
+      description: "Specify user actions and visible results."
+    validations:
+      required: true
+  - type: textarea
+    id: exclusions
+    attributes:
+      label: Out of scope
+      description: "Specify what is deliberately deferred (e.g. Intelligence Dashboard, local AI)."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Measurable acceptance checks
+      description: "Steps that can be performed on the user's Windows PC."
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Compatibility / privacy / dependencies
+      description: "Profile and SQLite preservation; Replay; live UDP; update signature; internet or file access."
+    validations:
+      required: false
