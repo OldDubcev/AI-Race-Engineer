@@ -75,6 +75,13 @@ class ReplayAccessGuardTests(unittest.TestCase):
         self.assertIs(self.guard("p1", legacy), True)
         self.assertIs(self.guard("p2", legacy), False)
 
+    def test_unknown_writer_status_must_fail_closed(self):
+        for state in (None, "unknown", 0):
+            with self.subTest(state=state):
+                guard = ReplayAccessGuard(
+                    self.store, is_recording_active=lambda path: state)
+                self.assertIs(guard("p1", self.path), False)
+
     def test_active_recording_denied(self):
         self.busy.add(self.path.resolve())
         self.assertIs(self.guard("p1", self.path), False)
