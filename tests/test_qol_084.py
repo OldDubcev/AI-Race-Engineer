@@ -13,6 +13,43 @@ from qol import PacketHealth, completed_lap_index, last_completed_lap
 
 
 class QoLTests(unittest.TestCase):
+    def test_session_metadata_packet_2026_and_legacy_recording(self):
+        from session_metadata import from_packet
+        from replay import recording_info
+        import zlib
+        packet=bytearray(926)
+        packet[:2] = bytes.fromhex('ea07')
+        packet[5]=1
+        packet[6]=1
+        packet[35]=15  # Race
+        packet[36]=3   # Bahrain
+        self.assertEqual(from_packet(bytes(packet))['session_type'],'Гонка')
+        self.assertEqual(from_packet(bytes(packet))['circuit'],'Бахрейн')
+        self.assertIsNone(from_packet(bytes(packet[:-1])))
+        with tempfile.TemporaryDirectory() as root:
+            p=pathlib.Path(root)/'session.sqlite'
+            with sqlite3.connect(p) as db:
+                db.execute('create table snapshots(t real,state text)')
+                db.execute('create table packets(t real,b blob)')
+                db.execute('insert into snapshots values (?,?)',
+                           (1,json.dumps({'data':{'lap':1}})))
+                db.execute('insert into packets values (?,?)',
+                           (0,zlib.compress(bytes(packet))))
+            details=recording_info(p)
+            self.assertEqual(details['session'],'Гонка')
+            self.assertEqual(details['circuit'],'Бахрейн')
+
+    def test_unknown_circuit_and_type_not_fabricated(self):
+        from session_metadata import from_packet
+        packet=bytearray(926)
+        packet[:2]=bytes.fromhex('ea07')
+        packet[5]=1
+        packet[6]=1
+        packet[35]=250
+        packet[36]=254
+        self.assertEqual(from_packet(bytes(packet))['circuit'],'Неизвестно')
+        self.assertEqual(from_packet(bytes(packet))['session_type'],'Неизвестно')
+
     def test_udp_recovering_health_and_replay_override(self):
         health = PacketHealth(window=3, stale=2)
         self.assertEqual(health.status(0)['state'], 'ОЖИДАНИЕ UDP')
