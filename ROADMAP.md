@@ -1,3 +1,9 @@
+## ARE 0.9.0 — интеграционный этап PR #52–55
+
+Тестовая ветка `integration/are-090-foundation`: совместная проверка аналитических модулей двух кругов/темпа, синтетического Replay benchmark и расширяемого UI design contract. Это **не внедрение в production и не завершение функций**. [AS-IS аудит](docs/ARCHITECTURE_AUDIT_ARE_090_PHASE1.md) и [модульный дизайн-контракт](docs/ARE_090_MODULAR_UI_CONTRACT.md). Минималистичный концепт v2 одобрен пользователем: плоские graphite/navy панели, упрощённый ARE, никакого glow, адаптивная боковая навигация. AppShell/рендерер, настоящие визуализации и Windows/PS5 acceptance ещё не готовы.
+
+---
+
 ## NEXT APPROVED PRODUCT SCOPE — ARE 0.9.0 (PLANNING ONLY)
 
 **Confirmed by user, 12 December 2026.** This is the next **AI Race Engineer (ARE) application** target, not a release already built/published. The project delivery version, ARE version and AI Race Launcher EXE version remain independent. **No implementation or binary release has begun.**
