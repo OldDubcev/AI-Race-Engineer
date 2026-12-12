@@ -136,7 +136,7 @@ class ProfileStore:
                            'deleted_profile_id TEXT NOT NULL, sha256 TEXT NOT NULL)')
                 # Backward-compatible optional UI metadata; existing identities stay intact.
                 db.execute('CREATE TABLE IF NOT EXISTS profile_metadata ('
-                           'profile_id TEXT PRIMARY KEY REFERENCES profiles(profile_id), '
+                           'profile_id TEXT PRIMARY KEY REFERENCES profiles(profile_id) ON DELETE CASCADE, '
                            'imported_at TEXT, updated_at TEXT, source_created_at TEXT)')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
