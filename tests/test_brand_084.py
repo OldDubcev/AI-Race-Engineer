@@ -37,7 +37,7 @@ class BrandingTests(unittest.TestCase):
     def test_windows_version_resources_include_explorer_details(self):
         with tempfile.TemporaryDirectory() as tmp:
             for filename, version in (
-                ('AI Race Launcher.exe', '1.8.0'),
+                ('AI Race Launcher.exe', '1.8.1'),
                 ('AI Race Engineer.exe', '0.8.4'),
             ):
                 target = build_version_file(
