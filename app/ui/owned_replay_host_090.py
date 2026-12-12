@@ -90,8 +90,11 @@ class OwnedReplayHost090:
         sources = self.sources()
         self._paths = tuple(path for _, path in sources)
         choices = [f"{i + 1:02d} / {title}" for i, (title, _) in enumerate(sources)]
-        selected = tk.StringVar(master=frame)
-        dropdown = ttk.Combobox(frame, textvariable=selected, values=choices,
+        # Keep selection owned by the Combobox itself. An unreferenced
+        # temporary StringVar would be garbage-collected when this factory
+        # returns, unset its Tcl variable and silently reset current() to -1
+        # (observed on real Windows Tk); the Open button would do nothing.
+        dropdown = ttk.Combobox(frame, values=choices,
                                 state="readonly", width=64)
         dropdown.pack(fill="x", pady=(0, 12))
         if choices:
