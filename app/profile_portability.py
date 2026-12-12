@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import time
 import uuid
 import zipfile
 
@@ -51,7 +52,17 @@ def _backup(source, target):
         with contextlib.closing(sqlite3.connect(source.resolve().as_uri()+'?mode=ro',
                                                uri=True, timeout=15)) as src:
             with contextlib.closing(sqlite3.connect(target, timeout=15)) as dst:
-                src.backup(dst)
+                started = time.monotonic()
+
+                def bounded_progress(status, remaining, total):
+                    # Active SQLite writers can prevent a backup from finishing.
+                    # Never leave the user staring at an endless compression stage.
+                    if time.monotonic() - started > 120:
+                        raise PortabilityError(
+                            'Резервное копирование гонки заняло более двух минут. '
+                            'Завершите запись текущей сессии, закройте другие '
+                            'программы, работающие с SQLite, и повторите экспорт.')
+                src.backup(dst, pages=256, progress=bounded_progress, sleep=0.1)
     except sqlite3.Error as exc:
         raise PortabilityError('Не удалось создать безопасную SQLite-копию') from exc
     _verify_sqlite(target)
