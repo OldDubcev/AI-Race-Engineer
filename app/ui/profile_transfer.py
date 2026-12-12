@@ -1,5 +1,7 @@
-"""Profile data actions: explicit ownership and portable archive controls."""
+"""Profile ZIP dialogs: run large SQLite operations off the Tk event thread."""
 import pathlib
+import queue
+import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -7,6 +9,76 @@ from profile_portability import (PortabilityError, export_profile_archive,
                                  import_profile_archive, inspect_profile_archive)
 from profiles import ProfileError
 from ui.theme import COLORS
+
+
+def _run_transfer(parent, title, action):
+    """Wait in Tk's responsive modal loop, never calling Tk from a worker.
+
+    The progress bar is intentionally indeterminate: backup, checksum and zlib
+    do not report a reliable overall percentage, especially for large races.
+    """
+    dialog = tk.Toplevel(parent)
+    dialog.title(title)
+    dialog.geometry('510x200')
+    dialog.minsize(480, 190)
+    dialog.resizable(False, False)
+    dialog.configure(bg=COLORS['background'])
+    dialog.transient(parent)
+    dialog.protocol('WM_DELETE_WINDOW', lambda: None)
+    tk.Label(dialog, text=title.upper(), bg=COLORS['background'],
+             fg=COLORS['blue'], font=('Segoe UI', 12, 'bold')).pack(
+                 anchor='w', padx=25, pady=(20, 8))
+    stage = tk.StringVar(value='Подготовка операции…')
+    tk.Label(dialog, textvariable=stage, bg=COLORS['background'],
+             fg=COLORS['text'], font=('Segoe UI', 10),
+             wraplength=450, justify='left').pack(
+                 anchor='w', padx=25, pady=(0, 10))
+    bar = ttk.Progressbar(dialog, mode='indeterminate')
+    bar.pack(fill='x', padx=25, pady=(0, 12))
+    bar.start(12)
+    tk.Label(dialog, text='Исходные гонки не изменяются. Не закрывайте программу.',
+             bg=COLORS['background'], fg=COLORS['muted'],
+             font=('Segoe UI', 9)).pack(anchor='w', padx=25)
+    messages = queue.Queue()
+    result = {'value': None, 'error': None}
+
+    def worker():
+        try:
+            value = action(lambda text: messages.put(('stage', str(text))))
+            messages.put(('done', value))
+        except Exception as exc:
+            messages.put(('error', exc))
+
+    def poll():
+        finished = False
+        while True:
+            try:
+                kind, value = messages.get_nowait()
+            except queue.Empty:
+                break
+            if kind == 'stage':
+                stage.set(value)
+            elif kind == 'done':
+                result['value'] = value
+                finished = True
+            elif kind == 'error':
+                result['error'] = value
+                finished = True
+        if finished:
+            bar.stop()
+            dialog.destroy()
+        elif dialog.winfo_exists():
+            dialog.after(100, poll)
+
+    dialog.grab_set()
+    dialog.after(100, poll)
+    threading.Thread(target=worker, daemon=True, name='ARE-profile-transfer').start()
+    parent.wait_window(dialog)
+    if parent.winfo_exists():
+        parent.grab_set()
+    if result['error'] is not None:
+        raise result['error']
+    return result['value']
 
 
 def export_pilot(parent, store, profile_id):
@@ -21,19 +93,22 @@ def export_pilot(parent, store, profile_id):
     if not path:
         return
     try:
-        count = export_profile_archive(store, profile_id, path)
+        count = _run_transfer(
+            parent, 'Экспорт профиля',
+            lambda progress: export_profile_archive(
+                store, profile_id, path, progress=progress))
         messagebox.showinfo('Профиль экспортирован',
                             f'Пилот: {who.pilot_name}\nИнженер: {who.engineer_name}\n'
                             f'Записей в архиве: {count}\n\n'
                             'Архив включает личные данные и не зашифрован. '
                             'Храните его в безопасном месте.',
                             parent=parent)
-    except (OSError, PortabilityError, ValueError) as exc:
+    except (OSError, PortabilityError, ProfileError, ValueError) as exc:
         messagebox.showerror('Экспорт профиля', str(exc), parent=parent)
 
 
 def import_pilot(parent, store):
-    """Offer three explicit identity policies; never infer by pilot display name."""
+    """Preview identity and offer preserve/copy/merge before a background transfer."""
     path = filedialog.askopenfilename(
         parent=parent, filetypes=[('Архив профиля AI Race Engineer', '*.zip')])
     if not path:
@@ -86,13 +161,19 @@ def import_pilot(parent, store):
 
     def apply():
         try:
-            result = import_profile_archive(
-                store, path, mode=mode.get(),
-                target_profile_id=person.profile_id if mode.get() == 'merge' else None)
+            selected_mode = mode.get()
+            result = _run_transfer(
+                dialog, 'Импорт профиля',
+                lambda progress: import_profile_archive(
+                    store, path, mode=selected_mode,
+                    target_profile_id=(person.profile_id if selected_mode == 'merge'
+                                       else None), progress=progress))
             choice['result'] = result
             dialog.destroy()
+            label = store.get(result['profile_id']).pilot_name
             messagebox.showinfo(
                 'Импорт завершён',
+                f'Профиль: {label}\n'
                 f'Добавлено записей: {result["imported"]}\n'
                 f'Повторов пропущено: {result["duplicates"]}\n'
                 'Ни один существующий файл не заменён.',
