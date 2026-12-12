@@ -38,7 +38,7 @@ def migrate():
     for name in ('app','previous'):
         p=BASE/name
         if (p/'version.json').exists():
-            m=json.loads((p/'version.json').read_text()); f={n:(p/n).read_bytes() for n in m['sha256']}
+            m=json.loads((p/'version.json').read_text(encoding='utf-8')); f={n:(p/n).read_bytes() for n in m['sha256']}
             if any(digest(b)!=m['sha256'][n] for n,b in f.items()): raise ValueError('Повреждена установленная версия '+name)
             f['version.json']=(p/'version.json').read_bytes(); key=add(f,m['version'])
             if name=='app' and not ACTIVE.exists(): activate(key)
@@ -53,7 +53,7 @@ def launch(key):
 def schema(key):
     p=LIB/key; m=verify(p)
     if m['legacy']: return None
-    v=json.loads((p/'version.json').read_text())
+    v=json.loads((p/'version.json').read_text(encoding='utf-8'))
     if (v['version'] in ('0.3.0 Acceptance','0.3.0 Acceptance Build 2','0.3.0 Acceptance Build 3','0.3.0 Acceptance Build 4') or re.fullmatch(r'0\.(?:4|5|6|7|8|9|[1-9]\d)\.\d+',v['version'])) and v.get('data_schema',1)==1: return 1
     return None
 
@@ -115,7 +115,7 @@ def release_notes(key):
     return display(v)+'\n\n'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
 
 def main():
-    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Version Manager 1.5 · Auto Update'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
+    migrate(); root=tk.Tk(); root.title('AI Race Engineer — Version Manager 1.5.1 · Auto Update'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
     def label(t): return tk.Label(root,text=t,bg='#101722',fg='#e4edff')
     title=label(''); title.config(font=('Segoe UI',18)); title.pack(pady=12)
     label('Основная версия • общее хранилище').pack()
@@ -156,13 +156,27 @@ def main():
             except Exception as e:online_events.put(('error',str(e)))
         threading.Thread(target=task,daemon=True).start()
         online_status.set('GitHub: проверка...' if action=='check' else 'GitHub: скачивание и проверка подписи...')
+    poll_task={'id':None}
+    closing={'value':False}
+    def shutdown():
+        if closing['value']:return
+        closing['value']=True
+        task_id=poll_task['id']
+        if task_id is not None:
+            try:root.after_cancel(task_id)
+            except tk.TclError:pass
+            poll_task['id']=None
+        try:root.destroy()
+        except tk.TclError:pass
+    root.protocol('WM_DELETE_WINDOW',shutdown)
     def spawn_worker(*args):
         worker=BASE/'update_worker.py'
         if not worker.exists():raise ValueError('Не найден независимый установщик')
         subprocess.Popen([sys.executable,str(worker),*map(str,args)],cwd=BASE)
-        root.destroy()  # Releases manager.lock; independent worker performs the swap.
+        shutdown()  # Releases manager.lock; independent worker performs the swap.
     available={'release':None}
     def poll_online():
+        if closing['value']:return
         try:
             while True:
                 kind,data=online_events.get_nowait();busy['value']=False
@@ -182,11 +196,14 @@ def main():
                     pkg,mf,tag=data
                     online_status.set('Подпись проверена. Перезапуск для установки '+tag)
                     spawn_worker('--apply',BASE,pkg,mf,tag)
+                    return  # The root was destroyed; no callbacks may touch it.
         except queue.Empty:pass
-        if root.winfo_exists():root.after(160,poll_online)
+        if not closing['value']:
+            try:poll_task['id']=root.after(160,poll_online)
+            except tk.TclError:pass
     button('Проверить наличие обновлений (GitHub)',lambda:start_worker('check'))
     button('Откатить последнее онлайн-обновление',lambda:spawn_worker('--rollback',BASE))
-    root.after(160,poll_online)
+    poll_task['id']=root.after(160,poll_online)
     status=BASE/'update_status.json'
     if status.exists():
         try:
