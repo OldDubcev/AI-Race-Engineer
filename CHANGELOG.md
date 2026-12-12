@@ -1,3 +1,16 @@
+## v0.8.4 — ARE Quality of Life & Identity (grouped feature release)
+
+- FEAT-005: Replay bookmarks create/rename/seek/delete, safe sidecar storage and compatible v3 ZIP export/import only for bookmarks.
+- FEAT-006: verified last completed lap time and tyre compound, indexed LIVE/Replay navigation, no guessed fuel/ERS.
+- FEAT-007: passive UDP LIVE / WAITING / LOST / REPLAY with bounded packet freshness/rate.
+- FEAT-008: session/circuit metadata from documented 2026 UDP packet if available; unknown for missing/unsupported, bounded legacy lookups.
+- FEAT-009/010: subtle premium graphite/icy-blue ARE Precision Monogram with original SVG and Windows multi-size embedded ICO.
+- BUG-012: suppress flashing gh.exe child windows when checking updates and sending bug reports.
+- FEAT-003: user-controlled screenshot paste from Windows clipboard, preview/offline REPORT persistence/private authenticated GitHub branch upload, no hidden transmission.
+- FEAT-004: bounded allowlisted event diagnostic snapshot, preview, opt-out and explicit user consent, without SQLite/raw game data.
+- **Compatibility:** bundled runtime needs new Launcher v1.8.0, manually unpack full ZIP once; self-update of frozen Launcher binary FEAT-001 remains open. Stable v0.8.3 stays available for rollback.
+- Linux+Windows integration and EXE smoke; real Windows/PS5 user acceptance still pending after installed build. Never mark untested checks PASS.
+
 ## v0.8.3 — BUG-014 Ctrl+A selection hotfix (released; user acceptance pending)
 
 - BUG-014: Ctrl+A selects all existing text in all report fields, with both Russian and English keyboard layouts. Right-click “Выделить всё” shares the same behavior; disabled fields remain protected.
