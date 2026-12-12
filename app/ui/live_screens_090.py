@@ -74,42 +74,130 @@ class RaceControl090(tk.Frame):
 
 
 class Peloton090(tk.Frame):
-    COLUMNS=("pos","name","lap","gap","leader","last","tyre","age")
-    HEADINGS=("P","Пилот","Круг","До впереди","До лидера",
-              "Круг, время","Шины","Возраст")
-    def __init__(self,master):
-        super().__init__(master,bg=BG)
-        tk.Label(self,text="LIVE TIMING  /  ПЕЛОТОН",fg=FG,bg=BG,
-                 font=("Segoe UI",18,"bold"),anchor="w").pack(
-                     fill="x",pady=(5,12))
-        self.state=tk.Label(self,text="Ожидание UDP",fg=MUTED,bg=BG,
-                            anchor="w",font=("Segoe UI",11))
-        self.state.pack(fill="x",pady=(0,10))
-        self.tree=ttk.Treeview(self,columns=self.COLUMNS,show="headings",
-                               selectmode="none",height=14)
-        for key,title in zip(self.COLUMNS,self.HEADINGS):
-            self.tree.heading(key,text=title)
-            self.tree.column(key,width=165 if key=="name" else 85,anchor="w",
-                             stretch=key=="name")
-        self.tree.pack(fill="both",expand=True)
-        self.tree.tag_configure("player",background=PALETTE["accent_soft"])
+    """Live classified timing; stable car identity across reordered frames."""
 
-    def render(self,model,*,simulated=False):
-        self.tree.delete(*self.tree.get_children())
-        if model.get("source")!="live-f1-25":
-            self.state.configure(text="СИМУЛЯЦИЯ · нет тестовых данных пелотона"
-                                 if simulated else "Нет подтверждённых данных пелотона")
+    COLUMNS = ("pos", "name", "lap", "gap", "leader", "last", "tyre", "age")
+    HEADINGS = ("P", "Пилот", "Круг", "До впереди", "До лидера",
+                "Круг, время", "Шины", "Возраст")
+
+    def __init__(self, master):
+        super().__init__(master, bg=BG)
+        tk.Label(self, text="LIVE TIMING  /  ПЕЛОТОН",
+                 fg=FG, bg=BG, font=("Segoe UI", 18, "bold"),
+                 anchor="w").pack(fill="x", pady=(5, 12))
+        self.state = tk.Label(self, text="Ожидание UDP", fg=MUTED, bg=BG,
+                              anchor="w", font=("Segoe UI", 11))
+        self.state.pack(fill="x", pady=(0, 10))
+        self._session = None
+        self._items = {}
+        self._details = {}
+        style = ttk.Style(self)
+        # Namespaced: do not modify native Treeview defaults used elsewhere.
+        style.configure("ARE090.Treeview", background=SURFACE,
+                        fieldbackground=SURFACE, foreground=FG,
+                        rowheight=27, borderwidth=0,
+                        font=("Segoe UI", 10))
+        style.configure("ARE090.Treeview.Heading",
+                        background=PALETTE["surface_raised"],
+                        foreground=FG, font=("Segoe UI", 10, "bold"),
+                        relief="flat")
+        style.map("ARE090.Treeview",
+                  background=[("selected", PALETTE["accent_soft"])],
+                  foreground=[("selected", FG)])
+        wrap = tk.Frame(self, bg=SURFACE, highlightthickness=1,
+                        highlightbackground=PALETTE["divider"])
+        wrap.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(wrap, columns=self.COLUMNS, show="headings",
+                                 selectmode="browse", height=14,
+                                 style="ARE090.Treeview")
+        for key, title in zip(self.COLUMNS, self.HEADINGS):
+            self.tree.heading(key, text=title)
+            self.tree.column(key, width=190 if key == "name" else 92,
+                             anchor="w", stretch=key == "name")
+        scrollbar = ttk.Scrollbar(wrap, orient="vertical",
+                                  command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.tag_configure("player", background=PALETTE["accent_soft"])
+        self.details_label = tk.Label(self, text="Выберите пилота в таблице",
+                                      fg=MUTED, bg=BG, anchor="w",
+                                      font=("Segoe UI", 10),
+                                      pady=9)
+        self.details_label.pack(fill="x")
+        self.tree.bind("<<TreeviewSelect>>", self._on_select)
+
+    def _on_select(self, _event=None):
+        selection = self.tree.selection()
+        if not selection:
+            self.details_label.configure(text="Выберите пилота в таблице")
             return
-        rows=model.get("peloton",())
-        self.state.configure(text=(f"СИМУЛЯЦИЯ · синтетические участники: {len(rows)}"
-                                   if simulated else
-                                   f"LIVE · подтверждённые участники: {len(rows)}"))
-        for item in rows:
-            self.tree.insert("", "end",
-                values=(item["pos"],item["name"],item["lap"],item["gap"],
-                        item["leader"],item["last"],item["tyre"],
-                        item["age"] if item["age"] is not None else "—"),
-                tags=("player",) if item["player"] else ())
+        item = self._details.get(selection[0])
+        if item is None:
+            self.details_label.configure(text="Нет данных выбранного пилота")
+            return
+        driver = item["name"]
+        self.details_label.configure(
+            text=(f'{driver} · P{item["pos"]} · круг {item["lap"]} · '
+                  f'до лидера {item["leader"]} · {item["tyre"]} · '
+                  f'возраст {item["age"] if item["age"] is not None else "—"} кр.'))
+
+    def render(self, model, *, simulated=False):
+        if model.get("source") != "live-f1-25":
+            self.state.configure(
+                text="СИМУЛЯЦИЯ · нет тестовых данных пелотона"
+                if simulated else "Нет подтверждённых данных пелотона")
+            self._session = None
+            self._details.clear()
+            for iid in self.tree.get_children():
+                self.tree.delete(iid)
+            self._on_select()
+            return
+
+        rows = model.get("peloton", ())
+        identity = model.get("identity")
+        session = identity[0] if isinstance(identity, (tuple, list)) and identity else None
+        if session != self._session:
+            # Never keep another race's selection, even if car indices match.
+            self._session = session
+            self.tree.selection_remove(*self.tree.selection())
+            self._details.clear()
+            for iid in self.tree.get_children():
+                self.tree.delete(iid)
+        self.state.configure(
+            text=(f"СИМУЛЯЦИЯ · синтетические участники: {len(rows)}"
+                  if simulated else
+                  f"LIVE · подтверждённые участники: {len(rows)}"))
+        selected = self.tree.selection()
+        selected_id = selected[0] if selected else None
+        incoming = set()
+        for index, item in enumerate(rows):
+            # Stable, bounded identity supplied by the validated presenter.
+            car_index = item.get("car_index")
+            if type(car_index) is not int or not 0 <= car_index < 24:
+                continue
+            iid = f"car-{car_index}"
+            incoming.add(iid)
+            values = (item["pos"], item["name"], item["lap"],
+                      item["gap"], item["leader"], item["last"],
+                      item["tyre"], item["age"] if item["age"] is not None else "—")
+            tags = ("player",) if item["player"] else ()
+            if self.tree.exists(iid):
+                if tuple(str(v) for v in self.tree.item(iid, "values")) != tuple(str(v) for v in values):
+                    self.tree.item(iid, values=values, tags=tags)
+                else:
+                    self.tree.item(iid, tags=tags)
+                self.tree.move(iid, "", index)
+            else:
+                self.tree.insert("", index, iid=iid, values=values, tags=tags)
+            self._details[iid] = item
+        for iid in tuple(self.tree.get_children()):
+            if iid not in incoming:
+                self.tree.delete(iid)
+                self._details.pop(iid, None)
+        if selected_id is not None and self.tree.exists(selected_id):
+            self.tree.selection_set(selected_id)
+        self._on_select()
 
 
 class LiveScreens090:
