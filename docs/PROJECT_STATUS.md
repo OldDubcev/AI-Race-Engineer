@@ -1,3 +1,13 @@
+## CURRENT APPROVED SCOPE — v0.8.x QoL & Identity (12 Dec 2026)
+
+- **Latest released, Windows-user-accepted:** v0.8.3 (BUG-014 4/4 PASS). Earlier acceptance v0.8.1 cumulative 16/16, follow-up 8/8; prior v0.7.3 11/11 and v0.7.4 6/6 preserved.
+- **Next grouped release working label:** v0.8.4 (NOT published); tracking [Issue #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) and [Release plan](RELEASE_PLAN_V08_QOL_IDENTITY.md).
+- **New approved Issues:** FEAT-005 [Replay bookmarks #25](https://github.com/OldDubcev/AI-Race-Engineer/issues/25), FEAT-006 [last completed lap #26](https://github.com/OldDubcev/AI-Race-Engineer/issues/26), FEAT-007 [UDP health #27](https://github.com/OldDubcev/AI-Race-Engineer/issues/27), FEAT-008 [library cards #28](https://github.com/OldDubcev/AI-Race-Engineer/issues/28), FEAT-009 [UI polish #29](https://github.com/OldDubcev/AI-Race-Engineer/issues/29), FEAT-010 [brand + ICO #30](https://github.com/OldDubcev/AI-Race-Engineer/issues/30).
+- **Open carryover:** BUG-012 #14, FEAT-003 #15, FEAT-004 #19, FEAT-001 #23 (frozen launcher binary self-update). FEAT-002 #24 shipped and closed. Draft PR #22 contains partial implementation but is not merged/released.
+- **Release rules:** all new bugs/features need permanent BUG-/FEAT- Issue; one meaningful feature-batched release rather than microtags. [Combined acceptance](ACCEPTANCE_V08_QOL_IDENTITY.md), [Brand brief](BRAND_IDENTITY_BRIEF.md), [Issue policy](ISSUE_TRACKING_POLICY.md). The design is strict but friendly and must preserve deployed UI layout.
+- **Non-goals:** Intelligence Dashboard v0.9, setup engineering, local AI and voice are deferred.
+
+---
 ## BUG-014 — Windows user acceptance complete (12 Dec 2026)
 
 - **4/4 PASS**, no errors: Ctrl+A all three fields (Russian + English), Ctrl+V replaces selection exactly once, right-click «Выделить всё». [BUG-014 / Issue #20](https://github.com/OldDubcev/AI-Race-Engineer/issues/20) closed after real user acceptance of v0.8.3.
