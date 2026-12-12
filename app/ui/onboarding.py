@@ -1,4 +1,5 @@
 """Offline pilot/engineer chooser. No racing driver identity is inferred."""
+import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -38,7 +39,39 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
                        font=('Segoe UI', 12), highlightthickness=1,
                        highlightbackground=c['border'], bd=0, exportselection=False)
     names.pack(fill='both', expand=True, padx=30, pady=5)
+    dates_label = tk.Label(dialog, text='Выберите профиль, чтобы увидеть его даты.',
+                           bg=c['background'], fg=c['muted'],
+                           font=('Segoe UI', 9), justify='left', anchor='w',
+                           wraplength=630)
+    dates_label.pack(fill='x', padx=30, pady=(0, 3))
     profiles = []
+
+    def format_date(value):
+        if not value:
+            return 'нет данных'
+        try:
+            return datetime.datetime.fromisoformat(value).astimezone().strftime('%d.%m.%Y %H:%M')
+        except (ValueError, TypeError):
+            return 'нет данных'
+
+    def show_details(_event=None):
+        indices = names.curselection()
+        if not indices:
+            dates_label.configure(text='Нет выбранного профиля.')
+            return
+        person = profiles[indices[0]]
+        dates = store.profile_dates(person.profile_id)
+        parts = [
+            'ID: ' + person.profile_id[:8],
+            'Создан: ' + format_date(dates['created_at']),
+            'Изменён: ' + format_date(dates['updated_at']),
+        ]
+        if dates['imported_at']:
+            parts.append('Импортирован: ' + format_date(dates['imported_at']))
+        if dates['source_created_at']:
+            parts.append('Источник создан: ' + format_date(dates['source_created_at']))
+        dates_label.configure(text='   ·   '.join(parts))
+
 
     def reload(selected_id=None):
         nonlocal profiles
@@ -58,6 +91,7 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
                               if active and p.profile_id == active.profile_id), 0)
             names.selection_set(index)
             names.see(index)
+        show_details()
 
     def selected():
         indices = names.curselection()
@@ -103,7 +137,8 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
                          bg=c['surface'], fg=c['text'],
                          insertbackground=c['text'], relief='flat', bd=8)
         pilot.insert(0, existing.pilot_name if existing else '')
-        pilot.configure(state='disabled' if edit else 'normal')
+        # A visible name can be changed without touching the immutable UUID.
+        pilot.configure(state='normal')
         pilot.pack(fill='x')
 
         tk.Label(form, text='Имя персонального инженера',
@@ -142,8 +177,8 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
         def save():
             try:
                 if edit:
-                    item = store.update_engineer(
-                        existing.profile_id, eng.get(), style.get())
+                    item = store.update_profile_details(
+                        existing.profile_id, pilot.get(), eng.get(), style.get())
                 else:
                     item = store.create(pilot.get(), eng.get(), style.get())
                 reload(item.profile_id)
@@ -328,6 +363,7 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
     ttk.Button(row2, text='Продолжить', style='Primary.TButton',
                command=select).pack(side='right')
     names.bind('<Double-Button-1>', lambda e: select())
+    names.bind('<<ListboxSelect>>', show_details)
 
     reload()
     dialog.grab_set()
