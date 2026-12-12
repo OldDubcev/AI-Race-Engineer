@@ -102,7 +102,7 @@ def project_live(snapshot):
         def gap(key):
             val = _number(info.get(key),0,3_600_000,integer=True)
             return f"+{val/1000:.3f}" if val is not None else "—"
-        peloton.append({"pos":pos,"name":name,"lap":lap,
+        peloton.append({"car_index":idx,"pos":pos,"name":name,"lap":lap,
                         "gap":gap("gap"),"leader":gap("leader"),
                         "last":_time(info.get("lastlap")),
                         "tyre":compound_name,"age":age,
