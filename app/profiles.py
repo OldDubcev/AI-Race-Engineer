@@ -138,6 +138,10 @@ class ProfileStore:
                 db.execute('CREATE TABLE IF NOT EXISTS profile_metadata ('
                            'profile_id TEXT PRIMARY KEY REFERENCES profiles(profile_id) ON DELETE CASCADE, '
                            'imported_at TEXT, updated_at TEXT, source_created_at TEXT)')
+                # Independent display title: not the driver's name or immutable UUID.
+                db.execute('CREATE TABLE IF NOT EXISTS profile_titles ('
+                           'profile_id TEXT PRIMARY KEY REFERENCES profiles(profile_id) '
+                           'ON DELETE CASCADE, title TEXT NOT NULL)')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
 
@@ -164,6 +168,32 @@ class ProfileStore:
         with self._db() as db:
             row = db.execute("SELECT value FROM preferences WHERE key='active_profile'").fetchone()
         return self.get(row[0]) if row else None
+
+    def profile_title(self, profile_id):
+        """Legacy profiles default to pilot name until explicitly titled."""
+        _uuid(profile_id)
+        who = self.get(profile_id)
+        if who is None:
+            raise ProfileError('Профиль не найден')
+        with self._db() as db:
+            row = db.execute('SELECT title FROM profile_titles WHERE profile_id=?',
+                             (profile_id,)).fetchone()
+        return row[0] if row else who.pilot_name
+
+    def set_profile_title(self, profile_id, title):
+        _uuid(profile_id)
+        title = _label(title, 'Название профиля')
+        with self._db() as db, db:
+            if not db.execute('SELECT 1 FROM profiles WHERE profile_id=?',
+                              (profile_id,)).fetchone():
+                raise ProfileError('Профиль не найден')
+            db.execute('INSERT INTO profile_titles(profile_id,title) VALUES (?,?) '
+                       'ON CONFLICT(profile_id) DO UPDATE SET title=excluded.title',
+                       (profile_id, title))
+            db.execute('INSERT INTO profile_metadata(profile_id,updated_at) VALUES (?,?) '
+                       'ON CONFLICT(profile_id) DO UPDATE SET updated_at=excluded.updated_at',
+                       (profile_id, _utc()))
+        return title
 
     def profile_dates(self, profile_id):
         """Read display-only timestamps without changing profile identity."""
@@ -292,6 +322,9 @@ class ProfileStore:
                 'identity': dataclasses.asdict(identity),
                 'sessions': [list(row) for row in sessions],
                 'snapshot_format': 2,
+                'profile_title': db.execute(
+                    'SELECT title FROM profile_titles WHERE profile_id=?',
+                    (profile_id,)).fetchone(),
                 'profile_metadata': db.execute(
                     'SELECT imported_at,updated_at,source_created_at '
                     'FROM profile_metadata WHERE profile_id=?', (profile_id,)
@@ -371,6 +404,12 @@ class ProfileStore:
                 db.execute('INSERT INTO engineers VALUES (?,?,?,?,?)',
                            (identity.engineer_id, profile_id, identity.engineer_name,
                             identity.persona, identity.language))
+                title = payload.get('profile_title')
+                if title is not None:
+                    if not isinstance(title, (tuple, list)) or len(title) != 1:
+                        raise ProfileError('Некорректное название архивного профиля')
+                    db.execute('INSERT INTO profile_titles VALUES (?,?)',
+                               (profile_id, _label(title[0], 'Название профиля')))
                 dates = payload.get('profile_metadata')
                 if dates is not None:
                     if not isinstance(dates, (list, tuple)) or len(dates) != 3:
