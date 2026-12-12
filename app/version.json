@@ -15,7 +15,7 @@
     "profile_portability.py": "fc447a205b5711b1d3ab512f07ca6dfc0cb3d800ee02ee2308b49586d834cdfa",
     "ui/profile_transfer.py": "b29bc8811d66ffc604fcd9641ca7adec754c6505c94d5605152bad2cabf5649a",
     "bug_reports.py": "62a60ce1f0f06eb8fb35ab89ec1570f161a99320c650402e5240441c79ba5e68",
-    "ui/bug_report.py": "8caa0015e3f32a4038de4e85c3b44772e957d61b8340757b2a22b81b4ebf7491",
+    "ui/bug_report.py": "4c72ebd62c98197330c11f9e851c16fa63fd586dd92ee6c622ec338c25da6725",
     "diagnostics.py": "5bc159638f1cb4270d20f4bae6ef5af2bab2dfc10ba0897a15a2ebb333466a49",
     "qol.py": "05a773c8c61d56b1d530f65b91df3d7c51cfc3bf245f41fadfb223ad1ba9c34a",
     "bookmarks.py": "5e4d1a89b191a89616f9dd595a0859b42ab9a52f2722561d0a00da5c2c8bb708",
