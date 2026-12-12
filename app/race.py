@@ -3,8 +3,23 @@ from tkinter import ttk, filedialog, messagebox
 from replay import Archive, load, library, rewind
 from storage import RECORDINGS, export_profile, import_profile
 from strategy import analyse
-import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue
-ROOT=pathlib.Path(__file__).parent
+import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
+ROOT=pathlib.Path(__file__).resolve().parent
+
+def read_app_version(root=ROOT):
+    """Display version from the installed package, never from a hard-coded UI label."""
+    try:
+        data=json.loads((root/'version.json').read_text(encoding='utf-8'))
+        value=data['version']
+        if data.get('product')!='AI Race Engineer' or not isinstance(value,str):
+            raise ValueError('incorrect product/version')
+        if not re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)',value):
+            raise ValueError('invalid version string')
+        return 'v'+value
+    except (OSError,ValueError,TypeError,KeyError):
+        return 'версия не определена'
+
+APP_VERSION=read_app_version()
 SIZES={1:926,2:1399,6:1448,7:1445,10:1133}
 def decode(b):
  if len(b)<29 or b[:2]!=b'\xea\x07' or b[5]!=1:return {}
@@ -38,10 +53,10 @@ if '--test' in sys.argv:
  assert decode(b'')=={}
  sys.exit()
 BG='#0b1019';P='#151e2c';FG='#edf3ff';M='#91a2bc';B='#719aff';G='#55d6a0'
-r=tk.Tk();r.title('AI Race Engineer | v0.4.0');r.geometry('1200x780');r.minsize(940,650);r.configure(bg=BG)
+r=tk.Tk();r.title(f'AI Race Engineer | {APP_VERSION}');r.geometry('1200x780');r.minsize(940,650);r.configure(bg=BG)
 def lab(f,t='',size=11,color=FG,bg=P):return tk.Label(f,text=t,font=('Segoe UI',size),fg=color,bg=bg,anchor='w')
 head=tk.Frame(r,bg=BG);head.pack(fill='x',padx=22,pady=14);lab(head,'AI  /  RACE ENGINEER',24,FG,BG).pack(side='left');status=lab(head,'ОЖИДАНИЕ',12,B,BG);status.pack(side='right')
-lab(r,'RACE CONTROL     /     F1 2026     /     v0.4.0',10,M,BG).pack(fill='x',padx=24)
+lab(r,f'RACE CONTROL     /     F1 2026     /     {APP_VERSION}',10,M,BG).pack(fill='x',padx=24)
 style=ttk.Style();style.theme_use('clam');style.configure('TNotebook',background=BG,borderwidth=0);style.configure('TNotebook.Tab',background=P,foreground=FG,padding=(18,9));style.map('TNotebook.Tab',background=[('selected','#294778')]);style.configure('Treeview',background=P,fieldbackground=P,foreground=FG,rowheight=25,borderwidth=0);style.configure('Treeview.Heading',background='#263650',foreground=FG,font=('Segoe UI',10,'bold'))
 playerbar=tk.Frame(r,bg=P);playerbar.pack(side='bottom',fill='x',padx=18,pady=8)
 nb=ttk.Notebook(r);nb.pack(fill='both',expand=True,padx=18,pady=8)

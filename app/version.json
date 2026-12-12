@@ -1,8 +1,8 @@
 {
   "product": "AI Race Engineer",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "sha256": {
-    "race.py": "3cba04a85e22e62ead42a8364b923bf0fdad6cabdcf648ee4674c126080990fe",
+    "race.py": "5f254123f656fa6549b1e8f0fa0e88d6ef1064ca4c62df1bcebe274c3ac24629",
     "README.txt": "8b4a1e2cf96d23e48678fd66b4fbdabbec84c5e9e41ef667dde17dccb7b2d7a2",
     "storage.py": "dc030f0313a48ea36223982f25a1a90d60d0009febb21b4c3520d942a42e9f9f",
     "QA_REPORT.txt": "731eb4d7e529348f438626dbe9412f0292a4c7f269c2a5649d1d4481679883cf",
@@ -10,5 +10,5 @@
     "strategy.py": "abfd67e2292dc62bf4e976e6cdbcbe48097c85bdf14675fc43c22f79682946f6"
   },
   "data_schema": 1,
-  "release_notes": "Технический релиз для проверки автообновления через закрытый GitHub. Интерфейс и стратегические алгоритмы v0.4.0 без функциональных изменений; обновлён Version Manager."
+  "release_notes": "Исправлено отображение версии: заголовок приложения и Race Control теперь читают номер из version.json. Данные и стратегические алгоритмы не изменены."
 }

@@ -61,7 +61,8 @@ def log(msg):
     with (BASE/'operations.log').open('a',encoding='utf-8') as f: f.write(datetime.datetime.now().isoformat(timespec='seconds')+' '+msg+'\n')
 
 def display(v):
-    return {"0.3.0 Acceptance":"v0.3.0","0.3.0 Acceptance Build 2":"v0.3.1","0.3.0 Acceptance Build 3":"v0.3.2","0.3.0 Acceptance Build 4":"v0.3.3","0.4.0":"v0.4.0"}.get(v,v)
+    mapped={"0.3.0 Acceptance":"v0.3.0","0.3.0 Acceptance Build 2":"v0.3.1","0.3.0 Acceptance Build 3":"v0.3.2","0.3.0 Acceptance Build 4":"v0.3.3"}.get(v,v)
+    return 'v'+mapped if re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)',mapped) else mapped
 
 def sortkey(v):
     v=display(v)
