@@ -9,6 +9,8 @@
 - Frozen Launcher binary self-update (FEAT-001) remains an open separate feature; do not claim this capability in v0.8.4.
 - Follow [release notes](docs/release-notes/v0.8.4.md), [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31), and [Windows acceptance](docs/ACCEPTANCE_V08_QOL_IDENTITY.md). CI is not a substitute for real user PASS.
 
+**Windows EXE metadata follow-up (post-v0.8.4):** The released Launcher 1.8.0 EXE does not populate File Description, File Version, Product Name or copyright in Windows Explorer properties. A proposed next-build fix adds native VERSIONINFO to Launcher and Race Control, with Windows CI assertions. This does **not** change the published v0.8.4 assets, the signing model or user data. The ARE icon is already requested from PyInstaller; Explorer's Python-looking icon needs a rebuilt-EXE check before attributing it to icon cache or packaging.
+
 ---
 
 ## CURRENT STATUS — 12 December 2026
