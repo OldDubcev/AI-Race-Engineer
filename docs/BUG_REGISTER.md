@@ -37,6 +37,25 @@
 
 - **FEAT-004:** **лёгкий и конкретный** диагностический отчёт: версия/контекст операции, ошибка и короткий стек, последние релевантные события, отдельные показатели UDP/Replay; ограничение **100 КиБ на диагностический текст**, обрезка старых событий при превышении. **Запрещены целые SQLite, полные гонки и телеметрия, полные логи, дампы, архивы, реальные UUID и секреты**. Локальный предпросмотр и явное согласие на отправку. Скриншот FEAT-003 — отдельное необязательное и ограниченное по размеру вложение. [Issue #19](https://github.com/OldDubcev/AI-Race-Engineer/issues/19). Не реализовано, не BUG.
 
+## Единый каталог функций и релиза (GitHub Issues)
+
+Функция регистрируется **отдельной GitHub Issue с неизменным FEAT-NNN**; задача по релизу [#31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) служит только агрегатором. Новое требование, не подходящее под уже зарегистрированную функцию, получает следующий свободный FEAT-код после сверки Issues. **Следующий резервируемый FEAT-011** (перед использованием проверить текущее состояние GitHub).
+
+| Код | Issue | Статус / этап |
+|---|---|---|
+| FEAT-001 | [#23](https://github.com/OldDubcev/AI-Race-Engineer/issues/23) | Часть Launcher реализована; бинарный self-update, восстановление и откат — открыто |
+| FEAT-002 | [#24](https://github.com/OldDubcev/AI-Race-Engineer/issues/24) | Принято и закрыто: форма ошибок, REPORT-очередь, приватная GitHub отправка |
+| FEAT-003 | [#15](https://github.com/OldDubcev/AI-Race-Engineer/issues/15) | Открыто: картинки из Windows «Ножниц» по Ctrl+V, превью и приватная доставка |
+| FEAT-004 | [#19](https://github.com/OldDubcev/AI-Race-Engineer/issues/19) | Открыто: компактная событийная диагностика (первый небольшой срез в PR #22) |
+| FEAT-005 | [#25](https://github.com/OldDubcev/AI-Race-Engineer/issues/25) | Открыто: ручные Replay-закладки |
+| FEAT-006 | [#26](https://github.com/OldDubcev/AI-Race-Engineer/issues/26) | Открыто: фактическая сводка последнего завершённого круга |
+| FEAT-007 | [#27](https://github.com/OldDubcev/AI-Race-Engineer/issues/27) | Открыто: UDP-монитор здоровья соединения |
+| FEAT-008 | [#28](https://github.com/OldDubcev/AI-Race-Engineer/issues/28) | Открыто: метаданные карточек библиотеки |
+| FEAT-009 | [#29](https://github.com/OldDubcev/AI-Race-Engineer/issues/29) | Открыто: аккуратная доработка строгого, но дружелюбного интерфейса |
+| FEAT-010 | [#30](https://github.com/OldDubcev/AI-Race-Engineer/issues/30) | Открыто: оригинальная айдентика, логотип и Windows ICO |
+
+Документы: [план следующего релиза](RELEASE_PLAN_V08_QOL_IDENTITY.md), [общая приёмка](ACCEPTANCE_V08_QOL_IDENTITY.md), [политика Issues](ISSUE_TRACKING_POLICY.md), [бриф айдентики](BRAND_IDENTITY_BRIEF.md). **Номер рабочего релиза v0.8.4 не означает его готовности.** Сохранённая ранее политика группировки изменений действует: новые версии только с содержательной функциональностью, кроме критичных hotfix.
+
 ## Подтверждённое испытание FEAT-002
 
 - [Issue #17](https://github.com/OldDubcev/AI-Race-Engineer/issues/17), REPORT-5E82DB11A161: тестовый отчёт дошёл до приватного GitHub Issues, не создал дубликат при повторе; закрыт как **тест**, без назначения BUG-кода.
