@@ -62,6 +62,8 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
         person = profiles[indices[0]]
         dates = store.profile_dates(person.profile_id)
         parts = [
+            'Профиль: ' + store.profile_title(person.profile_id),
+            'Пилот: ' + person.pilot_name,
             'ID: ' + person.profile_id[:8],
             'Создан: ' + format_date(dates['created_at']),
             'Изменён: ' + format_date(dates['updated_at']),
@@ -81,7 +83,7 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
         for person in profiles:
             marker = '●  ' if active and person.profile_id == active.profile_id else '   '
             names.insert('end',
-                         f'{marker}{person.pilot_name}     •     инженер: '
+                         f'{marker}{store.profile_title(person.profile_id)}     •     пилот: {person.pilot_name}     •     инженер: '
                          f'{person.engineer_name}  [{person.persona}]')
         if profiles:
             index = next((i for i, p in enumerate(profiles)
@@ -121,7 +123,7 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
             return
         win = tk.Toplevel(dialog)
         win.title('Инженер / Настройка')
-        win.geometry('515x460')
+        win.geometry('515x530')
         win.resizable(False, False)
         win.transient(dialog)
         win.configure(bg=c['background'])
@@ -131,8 +133,17 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
         tk.Label(form, text='НОВЫЙ ПРОФИЛЬ' if not edit else 'НАСТРОЙКИ ИНЖЕНЕРА',
                  bg=c['background'], fg=c['blue'],
                  font=('Segoe UI', 10, 'bold')).pack(anchor='w')
-        tk.Label(form, text='Имя пилота', bg=c['background'], fg=c['muted']).pack(
-            anchor='w', pady=(10, 2))
+        tk.Label(form, text='Название профиля (например, TOP F1 Career)',
+                 bg=c['background'], fg=c['muted']).pack(anchor='w', pady=(10, 2))
+        profile_title = tk.Entry(form, font=('Segoe UI', 12),
+                                 bg=c['surface'], fg=c['text'],
+                                 insertbackground=c['text'], relief='flat', bd=8)
+        profile_title.insert(0, store.profile_title(existing.profile_id) if existing else '')
+        profile_title.pack(fill='x')
+
+        tk.Label(form, text='Имя пилота (не название профиля)',
+                 bg=c['background'], fg=c['muted']).pack(
+            anchor='w', pady=(9, 2))
         pilot = tk.Entry(form, font=('Segoe UI', 12),
                          bg=c['surface'], fg=c['text'],
                          insertbackground=c['text'], relief='flat', bd=8)
@@ -178,9 +189,11 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
             try:
                 if edit:
                     item = store.update_profile_details(
-                        existing.profile_id, pilot.get(), eng.get(), style.get())
+                        existing.profile_id, pilot.get(), eng.get(), style.get(),
+                        profile_title.get())
                 else:
-                    item = store.create(pilot.get(), eng.get(), style.get())
+                    item = store.create(pilot.get(), eng.get(), style.get(),
+                                        profile_title.get() or pilot.get())
                 reload(item.profile_id)
                 win.destroy()
             except (ProfileError, ValueError) as exc:

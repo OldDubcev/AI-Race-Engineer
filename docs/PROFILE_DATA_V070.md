@@ -28,6 +28,13 @@ Files are fully staged and validated before the profile registry is changed. New
 
 **What an archive does not include:** other users' data, all-unassigned Legacy races, original game save files, GPU models, cached application releases or paid account credentials. For full disaster recovery, back up the entire `Data` folder separately.
 
+## v0.7.3 candidate: independent profile titles and Replay responsiveness
+
+- Separate **profile title** from **human pilot name** and engineer name. Store optional profile_titles in the registry; old profiles default to pilot name, all UUIDs stay unchanged. Do not infer game-driver identity from the profile title.
+- Export format **are-profile-v2** adds `profile_title` to manifest; imported v1 archives remain supported and default title to pilot name. New v2 ZIPs are not necessarily readable by old v0.7.2 applications.
+- Main Replay load and ZIP operations (Replay / Legacy import-export) reuse the Tk-safe worker/progress modal. Only UI thread updates widgets.
+- Current package includes pilot and engineer metadata and all owned/attached recordings, **not an engineer advice log or long-term AI memory**, which does not yet exist. Do not misrepresent the ZIP as containing those future features.
+
 ## v0.7.2 candidate: transfer responsiveness and profile clarity
 
 - Personal ZIP export/import use a worker thread and a modal stage dialog with an indeterminate progressbar, not a fictional percentage. The Tk thread only polls a queue; no Tk calls from the worker.

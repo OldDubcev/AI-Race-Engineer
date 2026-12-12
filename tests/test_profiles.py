@@ -69,6 +69,19 @@ class ProfileIdentityTests(unittest.TestCase):
                          initial['created_at'])
         self.assertEqual(self.legacy_db.read_bytes(),self.legacy_bytes)
 
+    def test_profile_title_and_pilot_are_independent(self):
+        who=self.store.create('Никита','Владимир',profile_title='TOP F1 Career')
+        self.assertEqual(self.store.profile_title(who.profile_id),'TOP F1 Career')
+        self.assertEqual(who.pilot_name,'Никита')
+        edited=self.store.update_profile_details(
+            who.profile_id,'Никита','Владимир','живой','Championship 2027')
+        self.assertEqual(edited.pilot_name,'Никита')
+        self.assertEqual(self.store.profile_title(who.profile_id),'Championship 2027')
+        self.store.delete_profile(who.profile_id,'Никита')
+        restored=self.store.restore_profile(who.profile_id)
+        self.assertEqual(restored.profile_id,who.profile_id)
+        self.assertEqual(self.store.profile_title(who.profile_id),'Championship 2027')
+
     def test_does_not_inherit_vladimir_into_new_profile(self):
         a=self.store.create('Никита','Владимир')
         b=self.store.create('Олег','Алекс')

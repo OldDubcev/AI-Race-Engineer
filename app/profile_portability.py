@@ -19,9 +19,10 @@ import tempfile
 import uuid
 import zipfile
 
-from profiles import Identity, PERSONAS, ProfileError, _uuid, _utc
+from profiles import Identity, PERSONAS, ProfileError, _uuid, _utc, _label
 
-ARCHIVE_FORMAT = 'are-profile-v1'
+ARCHIVE_FORMAT = 'are-profile-v2'
+LEGACY_ARCHIVE_FORMAT = 'are-profile-v1'
 MAX_FILES = 400
 MAX_RECORDING = 1024 * 1024 * 1024  # 1 GiB per SQLite recording
 MAX_TOTAL = 5 * 1024 * 1024 * 1024  # 5 GiB expanded
@@ -149,6 +150,7 @@ def export_profile_archive(store, profile_id, target, progress=None):
         with tempfile.TemporaryDirectory(prefix='are-profile-export-') as tmp:
             manifest = {
                 'format': ARCHIVE_FORMAT, 'profile': dataclasses.asdict(person),
+                'profile_title': store.profile_title(profile_id),
                 'exported_at': _utc(), 'records': [],
             }
             with zipfile.ZipFile(temp_output, 'w', compression=zipfile.ZIP_DEFLATED,
@@ -206,9 +208,18 @@ def _inspect_archive(source):
             if info.file_size > 256*1024:
                 raise PortabilityError('Манифест слишком большой')
             data = json.loads(z.read('manifest.json'))
-            if (not isinstance(data, dict) or set(data) !=
-                    {'format', 'profile', 'exported_at', 'records'} or
-                    data['format'] != ARCHIVE_FORMAT or not isinstance(data['records'], list)):
+            if not isinstance(data, dict) or not isinstance(data.get('records'), list):
+                raise PortabilityError('Неподдерживаемый формат архива')
+            if data.get('format') == ARCHIVE_FORMAT:
+                if set(data) != {'format', 'profile', 'profile_title',
+                                 'exported_at', 'records'}:
+                    raise PortabilityError('Неверные поля архива профиля')
+                title = _label(data['profile_title'], 'Название профиля')
+            elif data.get('format') == LEGACY_ARCHIVE_FORMAT:
+                if set(data) != {'format', 'profile', 'exported_at', 'records'}:
+                    raise PortabilityError('Неверные поля старого архива')
+                title = None
+            else:
                 raise PortabilityError('Неподдерживаемый формат архива')
             person = Identity(**data['profile'])
             _uuid(person.profile_id)
@@ -234,7 +245,7 @@ def _inspect_archive(source):
                     not isinstance(item['session'], list) or len(item['session']) != 10
                     or item['session'][1] != person.profile_id):
                     raise PortabilityError('Некорректное владение в манифесте')
-            return person, records
+            return person, records, (title or person.pilot_name)
     except (OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError,
             UnicodeDecodeError, sqlite3.Error) as exc:
         if isinstance(exc, PortabilityError):
@@ -244,7 +255,7 @@ def _inspect_archive(source):
 
 def inspect_profile_archive(source):
     """Display identity and count before making a user-controlled import choice."""
-    person, records = _inspect_archive(source)
+    person, records, _title = _inspect_archive(source)
     return person, len(records)
 
 
@@ -258,7 +269,7 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
     if mode not in ('preserve', 'copy', 'merge'):
         raise PortabilityError('Неизвестный режим импорта')
     _report(progress, 'Проверка структуры архива…')
-    original, records = _inspect_archive(source)
+    original, records, archive_title = _inspect_archive(source)
     source = pathlib.Path(source)
     if not source.is_file() or source.is_symlink():
         raise PortabilityError('Файл ZIP не найден')
@@ -306,13 +317,20 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                 if mode != 'merge':
                     now = _utc()
                     label = original.pilot_name
+                    title = archive_title
                     created_at = original.created_at
                     if mode == 'copy':
-                        taken = [row[0] for row in db.execute('SELECT pilot_name FROM profiles')]
-                        label = _unique_copy_name(label, taken)
+                        taken = [row[0] for row in db.execute(
+                            'SELECT t.title FROM profile_titles t '
+                            'UNION SELECT p.pilot_name FROM profiles p '
+                            'WHERE NOT EXISTS(SELECT 1 FROM profile_titles t '
+                            'WHERE t.profile_id=p.profile_id)')]
+                        title = _unique_copy_name(title, taken)
                         created_at = now
                     db.execute('INSERT INTO profiles VALUES (?,?,?)',
                                (profile_id, label, created_at))
+                    db.execute('INSERT INTO profile_titles VALUES (?,?)',
+                               (profile_id, title))
                     db.execute('INSERT INTO engineers VALUES (?,?,?,?,?)',
                                (engineer_id, profile_id, original.engineer_name,
                                 original.persona, original.language))

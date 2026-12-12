@@ -6,6 +6,7 @@ from strategy import analyse
 from profiles import ProfileStore, ProfileError
 from ui.theme import configure_theme, header, identity_text, COLORS
 from ui.onboarding import choose_profile
+from ui.profile_transfer import run_operation
 import bisect,socket,struct,time,json,pathlib,sys,csv,os,threading,queue,re
 ROOT=pathlib.Path(__file__).resolve().parent
 
@@ -162,7 +163,10 @@ def open_replay(path=None):
   permitted.update(p.resolve() for p in profile_store.unassigned_legacy())
   if path.resolve() not in permitted:
    messagebox.showerror('Replay','Эта Legacy-запись принадлежит другому профилю.');return
- try:rows=load(path,True)
+ try:
+  rows=run_operation(r,'Загрузка гонки Replay',lambda progress: (
+   progress('Чтение и очистка временной шкалы, обработка Flashback…'),
+   load(path,True))[1])
  except Exception as e:messagebox.showerror('Race Replay',str(e));return
  if not rows:messagebox.showinfo('Race Replay','В записи нет кадров');return
  replay_path=path;replay_rows=rows;replay_times=[x[0] for x in rows];replay_name=next((x[1].split(' | ')[0] for x in choices if x[0]==pathlib.Path(path)),pathlib.Path(path).stem);replay_active=True;playing=True
@@ -192,10 +196,18 @@ def advance():
 def export():
  import zipfile
  if not replay_path:return
- if archive.db:archive.db.commit()
+ if archive.db and pathlib.Path(replay_path)==archive.path:
+  messagebox.showwarning('Replay','Нельзя экспортировать незавершённую текущую запись.');return
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
  if p:
-  with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED) as z:z.write(replay_path,pathlib.Path(replay_path).name)
+  try:
+   def make_zip(progress):
+    progress('Подготовка ZIP текущей записи…')
+    with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+     z.write(replay_path,pathlib.Path(replay_path).name)
+    progress('Проверка завершения экспорта…')
+   run_operation(r,'Экспорт записи Replay',make_zip)
+  except Exception as exc:messagebox.showerror('Экспорт Replay',str(exc))
 ttk.Button(replay_tab,text='▶ Смотреть гонку',command=open_replay).pack(fill='x',padx=20,pady=12)
 selection.bind('<Return>',lambda e:open_replay())
 buttons=tk.Frame(replay_tab,bg=BG);buttons.pack(fill='x',padx=20)
@@ -211,13 +223,22 @@ def profile_export():
  p=filedialog.asksaveasfilename(defaultextension='.zip',filetypes=[('ZIP','*.zip')])
  if p:
   try:
-   if archive.db:archive.db.commit()
-   export_profile(p);messagebox.showinfo('Legacy-архив','Старые непривязанные записи экспортированы. Это ещё не экспорт профиля.')
+   def make_legacy(progress):
+    progress('Подготовка ZIP архива Legacy…')
+    result=export_profile(p)
+    progress('Экспорт Legacy завершён')
+    return result
+   run_operation(r,'Экспорт Legacy',make_legacy)
+   messagebox.showinfo('Legacy-архив','Старые непривязанные записи экспортированы. Это ещё не экспорт профиля.')
   except Exception as e:messagebox.showerror('Профиль',str(e))
 def profile_import():
  p=filedialog.askopenfilename(filetypes=[('ZIP','*.zip')])
  if p:
-  try:messagebox.showinfo('Legacy-архив',f'Добавлено непривязанных записей: {import_profile(p)}');refresh()
+  try:
+   count=run_operation(r,'Импорт Legacy',lambda progress:(
+    progress('Проверка и распаковка архива Legacy…'),
+    import_profile(p))[1])
+   messagebox.showinfo('Legacy-архив',f'Добавлено непривязанных записей: {count}');refresh()
   except Exception as e:messagebox.showerror('Профиль',str(e))
 def assign_selected_legacy():
  if archive.db:
