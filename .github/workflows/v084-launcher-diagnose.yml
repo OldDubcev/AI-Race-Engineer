@@ -1,0 +1,64 @@
+name: Diagnose v0.8.4 frozen Launcher smoke
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/v084-launcher-diagnose.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release/v0.8.4-integrated
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python ci/build_windows_launcher.py
+      - name: Stage signed-layout archived app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-diag-isolated'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $key = (python ci/stage_portable_launcher_smoke.py).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Staging failed' }
+          "ARE_DIAG_KEY=$key" >> $env:GITHUB_ENV
+          "ARE_DIAG_LOCALAPPDATA=$env:LOCALAPPDATA" >> $env:GITHUB_ENV
+      - name: Bound test of historical Launcher and manager
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = $env:ARE_DIAG_LOCALAPPDATA
+          $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'are-diag-health-error.txt'
+          Remove-Item $env:ARE_HEALTHCHECK_ERROR_PATH -ErrorAction SilentlyContinue
+          $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          foreach ($case in @(@('--run-version',$env:ARE_DIAG_KEY,'--healthcheck'),@('--manager-healthcheck'))) {
+            Write-Host "Starting: $($case -join ' ')"
+            $argsText=$case -join ' '
+            $process=Start-Process -FilePath $exe -ArgumentList $argsText -PassThru
+            try {
+              if (-not $process.WaitForExit(45000)) {
+                Write-Host "TIMEOUT pid=$($process.Id)"
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Launcher process timed out: $argsText"
+              }
+              Write-Host "EXIT $($process.ExitCode)"
+              if ($process.ExitCode -ne 0) {
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Nonzero Launcher exit for $argsText"
+              }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+      - name: Check that profiles untouched
+        shell: pwsh
+        run: |
+          if (Test-Path (Join-Path $env:ARE_DIAG_LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) { throw 'Unexpected user Data write' }
+          Write-Host 'Launcher smoke did not touch pilot data.'
