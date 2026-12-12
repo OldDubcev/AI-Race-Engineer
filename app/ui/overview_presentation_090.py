@@ -4,8 +4,6 @@ Consumes the already measured view-model: never reads SQLite, guesses track
 distance, invents speed traces or treats empty telemetry as zero.
 No Tk imports, allocations proportional to at most MAX_CHART_LAPS.
 """
-import math
-
 MAX_CHART_LAPS = 300
 
 
@@ -29,11 +27,11 @@ def build_chart_geometry(points, width=720, height=230, padding=22):
         raise ValueError("Точки графика должны быть списком")
     if len(points) > MAX_CHART_LAPS:
         raise ValueError("Слишком много кругов для интерактивного графика")
+    if type(padding) is not int or padding < 0 or padding > 80:
+        raise ValueError("Недопустимый отступ")
     if not all(type(x) is int and 2 * padding < x <= 10_000
                for x in (width, height)):
         raise ValueError("Недопустимая область графика")
-    if type(padding) is not int or padding < 0 or padding > 80:
-        raise ValueError("Недопустимый отступ")
 
     validated = []
     previous = None
@@ -101,6 +99,9 @@ def read_overview(model):
         chart = build_chart_geometry(trend)
     except (TypeError, ValueError):
         return {"status": "unavailable", "message": "Некорректные данные графика"}
+    measured = [point["time_ms"] for point in chart["points"]]
+    if summary.get("best_ms") != min(measured):
+        return {"status": "unavailable", "message": "Несоответствие измеренных времён"}
     best = format_lap_ms(summary.get("best_ms"))
     if best == "—":
         return {"status": "unavailable", "message": "Время круга неизвестно"}
