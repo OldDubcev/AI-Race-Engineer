@@ -1,3 +1,10 @@
+## v0.8.x Launcher & Bug Pipeline (candidate, not published)
+
+- User requires main PC to become primary within 0.8.x. Version Manager must be a Launcher with old versions, signed updates for both launcher and app, automatic background check and rollback; needs an actual frozen launcher and safe independent binary updater before acceptance.
+- «Сообщить об ошибке» prototype now in Race Control: offline REPORT receipt, opt-in private GitHub Issue via authenticated CLI. Permanent BUG-NNN assigned on triage and logged in docs/BUG_REGISTER.md; history BUG-003–011 retained.
+- No chat push delivery, anonymous GitHub access or automatic telemetry upload; a friendly no-GitHub-account submission path needs additional secure backend work.
+- Architecture and blockers: docs/LAUNCHER_AND_FEEDBACK_V08.md. This work is in a draft branch, not yet available via Version Manager.
+
 ## v0.8.0 — Race Control + portable EXE (released; user acceptance pending)
 
 - v0.7.4 accepted 6/6 without defects, export 760 MB in 30 seconds; v0.7.3 accepted 11/11.
