@@ -278,13 +278,29 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                                 original.persona, original.language))
                 existing = {}
                 existing_ids = set()
-                for row in db.execute('SELECT '+store._SESSION_COLUMNS+
-                                      ' FROM sessions WHERE profile_id=?', (profile_id,)):
+                native = db.execute('SELECT '+store._SESSION_COLUMNS+
+                                    ' FROM sessions WHERE profile_id=?',
+                                    (profile_id,)).fetchall()
+                for index, row in enumerate(native):
                     p = store.data_root / row[2]
-                    if not p.is_file():
+                    if not p.is_file() or p.is_symlink():
                         raise PortabilityError('Отсутствует существующая запись профиля')
-                    existing[_digest(p)] = row[2]
+                    snapshot = stage / f'existing_{index:04d}.sqlite'
+                    _backup(p, snapshot)
+                    existing[_digest(snapshot)] = row[2]
+                    snapshot.unlink()
                     existing_ids.add(row[0])
+                # A legacy race already assigned to this profile can be in an
+                # imported archive too. Compare canonical SQLite backups.
+                legacy = store.legacy_assignments(profile_id)
+                for index, (name, raw_digest) in enumerate(legacy):
+                    p = store._legacy_path(name)
+                    if not p.is_file() or store._hash(p) != raw_digest:
+                        raise PortabilityError('Legacy-запись изменилась: '+name)
+                    snapshot = stage / f'legacy_{index:04d}.sqlite'
+                    _backup(p, snapshot)
+                    existing[_digest(snapshot)] = name
+                    snapshot.unlink()
                 for index, item in enumerate(records):
                     if item['sha256'] in existing:
                         continue
