@@ -61,7 +61,12 @@ jobs:
             echo "Release already exists; refusing to overwrite $TAG"
             exit 1
           fi
+          NOTES="docs/release-notes/${TAG}.md"
+          if [[ ! -s "$NOTES" ]]; then
+            echo "::error::Detailed GitHub Release Notes are required: $NOTES"
+            exit 1
+          fi
           gh release create "$TAG" out/AI-Race-Engineer.bundle.zip out/are-release.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "AI Race Engineer $TAG" \
-            --notes "Signed release. Application and Version Manager update, reversible, Windows 11 acceptance required." 
+            --notes-file "$NOTES"
