@@ -1,3 +1,9 @@
+### Windows Tk failure and targeted fix (13 Dec 2026)
+
+Пользователь запустил на реальном Windows 11 `test_owned_replay_host_090.py`: **Ran 8 tests in 1.173s; FAILED (failures=1)**. Конкретно `test_real_shell_browser_button_feeds_existing_controller` обнаружил, что вызов кнопки не доходит до `FakeController.open()` (ожидалось 1, фактически 0). Код браузера создавал локальную `tk.StringVar` и привязывал её к `ttk.Combobox(textvariable=selected)`; после выхода из фабрики экрана Python может удалить локальную переменную, обнулить Tcl variable и `Combobox.current()` становится -1. **Исправление:** не использовать временную `StringVar`, держать выбор непосредственно в `ttk.Combobox`. Добавлены явные проверки sources/dropdown.current/enabled button, `gc.collect()` после фабрики экрана, дополнительный тест множественного открытия экрана. **Причина пока гипотеза, подтверждение только следующим локальным Windows запуском.**
+
+Результат 8 тестов FAILED означает, что предыдущие 340 OK относятся к базовой ветке #67, а новый PR ещё не принят. После исправления ожидается 9 host-тестов и 354 теста в общем наборе, фактические показатели подтвердить Windows. Продукционное приложение не меняется.
+
 # ARE 0.9.0 — opt-in real Replay host bridge (integration stage 2)
 
 **Date:** 13 December 2026  
