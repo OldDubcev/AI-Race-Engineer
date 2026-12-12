@@ -238,6 +238,22 @@ def assign_selected_legacy():
   refresh()
   messagebox.showinfo('Готово','Гонка закреплена. Она теперь находится в личном Replay.')
  except (ProfileError,OSError) as exc:messagebox.showerror('Закрепление записи',str(exc))
+def unassign_selected_legacy():
+ if archive.db:
+  messagebox.showwarning('Открепить Legacy','Сначала завершите текущую запись.');return
+ i=selection.current()
+ if i<0:messagebox.showinfo('Открепить Legacy','Выберите закреплённую запись Legacy.');return
+ path,label=choices[i]
+ if not label.startswith('МОЙ ПРОФИЛЬ / LEGACY'):
+  messagebox.showinfo('Открепить Legacy','Выберите запись «МОЙ ПРОФИЛЬ / LEGACY».');return
+ if not messagebox.askyesno('Открепить гонку',
+   f'Вернуть {path.name} в общий непривязанный архив?\n'
+   'Исходный файл останется на месте без изменений.'):
+  return
+ try:
+  profile_store.unassign_legacy(identity.profile_id,path.name)
+  refresh()
+ except (ProfileError,OSError) as exc:messagebox.showerror('Открепить Legacy',str(exc))
 def personal_export():
  if archive.db:
   messagebox.showwarning('Экспорт профиля','Сначала завершите текущую запись.');return
@@ -249,6 +265,7 @@ def personal_import():
  if result:refresh()
 profile=tk.Frame(replay_tab,bg=BG);profile.pack(fill='x',padx=20,pady=(8,0))
 for title,cmd in [('Закрепить Legacy за пилотом',assign_selected_legacy),
+                  ('Открепить Legacy',unassign_selected_legacy),
                   ('Экспорт личного профиля ZIP',personal_export),
                   ('Импорт профиля ZIP',personal_import)]:
  ttk.Button(profile,text=title,command=cmd).pack(side='left',padx=3)
