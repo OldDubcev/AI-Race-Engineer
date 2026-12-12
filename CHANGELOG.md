@@ -2,7 +2,7 @@
 
 - BUG-014: Ctrl+A selects all existing text in all report fields, with both Russian and English keyboard layouts. Right-click “Выделить всё” shares the same behavior; disabled fields remain protected.
 - Previously accepted BUG-013 Ctrl+V/Shift+Insert and saved REPORT queue are unchanged. Added headless Entry/Text behavioral regression tests.
-- Windows acceptance baseline retained: v0.8.1 11/16, follow-up 8/8 PASS. No checked item failed; remaining base scope not silently assumed completed.
+- Windows acceptance baseline retained: v0.8.1 cumulative 16/16, follow-up 8/8 PASS. No checked item failed; remaining base scope not silently assumed completed.
 - BUG-012 still open; FEAT-003 screenshot paste and FEAT-004 lightweight diagnostics still planned.
 
 ## v0.8.1 acceptance update — 11/16 (documentation, no new binary)
