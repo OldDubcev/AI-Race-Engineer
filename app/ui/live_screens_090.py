@@ -49,12 +49,14 @@ class RaceControl090(tk.Frame):
             value.pack(fill="x",padx=12,pady=(2,9))
             self.values[key]=(value,unit)
 
-    def render(self,model):
+    def render(self,model,*,simulated=False):
         if model.get("source")!="live-f1-25":
-            self.state.configure(text="Нет подтверждённой LIVE-телеметрии")
+            self.state.configure(text="СИМУЛЯЦИЯ · нет тестового потока"
+                                 if simulated else "Нет подтверждённой LIVE-телеметрии")
             data={}
         else:
-            self.state.configure(text="LIVE · измеренные данные F1 25")
+            self.state.configure(text="СИМУЛЯЦИЯ · искусственные данные F1 25"
+                                 if simulated else "LIVE · измеренные данные F1 25")
             data=model.get("car",{})
         for key,(widget,unit) in self.values.items():
             value=data.get(key)
@@ -92,13 +94,16 @@ class Peloton090(tk.Frame):
         self.tree.pack(fill="both",expand=True)
         self.tree.tag_configure("player",background=PALETTE["accent_soft"])
 
-    def render(self,model):
+    def render(self,model,*,simulated=False):
         self.tree.delete(*self.tree.get_children())
         if model.get("source")!="live-f1-25":
-            self.state.configure(text="Нет подтверждённых данных пелотона")
+            self.state.configure(text="СИМУЛЯЦИЯ · нет тестовых данных пелотона"
+                                 if simulated else "Нет подтверждённых данных пелотона")
             return
         rows=model.get("peloton",())
-        self.state.configure(text=f"LIVE · подтверждённые участники: {len(rows)}")
+        self.state.configure(text=(f"СИМУЛЯЦИЯ · синтетические участники: {len(rows)}"
+                                   if simulated else
+                                   f"LIVE · подтверждённые участники: {len(rows)}"))
         for item in rows:
             self.tree.insert("", "end",
                 values=(item["pos"],item["name"],item["lap"],item["gap"],
@@ -114,13 +119,14 @@ class LiveScreens090:
     decides when to call service.start() and handles recording/profile state.
     No activity until explicit start() (so offline preview stays isolated).
     """
-    def __init__(self,shell,service,*,interval_ms=250):
+    def __init__(self,shell,service,*,interval_ms=250,simulation=False):
         if type(interval_ms) is not int or not 100 <= interval_ms <= 2000:
             raise ValueError("Недопустимый период обновления LIVE")
         if not callable(getattr(service,"latest",None)):
             raise TypeError("Требуется сервис с latest()")
         self.shell,self.service=shell,service
         self.interval_ms=interval_ms
+        self.simulation=bool(simulation)
         self._timer=None
         self._closed=False
         self._widgets=[]
@@ -151,11 +157,11 @@ class LiveScreens090:
                 if not view.winfo_exists():
                     self._widgets.remove(view)
                 else:
-                    view.render(model)
+                    view.render(model,simulated=self.simulation)
         except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
             for view in self._widgets[:]:
                 if view.winfo_exists():
-                    view.render({"source":"unavailable"})
+                    view.render({"source":"unavailable"},simulated=self.simulation)
         if not self._closed:
             self._timer=self.shell.after(self.interval_ms,self._tick)
 
