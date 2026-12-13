@@ -27,8 +27,12 @@ class RecordingSink090:
         active = store.active()
         if active is None or active.profile_id != identity.profile_id:
             raise RecordingFailure090("Active owner differs from recorder")
+        # Preserve the spelling of ProfileStore.data_root: on Windows
+        # pathlib.resolve() can expand RUNNER~1 to runneradmin and break
+        # ProfileStore.register_recording(path.relative_to(data_root)).
+        # Compare canonical paths only for trust, never for ledger paths.
         owned_root = store.recording_dir(
-            identity.profile_id, create=False).resolve()
+            identity.profile_id, create=False)
         expected_root = (owned_root / ".pending") if completed_only else owned_root
         if archive.root.resolve() != expected_root.resolve():
             raise RecordingFailure090("Archive path not owned by profile")
