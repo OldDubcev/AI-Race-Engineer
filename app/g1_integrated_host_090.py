@@ -24,7 +24,8 @@ class G1IntegratedHost090:
     integrated in G2. All Tk callbacks run on the original GUI thread.
     """
 
-    def __init__(self, root, *, store, identity, app_version="v0.9.0-dev"):
+    def __init__(self, root, *, store, identity, app_version="v0.9.0-dev",
+                 shell_label="G1 ИНТЕГРАЦИЯ"):
         if not callable(getattr(store, "active", None)):
             raise TypeError("Existing ProfileStore required")
         active = store.active()
@@ -46,7 +47,7 @@ class G1IntegratedHost090:
         self._live_status_after = None
         try:
             self.shell = AppShell090(
-                root, version=app_version + " · G1 ИНТЕГРАЦИЯ")
+                root, version=app_version + " · " + shell_label)
             self.shell.pack(fill="both", expand=True)
             # Created but NEVER started or bound: genuine in-memory status
             # model. No fabricated LIVE or synthetic telemetry.
