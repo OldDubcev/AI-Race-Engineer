@@ -1,0 +1,75 @@
+"""Optional G2 production LIVE composition, not a second application.
+
+One v0.9 receiver fans validated UDP frames to in-memory dashboards AND to
+v0.8.4 ProfileStore/replay.Archive via RecordingSink090. Host owns this
+session and MUST stop it before switching profiles or closing Archive.
+The isolated preview constructs LiveTelemetryService090 without this sink.
+"""
+from live_service_090 import LiveTelemetryService090
+from recording_sink_090 import RecordingSink090
+
+
+class ProductionLive090:
+    def __init__(self, *, context, receiver_factory=LiveTelemetryService090,
+                 host="0.0.0.0", port=20777):
+        if not callable(receiver_factory):
+            raise TypeError("Receiver factory must be callable")
+        if not callable(getattr(context, "is_recording", None)):
+            raise TypeError("Original production context required")
+        self.context=context
+        self.receiver_factory=receiver_factory
+        self.host=host
+        self.port=port
+        self.receiver=None
+        self.sink=None
+        self._closed=False
+        self._started=False
+
+    def start(self):
+        if self._closed or self._started:
+            raise RuntimeError("LIVE already started or closed")
+        self._started=True
+        self.sink=RecordingSink090(
+            store=self.context.store,
+            identity=self.context.identity,
+            archive=self.context.archive)
+        try:
+            self.receiver=self.receiver_factory(
+                host=self.host,port=self.port,
+                on_valid_packet=self.sink.accept)
+            self.receiver.start()
+        except BaseException:
+            # Release the session on failure to bind/start; never retain an
+            # orphan SQLite writer or a phantom recording capability.
+            self._closed=True
+            try:
+                if self.receiver is not None:
+                    self.receiver.close()
+            finally:
+                self.sink.close()
+            raise
+
+    def latest(self):
+        if self._closed or self.receiver is None:
+            raise RuntimeError("LIVE not available")
+        return self.receiver.latest()
+
+    @property
+    def error(self):
+        if self.sink is not None and self.sink.failure is not None:
+            return self.sink.failure
+        return self.receiver.error if self.receiver is not None else None
+
+    def stop(self):
+        if self._closed:
+            return
+        self._closed=True
+        try:
+            # join UDP worker BEFORE shutting down its SQLite connection.
+            if self.receiver is not None:
+                self.receiver.close()
+        finally:
+            if self.sink is not None:
+                self.sink.close()
+
+    close=stop
