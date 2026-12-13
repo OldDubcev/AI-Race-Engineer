@@ -1,3 +1,11 @@
+## ARE 0.9.0 — BUG: severe Windows window-resize stutter (13.12.2026)
+
+**User-reported performance blocker:** live dragging/resizing the Windows window stutters heavily when the Race Control screen is visible. Root cause identified in `app/ui/car_schematic_090.py`: each Tk `<Configure>` immediately invoked `_draw()`, which could run two `PIL.Image.resize(..., LANCZOS)` + `ImageTk.PhotoImage` conversions per pixel of drag; simultaneous live UDP telemetry `render()` calls could force more redraws.
+
+**Development fix:** defer and coalesce resize redraws using a cancellable 140-ms settling timer, retain the latest telemetry while resizing, paint it on the next settled draw, cancel the pending timer on widget destruction. Resize updates no longer execute expensive image operations synchronously for each mouse movement. Added Tk regression tests for rapid resize bursts, latest telemetry retention, focus and destroy cleanup. **Visual/performance acceptance still required on the user's Windows laptop** after a new successful GitHub Windows Preview build; no benchmark or FPS claim made. [PR #81](https://github.com/OldDubcev/AI-Race-Engineer/pull/81).
+
+---
+
 ## ARE 0.9.0 — Windows Preview double-click startup fix (13.12.2026)
 
 **Known defect fixed in development branch:** the first packaged Windows Preview exited silently when double-clicked because `ci/preview_live_090.py` incorrectly required `--listen` even for opening the GUI. A frozen `--windowed` app hides argparse errors from the user. **Fixed:** launching `AI Race Engineer 0.9 Preview.exe` with no arguments now opens the real dashboard with a visible `ПРОСМОТР · UDP отключён` status and must not bind UDP port 20777. Users who intentionally start a telemetry receiver still use `--listen`; simulation still requires `--listen --simulation --bind 127.0.0.1`. No silent fake LIVE data. The dedicated Windows Preview CI now smoke-tests a no-argument frozen GUI launch in addition to the prior synthetic UDP smoke. Added a unit regression verifying no UDP source start in preview mode.
