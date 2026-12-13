@@ -112,15 +112,18 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
         root.protocol("WM_DELETE_WINDOW", stop)
         if qa_controls:
             import tkinter.ttk as ttk
-            from pathlib import Path as _Path
             toolbar = tk.Frame(host.shell.topbar, bg="#17243a")
             toolbar.pack(side="right", padx=(6, 14))
             def reveal():
-                folder = _Path(args.data_root)
+                active = store.active()
+                if active is None:
+                    messagebox.showerror("QA-записи", "Активный пилот не выбран", parent=root)
+                    return
+                folder = store.recording_dir(active.profile_id, create=True)
                 if sys.platform == "win32":
                     os.startfile(str(folder))
                 else:
-                    status.configure(text=str(folder))
+                    messagebox.showinfo("QA-записи", str(folder), parent=root)
             # Recording is AUTOMATIC: no start/stop controls. This
             # toolbar only exposes the separately owned QA archive.
             ttk.Button(toolbar, text="Папка QA-записей",

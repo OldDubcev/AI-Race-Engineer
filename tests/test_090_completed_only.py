@@ -67,8 +67,16 @@ class CompletedOnlyTests(unittest.TestCase):
         self.feed()
         self.send(b"SEND")
         self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        # No premature deletion at SEND: final classification/CHQF may
+        # arrive later. The pending file disappears only at safe shutdown.
+        self.assertEqual(len(list(self.pending.glob("*.sqlite"))),1)
+        self.sink.close()
         self.assertEqual(list(self.pending.glob("*.sqlite")),[])
         self.assertEqual(self.sink.discarded_count,1)
+        diagnostic=(self.root/"qa_recording_diagnostics.jsonl").read_text(
+            encoding="utf-8")
+        self.assertIn('"send_seen": true',diagnostic)
+        self.assertIn('shutdown_without_confirmed_completion',diagnostic)
 
     def test_race_requires_checkered_classification_and_send(self):
         self.feed(2)
@@ -89,6 +97,28 @@ class CompletedOnlyTests(unittest.TestCase):
         self.assertGreaterEqual(len(load(files[0],clean=False)),1)
         self.send(b"SEND")
         self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
+
+    def test_out_of_order_terminal_packets_commit_after_all_evidence(self):
+        self.feed(3.2)
+        self.send(b"SEND")
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.send(None,classification=True)
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.send(b"CHQF")
+        self.assertEqual(self.sink.completed_count,1)
+        self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
+        self.assertEqual(list(self.pending.glob("*.sqlite")),[])
+        self.assertIn('confirmed_terminal_evidence',
+            (self.root/"qa_recording_diagnostics.jsonl").read_text(
+                encoding="utf-8"))
+
+    def test_no_checkered_classification_never_publishes(self):
+        self.feed(3.0)
+        self.send(b"SEND")
+        self.send(None,classification=True)
+        self.sink.close()
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.assertEqual(list(self.root.glob("*.sqlite")),[])
 
     def test_unfinished_new_uid_discards_old_session(self):
         self.feed()

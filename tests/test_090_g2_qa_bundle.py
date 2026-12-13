@@ -70,6 +70,11 @@ class G2QABundleTests(unittest.TestCase):
         finally:
             root.destroy()
 
+    def test_qa_folder_button_opens_active_profile_recordings(self):
+        source=(ROOT/"app"/"entrypoint_090.py").read_text(encoding="utf-8")
+        self.assertIn("store.recording_dir(active.profile_id, create=True)",source)
+        self.assertNotIn("folder = _Path(args.data_root)",source)
+
     def test_build_command_requires_windows_and_does_not_modify_release(self):
         sys.path.insert(0,str(ROOT/"ci"))
         import build_windows_g2_qa_090 as build

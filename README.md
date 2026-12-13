@@ -1,3 +1,11 @@
+## G2 PS5 hardware P0: completed race recording fix under QA (13.12.2026)
+
+**Hardware evidence:** user PASS: LIVE RACE, Overview, navigation, profiles, feedback, real PS5 UDP/Peloton, loss/reconnect (12 checks); FAIL: completed normal race was not saved to Replay/SQLite and persisted across restart (4 checks); 3 remaining tests pending. **G2 BLOCKED, v0.9.0 NOT RELEASED.**
+
+**Dev QA fix (NOT yet hardware validated):** completed-only staged SQLite no longer gets deleted as soon as SEND arrives without other completion evidence. The recorder now accepts validated CHQF/SEND/FinalClassification in any order for the same UID and only publishes a race when all required markers, valid session type and Replay snapshot are present. Incomplete recordings are still discarded on shutdown/new UID. A privacy-safe `qa_recording_diagnostics.jsonl` in the active pilot's `recordings` folder logs only terminal evidence flags, session type, snapshot count and result/reason (no raw UDP or identifiers). The `Папка QA-записей` button now opens the active pilot's `recordings` directory, not Data. A real PS5 event-sequence QA is still needed; this patch **does not claim the root cause is confirmed**. Tests: `tests/test_090_completed_only.py` and `tests/test_090_g2_qa_bundle.py`. No signed v0.8.4/main/launcher modifications.
+
+---
+
 ## G2 QA — P0 ИСПРАВЛЕН: восстановлены LIVE RACE с болидом и отдельный Обзор (13.12.2026)
 
 **ИСПОЛЬЗУЙ ТОЛЬКО ИСПРАВЛЕННУЮ СБОРКУ:** [скачать portable Windows EXE из Actions #49147516562](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49147516562/artifacts/16690352385). Предыдущие G2 QA ZIP (#49144707767, #49143821617 и старее) устарели и содержали критическую регрессию навигации. Сохранены утверждённые тёмные ttk-кнопки и автоматическая запись завершённой сессии.

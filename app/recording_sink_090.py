@@ -7,6 +7,7 @@ exclusive writer; host must stop/join the receiver before closing this sink.
 import threading
 import struct
 import os
+import json
 
 from live_protocol_090 import decode_packet, is_recordable_raw_packet
 
@@ -51,6 +52,7 @@ class RecordingSink090:
         self._session_type = None
         self._checkered = False
         self._final_classification = False
+        self._session_ended = False
         self._snapshot_count = 0
         self._completed_uids = set()
         self.completed_count = 0
@@ -64,8 +66,31 @@ class RecordingSink090:
     def is_recording(self):
         return self.archive.db is not None
 
-    def _discard_pending(self):
+    def _diagnostic(self, result, reason):
+        """QA-only, privacy-safe terminal evidence: no packet bytes or names."""
+        if not self.completed_only or self._current_uid is None:
+            return
+        entry = {
+            "result": result, "reason": reason,
+            "session_type_id": self._session_type,
+            "checkered_seen": self._checkered,
+            "send_seen": self._session_ended,
+            "classification_seen": self._final_classification,
+            "snapshot_count": self._snapshot_count,
+        }
+        try:
+            # Writer-thread-only. This is intentionally outside .pending so
+            # cleanup does not destroy diagnostic evidence.
+            with (self._owned_root / "qa_recording_diagnostics.jsonl").open(
+                    "a", encoding="utf-8") as output:
+                output.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except OSError:
+            # Diagnostics must not cause UDP receiver failure or data loss.
+            pass
+
+    def _discard_pending(self, reason="uncompleted_or_closed"):
         """Close the current incomplete session and remove ONLY owned staging."""
+        self._diagnostic("discarded", reason)
         path = self.archive.path if self.archive.db is not None else None
         uid = self._current_uid
         self.archive.close()
@@ -78,23 +103,25 @@ class RecordingSink090:
         self._session_type = None
         self._checkered = False
         self._final_classification = False
+        self._session_ended = False
         self._snapshot_count = 0
         self._snapshot_uid = None
         self._last_snapshot = None
 
-    def _finalize_pending(self, uid, player_index, packet):
-        """Commit completed session ONLY after validated game-end evidence.
+    def _try_finalize(self, uid, player_index, packet):
+        """Terminal evidence may arrive in different orders over UDP.
 
-        Never treat UDP silence, GUI close or an unverified SEND as success.
+        Never publish from SEND alone. Keep staging until verified evidence
+        arrives, an unrelated session starts, or controlled shutdown.
         """
         successful = (
-            self._checkered and self._snapshot_count >= 1
+            self._session_ended and self._checkered
+            and self._snapshot_count >= 1
             and self._session_type in range(1, 18)
             and (self._session_type not in (15, 16, 17)
                  or self._final_classification))
         if not successful:
-            self._discard_pending()
-            return
+            return False
         stage = self.archive.path
         self.archive.close()
         target = self._owned_root / stage.name
@@ -106,19 +133,21 @@ class RecordingSink090:
                 self.identity.profile_id, target, uid.hex(),
                 int.from_bytes(packet[:2], "little"), player_index)
         except BaseException:
-            # Never claim successful recording with an unowned SQLite file.
             target.unlink(missing_ok=True)
             raise
+        self._diagnostic("completed", "confirmed_terminal_evidence")
         self.archive.paths.pop(uid.hex(), None)
         self._completed_uids.add(uid)
         self.completed_count += 1
         self._current_uid = None
         self._checkered = False
+        self._session_ended = False
         self._session_type = None
         self._final_classification = False
         self._snapshot_count = 0
         self._last_snapshot = None
         self._snapshot_uid = None
+        return True
 
     def accept(self, packet, now, snapshot=None):
         """Called only on the sole UDP worker; one ProfileStore owner per sink.
@@ -155,7 +184,7 @@ class RecordingSink090:
             if self.completed_only and self._current_uid not in (None, uid):
                 # New session UID is never evidence that the previous
                 # session completed; discard its incomplete staging file.
-                self._discard_pending()
+                self._discard_pending("new_session_uid_without_completion")
             if self.completed_only and self._current_uid is None:
                 self._current_uid = uid
             self.archive.add(packet, now)
@@ -209,14 +238,18 @@ class RecordingSink090:
                     if code == b"CHQF":
                         self._checkered = True
                     elif code == b"SEND":
-                        self._finalize_pending(uid, player_index, packet)
+                        self._session_ended = True
+                # CHQF / SEND / classification can legitimately be received
+                # in another order. Publish only once all required evidence
+                # for the same validated session UID has arrived.
+                self._try_finalize(uid, player_index, packet)
         except Exception as exc:
             self._failure = str(exc)
             # Archive.close flushes pending bytes; original SQLite file stays
             # untouched and discoverable for manual recovery.
             try:
                 if self.completed_only:
-                    self._discard_pending()
+                    self._discard_pending("writer_error")
                 else:
                     self.archive.close()
             except Exception:
@@ -235,7 +268,7 @@ class RecordingSink090:
             raise RecordingFailure090(
                 "SQLite archive must be closed by its writer thread")
         if self.completed_only:
-            self._discard_pending()
+            self._discard_pending("shutdown_without_confirmed_completion")
         else:
             self.archive.close()
         self._closed = True
