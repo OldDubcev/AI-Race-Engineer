@@ -1,3 +1,13 @@
+### G2 integrity discovery — Flashback RAW events and UI source truth (13.12.2026)
+
+После интеграции обнаружен **функциональный риск потери событий Replay**: новый `LiveAccumulator090` правильно игнорирует F1 event packet ID=3 для показателей HUD, но ранее тот же фильтр не позволял пропускать FLBK/SCAR в RAW архив, хотя оригинальный `replay.rewind()` зависит от FLBK для корректной очистки перемотки. Исправлено: `live_protocol_090.is_recordable_event_packet` строго проверяет F1 2026 заголовок, UID, индекс машины, допустимую длину и формат event; `LiveTelemetryService090` передаёт такие RAW события **только** в `RecordingSink090` (без выдуманных чисел HUD). Тот же оригинальный `Archive.add` сохраняет их в существующей базе, test `test_flashback_event_is_raw_archived_for_original_replay` проверяет фактические SQLite bytes; испорченные события отклоняются. Полный `replay.load(clean=True)` и последовательность Flashback входят в G3 gate.
+
+Технический GUI-индикатор G2 теперь показывает фактические состояния `LIVE`, `ОЖИДАНИЕ UDP`, `СИГНАЛ ПОТЕРЯН`, `ОШИБКА LIVE / ЗАПИСИ` на основании настоящего `ProductionLive090`, а не постоянно зелёный статус после первоначального подключения. Проверка выполняется Tk-таймером, удаляемым при остановке и закрытии хоста. G1-only offline режим остаётся неизменным.
+
+**Первый сквозной CI test failed — исправлено в тесте, повторная проверка:** [run #49136226403](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49136226403) показал одинаковую ошибку на Windows и Linux: тест прекращал UDP-поток, заметив первый зарегистрированный session, ещё до обработки второй группы пакетов (7 вместо ожидаемых 12). В `test_090_g2_live_recording` ожидание привязано к **проверенной скорости второй группы**, а не к факту существования записи. Окончательный PASS G2 требует зелёного актуального CI и проверки PS5; прежний провал не скрывается.
+
+---
+
 ## G2 — единый LIVE + RAW/Replay запись через существующий Archive (13.12.2026)
 
 **G2 INTEGRATION IN PROGRESS, не production release.** Принятый G1-хост `G1IntegratedHost090` получил явные `start_live(host, port)` и `stop_live()`. При старте в нём работает **ровно один** `ProductionLive090`, который связывает `LiveTelemetryService090` (один UDP-приёмник и `LiveAccumulator090`) с **оригинальными** `profiles.ProfileStore` + `replay.Archive`. Тот же проверенный LIVE snapshot рендерится новым Race Control/Peloton и, после достаточных speed/lap полей, сохраняется в ту же SQLite как `Archive.snapshot()` примерно 1 раз/сек, на том же UDP-потоке. Источники и модель не дублируются. Оригинальный Replay reader `replay.load(clean=False)` может открыть такие кадры; полная Flashback-проекция и операции Replay остаются G3.
