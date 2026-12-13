@@ -33,12 +33,22 @@ def parse_args(argv=None):
     ).resolve() / "AI Race Engineer" / "Data"
     if folder == installed or folder == installed.parent:
         parser.error("G1 acceptance cannot open installed user Data")
+    if folder.name != "Data" or folder.parent.name != "AI Race Engineer":
+        parser.error("--data-root must end in 'AI Race Engineer/Data'")
+    # Avoid installed user path even when user supplies a symlink ancestor.
+    if any(part.is_symlink() for part in args.data_root.absolute().parents):
+        parser.error("G1 acceptance refuses symlinked parent directories")
+    args.data_root = folder
     return args
 
 
 def run(argv=None, *, root_factory=tk.Tk):
     """One Tk owner, one ProfileStore, one host; no UDP listener in G1."""
     args = parse_args(argv)
+    # Legacy storage.py eagerly creates ROOT/recordings on import. Route ALL
+    # legacy service paths (including original bug-report outbox) to the
+    # explicit QA data tree BEFORE importing any application module.
+    os.environ["LOCALAPPDATA"] = str(args.data_root.parent.parent)
     from profiles import ProfileStore, ProfileError
     from ui.onboarding import choose_profile
     from g1_integrated_host_090 import G1IntegratedHost090
