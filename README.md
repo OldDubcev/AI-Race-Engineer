@@ -1,3 +1,13 @@
+## G3-C5 full Bahrain epoch reset validated, rather than mislabeling a rewind (14.12.2026)
+
+Full owner-provided 917,422,080-byte Bahrain SQLite contains a **genuine sustained game-clock restart** (RAW row 69,646, capture 248.813s, game time jumps from 161.138s to 0). The same session UID is reused. Two preceding event packets SCAR/PMDI also carry game-time 0; after those, telemetry continues with a persistent near-zero game clock for many seconds and then increases. This is NOT a verified FLBK and cannot be treated as a synthetic driver action.
+
+`FlashbackCleaner090` now requires **128 consecutive, non-event, monotonic 0..3s game-clock packets** before accepting a new epoch. Until confirmed the earlier race is not discarded; a transient clock glitch fails closed. On confirmation, the previous game-time epoch is retired from the clean play timeline and counted as `discarded_previous_epoch` separately from FLBK-discarded refs. Limits at most 8 verified restarts per recording and reports unresolved restart if recording ends during verification. `CleanReplayTransport090` rejects unresolved epoch, exposes count of confirmed restarts alongside FLBK. Added focused synthetic positive/negative tests. No raw database writes, and the original event-bearing capture remains in RAW diagnostic mode.
+
+A local read-only reference scan that split the empirically confirmed game-time epoch yielded **1,216,952 retained post-restart RAW refs, 15 FLBK, 44,900 packets removed by rollback/transition within all epochs**; maximum **3,177 retained packets/2 game seconds**, compact index ~24.37MiB, scan 11.2s, no unexpected backwards game-time jumps. These numbers are a separate preliminary local audit; the final-head Python module + CI must still be verified, and G3 remains open.
+
+---
+
 ## G3-C5 full Bahrain RAW QA: long race and untimed events (14.12.2026)
 
 Actual private 3-volume RAR5 (`import_c8074b1724eeb64e15bc83f1_0000.part1–3.rar`) was extracted successfully into a temporary local SQLite **917,422,080 bytes**; `PRAGMA quick_check=ok`, 1,329,119 original packets, 3,196 Replay snapshots, 15 observed `FLBK` events, 191,077 packet-ID16 Active Aero records, 1 `CHQF`, 1 `SEND` and 1 `RCWN`. Capture duration **3,457.633s (~57m38s)**, game clock reaches **2,941.701s (~49m02s)**; these measured values replace prior unverified “28 minutes” label. Source archive SHA-256 unchanged and no private recording uploaded to GitHub.

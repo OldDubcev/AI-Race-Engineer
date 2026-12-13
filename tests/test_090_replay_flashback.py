@@ -106,6 +106,28 @@ class FlashbackCleanerTests(unittest.TestCase):
         with self.assertRaises(ReplayTimelineError090):
             clean.ingest(frame(2, .2, 3))
 
+    def test_sustained_game_clock_restart_is_a_new_verified_epoch(self):
+        clean = FlashbackCleaner090()
+        clean.ingest(frame(1, .1, 150))
+        clean.ingest(frame(2, .2, 161))
+        for i in range(128):
+            clean.ingest(frame(i + 3, 1 + i * .01, i / 128))
+        clean.ingest(frame(131, 3.0, 2.0))
+        result = clean.finish()
+        self.assertEqual(result.game_clock_restarts, 1)
+        self.assertEqual(result.discarded_previous_epoch, 2)
+        self.assertEqual(result.references[0].sequence, 3)
+        self.assertEqual(result.references[-1].sequence, 131)
+        self.assertFalse(result.unresolved_restart)
+
+    def test_single_zero_game_clock_must_not_erase_a_race(self):
+        clean = FlashbackCleaner090()
+        clean.ingest(frame(1, .1, 161))
+        clean.ingest(frame(2, .2, 0))
+        self.assertTrue(clean.finish().unresolved_restart)
+        with self.assertRaises(ReplayTimelineError090):
+            clean.ingest(frame(3, .3, 161.1))
+
     def test_bad_flashback_target_fails(self):
         clean = FlashbackCleaner090()
         with self.assertRaises(ReplayTimelineError090):

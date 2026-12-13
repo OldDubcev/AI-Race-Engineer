@@ -16,6 +16,8 @@ from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 
 MAX_CLEAN_REFERENCES = 2_000_000
 MAX_FLASHBACKS = 2_000
+CONFIRMED_RESTART_PACKETS = 128
+MAX_GAME_CLOCK_RESTARTS = 8
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,9 @@ class CleanFlashbackIndex090:
     first_game_seconds: float | None
     last_game_seconds: float | None
     untimed_events: int = 0
+    game_clock_restarts: int = 0
+    discarded_previous_epoch: int = 0
+    unresolved_restart: bool = False
 
 
 class CleanReferenceCollection090:
@@ -95,6 +100,9 @@ class FlashbackCleaner090:
         self._times = array('d')
         self._ids = array('B')
         self._untimed = 0
+        self._epoch_candidate = []
+        self._game_restarts = 0
+        self._epoch_removed = 0
         self._last_capture = -1.0
         self._pending_target = None
         self._flashbacks = 0
@@ -146,18 +154,50 @@ class FlashbackCleaner090:
                 self._discarded += 1
                 return
             self._pending_target = None
-        # F1 sessionTime may be negative just before race start; don't
-        # invent a nonnegative game clock for those packets.
+        # The real Bahrain archive contains a full on-track restart:
+        # after game t=161.138, all car packets restart at game t=0
+        # despite an unchanged F1 session UID. Never classify a single
+        # zero as an epoch boundary. Require 128 successive original
+        # non-event packets with monotonic game t in [0,3] seconds.
+        if self._epoch_candidate:
+            previous_game = self._epoch_candidate[-1][2]
+            if (raw[6] == 3 or not 0 <= game <= 3.0
+                    or game < previous_game - 0.0001):
+                raise ReplayTimelineError090("Unverified game-clock restart")
+            self._epoch_candidate.append(
+                (frame.sequence, capture, game, raw[6]))
+            if len(self._epoch_candidate) == CONFIRMED_RESTART_PACKETS:
+                self._game_restarts += 1
+                if self._game_restarts > MAX_GAME_CLOCK_RESTARTS:
+                    raise ReplayTimelineError090("Excessive session restarts")
+                self._epoch_removed += len(self._times)
+                self._sequences = array('I')
+                self._captures = array('d')
+                self._times = array('d')
+                self._ids = array('B')
+                for seq, cap, gt, packet_id in self._epoch_candidate:
+                    self._append_reference(seq, cap, gt, packet_id)
+                self._epoch_candidate.clear()
+            return
         if self._times and game < self._times[-1] - 0.0001:
+            if (raw[6] != 3 and 0 <= game <= 1.0
+                    and self._times[-1] > 30.0
+                    and self._pending_target is None):
+                self._epoch_candidate.append(
+                    (frame.sequence, capture, game, raw[6]))
+                return
             raise ReplayTimelineError090("Game time rewound without a verified FLBK")
+        self._append_reference(frame.sequence, capture, game, raw[6])
+
+    def _append_reference(self, sequence, capture, game, packet_id):
         if len(self._sequences) >= self.max_refs:
             raise ReplayTimelineError090("Clean Replay reference limit exceeded")
-        if frame.sequence > 0xFFFFFFFF:
+        if type(sequence) is not int or not 1 <= sequence <= 0xFFFFFFFF:
             raise ReplayTimelineError090("RAW row ID exceeds compact format")
         self._times.append(game)
-        self._sequences.append(frame.sequence)
+        self._sequences.append(sequence)
         self._captures.append(capture)
-        self._ids.append(raw[6])
+        self._ids.append(packet_id)
 
     def finish(self):
         # If the capture ends during a Flashback transition, keep only the
@@ -169,6 +209,9 @@ class FlashbackCleaner090:
             discarded_references=self._discarded,
             unresolved_flashback=self._pending_target is not None,
             untimed_events=self._untimed,
+            game_clock_restarts=self._game_restarts,
+            discarded_previous_epoch=self._epoch_removed,
+            unresolved_restart=bool(self._epoch_candidate),
             first_game_seconds=self._times[0] if self._times else None,
             last_game_seconds=self._times[-1] if self._times else None,
         )

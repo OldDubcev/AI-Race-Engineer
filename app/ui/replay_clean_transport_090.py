@@ -49,7 +49,7 @@ class CleanReplayTransport090:
     def _open(self):
         result = build_clean_index_090(
             self._path, profile_id=self._profile_id, authorize=self._authorize)
-        if result.unresolved_flashback or not result.references:
+        if result.unresolved_flashback or result.unresolved_restart or not result.references:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
         self.cursor.open()
         self.refs = result.references
@@ -58,7 +58,8 @@ class CleanReplayTransport090:
         self.duration_seconds = self.times[-1] - self.first
         self.packet_count = len(self.refs)
         return {"duration": self.duration_seconds, "count": self.packet_count,
-                "mode": "clean", "flashbacks": result.flashback_count}
+                "mode": "clean", "flashbacks": result.flashback_count,
+                "restarts": result.game_clock_restarts}
 
     def _clear(self):
         self.acc.invalidate()
