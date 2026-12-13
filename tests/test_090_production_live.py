@@ -95,6 +95,35 @@ class LiveCompositionTests(unittest.TestCase):
         live.stop()
         self.assertFalse(self.context.is_recording())
 
+    def test_real_loopback_worker_records_and_closes_sqlite_same_thread(self):
+        import socket
+        import sqlite3
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1",0))
+            port=probe.getsockname()[1]
+        live=ProductionLive090(context=self.context,
+                               host="127.0.0.1",port=port)
+        try:
+            live.start()
+            with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sender:
+                for packet in make_packets(3):
+                    sender.sendto(packet,("127.0.0.1",port))
+            deadline=time.monotonic()+3
+            while time.monotonic()<deadline:
+                if self.store.sessions(self.pilot.profile_id):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
+            self.assertIsNone(live.error)
+        finally:
+            live.stop()
+        self.assertFalse(self.context.is_recording())
+        owned=self.store.sessions(self.pilot.profile_id)
+        path=self.store.data_root/owned[0][0]
+        with sqlite3.connect(path) as db:
+            self.assertGreater(db.execute(
+                "SELECT count(*) FROM packets").fetchone()[0],0)
+
     def test_bad_owner_cannot_start(self):
         other=self.store.create("Other","Other engineer")
         self.store.choose(other.profile_id)
