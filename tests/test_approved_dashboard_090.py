@@ -53,13 +53,13 @@ class ApprovedDashboardTests(unittest.TestCase):
         self.assertEqual(shell.current_section, "overview")
         self.assertTrue(any(isinstance(w, RaceDashboard090)
                             for w in shell.content.winfo_children()))
-        self.assertEqual(len(shell._nav_buttons), 7)
+        self.assertEqual(len(shell._nav_buttons), 6)
         self.assertEqual(set(shell._nav_buttons), {
-            "overview", "pace", "compare", "debrief", "tyres",
+            "overview", "pace", "debrief", "tyres",
             "replay", "profiles"})
         self.assertEqual(shell.top_status.cget("text"), "Источник не подключён")
-        shell.select("compare")
-        self.assertEqual(shell.current_section, "compare")
+        self.assertEqual(shell.sections[0], ("overview", "LIVE"))
+        self.assertNotIn("compare", shell._nav_buttons)
         shell.select("overview")
         self.assertTrue(any(isinstance(w, RaceDashboard090)
                             for w in shell.content.winfo_children()))
