@@ -41,9 +41,22 @@ class ProductionContext090:
                                                    create=True))
         self._closed = False
         self._failed = False
+        self._recording_probe = None
 
     def is_recording(self):
-        return self.archive.db is not None
+        # G2 can write one isolated staging Archive rather than the
+        # published replay Archive. Protect nested profile dialogs using
+        # that same writer's authoritative live state.
+        return (self.archive.db is not None or (
+            self._recording_probe is not None
+            and bool(self._recording_probe())))
+
+    def set_recording_probe(self, probe):
+        if probe is not None and not callable(probe):
+            raise TypeError("Recorder probe must be callable")
+        if self._closed:
+            raise RuntimeError("Profile context closed")
+        self._recording_probe = probe
 
     def on_profile_changed(self, previous, chosen):
         """Post-dialog switch: fail closed until every subsystem resets.
