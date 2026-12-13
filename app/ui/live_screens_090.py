@@ -9,7 +9,7 @@ from tkinter import ttk
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
 from live_presenters_090 import project_live, _time
-from ui.car_schematic_090 import CarSchematic090
+from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
 
 BG = PALETTE["canvas"]
 SURFACE = PALETTE["surface"]
@@ -51,6 +51,8 @@ class RaceControl090(tk.Frame):
         self.layout.columnconfigure(1, weight=6, minsize=350)
         self.layout.rowconfigure(0, weight=1)
         self.car_view = CarSchematic090(self.layout)
+        self.car_view.on_selection = self._on_wheel_focus
+        self._latest_car = {}
         self.car_view.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         right = tk.Frame(self.layout, bg=BG)
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
@@ -98,8 +100,36 @@ class RaceControl090(tk.Frame):
             font=("Segoe UI", 11), padx=12, pady=12)
         self.tyre_summary.grid(row=5, column=0, columnspan=3,
                                sticky="ew", padx=4, pady=4)
-        # Compatibility: consumers can still inspect legacy field labels
-        # without requiring the same wheel data to appear twice as 4-tuples.
+        # Live four-wheel detail table; unlike a flattened mockup, every
+        # measurement is a real widget updated from the validated presenter.
+        self.tyre_rows = {}
+        table = tk.Frame(right, bg=SURFACE, highlightthickness=1,
+                         highlightbackground=PALETTE["divider"])
+        table.grid(row=6, column=0, columnspan=3, sticky="nsew",
+                   padx=4, pady=(4, 0))
+        for col, title in enumerate(("Колесо", "Износ", "Поверхн.", "Внутри")):
+            table.columnconfigure(col, weight=1)
+            tk.Label(table, text=title, fg=MUTED, bg=SURFACE,
+                     font=("Segoe UI", 9, "bold"),
+                     anchor="w").grid(row=0, column=col, sticky="ew",
+                                     padx=7, pady=(9, 5))
+        for index, wheel in enumerate(("ПЛ", "ПП", "ЗЛ", "ЗП"), start=1):
+            labels = []
+            for col in range(4):
+                cell = tk.Label(table, text=wheel if col == 0 else "—",
+                                fg=FG, bg=SURFACE, anchor="w",
+                                font=("Segoe UI", 10), padx=7, pady=4)
+                cell.grid(row=index, column=col, sticky="ew")
+                labels.append(cell)
+            self.tyre_rows[wheel] = tuple(labels)
+        self._on_wheel_focus(None)
+
+    def _on_wheel_focus(self, selected):
+        self.car_view.select_wheel(selected)
+        for wheel, labels in self.tyre_rows.items():
+            for cell in labels:
+                cell.configure(bg=PALETTE["accent_soft"] if selected == wheel
+                               else SURFACE)
 
     def render(self, model, *, simulated=False):
         if model.get("source") != "live-f1-25":
@@ -128,6 +158,12 @@ class RaceControl090(tk.Frame):
         age = data.get("age")
         self.tyre_summary.configure(
             text=f'Состав: {compound}  ·  Возраст: {age if age is not None else "—"} кр.')
+        self._latest_car = data
+        for info in wheel_fields(data):
+            label, wear_cell, surface_cell, inner_cell = self.tyre_rows[info["label"]]
+            wear_cell.configure(text=text_value(info["wear"], suffix=" %"))
+            surface_cell.configure(text=text_value(info["surface"], places=0, suffix=" °C"))
+            inner_cell.configure(text=text_value(info["inner"], places=0, suffix=" °C"))
 
 
 class Peloton090(tk.Frame):
