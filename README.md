@@ -1,3 +1,13 @@
+## G2 completion policy for practice, qualifying, sprint qualifying (13.12.2026)
+
+**Official protocol:** F1 25/2026 Session packet ID 1 provides `m_sessionType`, `m_sessionTimeLeft` and `m_sessionDuration`; Event ID 3 `SEND` means session ended, `CHQF` means checkered flag; packet ID 8 FinalClassification is defined for race, and `RCWN` means Race Winner. No official guarantee that SEND appears on every platform/run; do not infer completion from UDP silence or a new UID.
+
+**Dev-only policy (conservative, awaiting hardware practice/qual acceptance):** Session type 1–14 (practice P1–P3, short practice, Q1–Q3, short/one-shot quali, sprint shootout variants) publishes its own SQLite/Replay entry only with same UID, validated Session type, >=1 Replay snapshot, Event SEND and EITHER a previously positive official session countdown reaching zero (`Session` bytes 38–41, duration >0), OR received CHQF. SEND alone is rejected (could mean premature exit); zero timer without observed prior positive is rejected; timer expiry alone is rejected. Q1/Q2/Q3 are independent sessions under separate validated UIDs; incomplete previous UID is discarded. One-shot quali with a non-running timer may be conservatively skipped pending verified packets rather than falsely saved. Race types 15–17 retain the existing `RCWN+FinalClassification` or `CHQF+SEND+FinalClassification` policy. Time Trial type 18 remains unsupported. A zero countdown is not asserted to prove completion without SEND.
+
+**Tests:** `tests/test_090_completed_only.py` adds all 12 practice/qualifying/sprint-qual IDs with synthetic elapsed timer + SEND, rejects early SEND, zero-from-start, missing SEND, verifies checkered+SEND. No production v0.8.4/main/launcher modifications. This rule is a conservative application completion policy, not an EA promise of a specific emission sequence on PS5.
+
+---
+
 ## G2: live recording timer + status + genuine PS5 race finalization (13.12.2026)
 
 **User-approved UX:** In G2 QA, top bar now displays a recording indicator with HH:MM:SS elapsed on the active SQLite staging writer, `ОЖИДАНИЕ` before first packet, `ЗАПИСЬ СОХРАНЕНА` only after ProfileStore registration, and `ЗАПИСЬ НЕ СОХРАНЕНА` on discarded staging. A five-second nonmodal Tk notice appears on saved/discarded transitions. It never calls Tk from UDP thread; host polls UI on main Tk thread. There is no manual start/stop button. The timer is capture wall time, not track/game time.

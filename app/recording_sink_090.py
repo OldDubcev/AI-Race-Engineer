@@ -55,6 +55,8 @@ class RecordingSink090:
         self._final_classification = False
         self._session_ended = False
         self._race_winner = False
+        self._timed_session_seen_positive = False
+        self._timed_session_expired = False
         self._capture_started_at = None
         self._last_saved_at = None
         self._snapshot_count = 0
@@ -96,6 +98,8 @@ class RecordingSink090:
             "send_seen": self._session_ended,
             "classification_seen": self._final_classification,
             "race_winner_seen": self._race_winner,
+            "timer_observed_running": self._timed_session_seen_positive,
+            "timer_expired": self._timed_session_expired,
             "snapshot_count": self._snapshot_count,
         }
         try:
@@ -118,7 +122,7 @@ class RecordingSink090:
             return
         flags = (self._session_type, self._checkered,
                  self._session_ended, self._final_classification,
-                 self._race_winner)
+                 self._race_winner, self._timed_session_expired)
         if (flags != self._last_diagnostic_flags
                 or self._last_diagnostic_at is None
                 or now - self._last_diagnostic_at >= 15.0):
@@ -143,6 +147,8 @@ class RecordingSink090:
         self._final_classification = False
         self._session_ended = False
         self._race_winner = False
+        self._timed_session_seen_positive = False
+        self._timed_session_expired = False
         self._capture_started_at = None
         self._snapshot_count = 0
         self._snapshot_uid = None
@@ -157,13 +163,18 @@ class RecordingSink090:
         arrives, an unrelated session starts, or controlled shutdown.
         """
         is_race = self._session_type in (15, 16, 17)
+        is_practice_or_qualifying = self._session_type in range(1, 15)
         verified_terminal = (
-            # Legacy strict evidence for practice and qualifying, or race.
-            (self._session_ended and self._checkered
-             and (not is_race or self._final_classification))
-            # Hardware-observed race: RCWN then eventual FinalClassification,
-            # without CHQF/SEND. Neither marker alone is sufficient.
-            or (is_race and self._race_winner and self._final_classification)
+            # An EA SEND means the session ended; for practice/qualifying,
+            # additionally require observed countdown expiry or CHQF.
+            # SEND alone might follow an early skip/exit.
+            (is_practice_or_qualifying and self._session_ended
+             and (self._timed_session_expired or self._checkered))
+            # Race: strict classic event path, or hardware-derived
+            # RCWN + FinalClassification without CHQF/SEND.
+            or (is_race and self._final_classification and (
+                (self._session_ended and self._checkered)
+                or self._race_winner))
         )
         successful = (
             self._snapshot_count >= 1
@@ -195,6 +206,8 @@ class RecordingSink090:
         self._session_type = None
         self._final_classification = False
         self._race_winner = False
+        self._timed_session_seen_positive = False
+        self._timed_session_expired = False
         self._capture_started_at = None
         self._snapshot_count = 0
         self._last_snapshot = None
@@ -285,7 +298,27 @@ class RecordingSink090:
                         self._snapshot_count += 1
             if self.completed_only:
                 if packet[6] == 1:
-                    self._session_type = packet[35]
+                    next_type = packet[35]
+                    # If F1 sends changed session types with the same UID,
+                    # don't let old session timer qualify the new phase.
+                    if self._session_type not in (None, next_type):
+                        self._timed_session_seen_positive = False
+                        self._timed_session_expired = False
+                        self._checkered = False
+                        self._session_ended = False
+                        self._race_winner = False
+                        self._final_classification = False
+                    self._session_type = next_type
+                    if next_type in range(1, 15):
+                        # Official Session packet: duration at bytes 40..41;
+                        # time left at bytes 38..39, both uint16.
+                        left = struct.unpack_from("<H", packet, 38)[0]
+                        duration = struct.unpack_from("<H", packet, 40)[0]
+                        if duration > 0 and 0 < left <= duration:
+                            self._timed_session_seen_positive = True
+                        elif (duration > 0 and left == 0
+                              and self._timed_session_seen_positive):
+                            self._timed_session_expired = True
                 elif packet[6] == 8:
                     self._final_classification = True
                 elif packet[6] == 3:

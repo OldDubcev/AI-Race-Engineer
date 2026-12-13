@@ -117,6 +117,106 @@ class CompletedOnlyTests(unittest.TestCase):
         self.assertTrue(any("shutdown_without_confirmed_completion" in line
                             for line in log.read_text(encoding="utf-8").splitlines()))
 
+    def feed_timed_session(self, session_type, *, seconds_left=120,
+                           duration=120):
+        """Fully synthetic Session + HUD with a controlled timer."""
+        for packet in make_packets(3.2):
+            if packet[6] == 1:
+                raw = bytearray(packet)
+                raw[35] = session_type
+                import struct
+                struct.pack_into("<HH", raw, 38, seconds_left, duration)
+                packet = bytes(raw)
+            self.clock += .23
+            self.acc.ingest(packet, self.clock)
+            self.sink.accept(packet, self.clock,
+                             snapshot=self.acc.snapshot(self.clock))
+
+    def test_practice_and_qualifying_expiry_plus_send_is_completion(self):
+        for session_type in (1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+            with self.subTest(session_type=session_type):
+                # Each typed segment gets a fresh single-session fixture.
+                with tempfile.TemporaryDirectory() as home:
+                    store = ProfileStore(Path(home) / "Data")
+                    pilot = store.create("Synthetic", "Engineer")
+                    store.choose(pilot.profile_id)
+                    root = store.recording_dir(pilot.profile_id, create=True)
+                    sink = RecordingSink090(
+                        store=store, identity=pilot,
+                        archive=Archive(root / ".pending"),
+                        completed_only=True)
+                    acc = LiveAccumulator090()
+                    now = time.monotonic()
+                    def push(left):
+                        nonlocal now
+                        for original in make_packets(3.2):
+                            frame = bytearray(original)
+                            if frame[6] == 1:
+                                frame[35] = session_type
+                                import struct
+                                struct.pack_into("<HH", frame, 38, left, 120)
+                            now += .25
+                            acc.ingest(bytes(frame), now)
+                            sink.accept(bytes(frame), now,
+                                        snapshot=acc.snapshot(now))
+                    push(120)
+                    push(0)
+                    now += .25
+                    sink.accept(make_event(b"SEND"), now,
+                                snapshot=acc.snapshot(now))
+                    self.assertEqual(len(store.sessions(pilot.profile_id)), 1)
+                    self.assertEqual(list((root / ".pending").glob("*.sqlite")), [])
+                    sink.close()
+
+    def test_practice_and_qualifying_send_without_finish_does_not_publish(self):
+        for session_type in (1, 5, 9, 10, 14):
+            with self.subTest(session_type=session_type):
+                with tempfile.TemporaryDirectory() as home:
+                    store = ProfileStore(Path(home) / "Data")
+                    pilot = store.create("Synthetic", "Engineer")
+                    store.choose(pilot.profile_id)
+                    root = store.recording_dir(pilot.profile_id, create=True)
+                    sink = RecordingSink090(
+                        store=store, identity=pilot,
+                        archive=Archive(root / ".pending"),
+                        completed_only=True)
+                    acc = LiveAccumulator090()
+                    now = time.monotonic()
+                    for packet in make_packets(3.2):
+                        raw = bytearray(packet)
+                        if raw[6] == 1:
+                            raw[35] = session_type
+                            import struct
+                            struct.pack_into("<HH", raw, 38, 90, 120)
+                        now += .23
+                        acc.ingest(bytes(raw), now)
+                        sink.accept(bytes(raw), now,
+                                    snapshot=acc.snapshot(now))
+                    now += .1
+                    sink.accept(make_event(b"SEND"), now,
+                                snapshot=acc.snapshot(now))
+                    self.assertEqual(store.sessions(pilot.profile_id), [])
+                    sink.close()
+                    self.assertEqual(list(root.glob("*.sqlite")), [])
+
+    def test_practice_no_save_from_zero_timer_without_prior_running(self):
+        self.feed_timed_session(1, seconds_left=0, duration=120)
+        self.send(b"SEND")
+        self.assertEqual(self.store.sessions(self.pilot.profile_id), [])
+
+    def test_practice_end_with_checkered_and_send(self):
+        self.feed_timed_session(1, seconds_left=45, duration=120)
+        self.send(b"CHQF")
+        self.send(b"SEND")
+        self.assertEqual(len(self.store.sessions(self.pilot.profile_id)), 1)
+
+    def test_practice_expired_timer_without_send_stays_pending(self):
+        self.feed_timed_session(1, seconds_left=45, duration=120)
+        self.feed_timed_session(1, seconds_left=0, duration=120)
+        self.assertEqual(self.store.sessions(self.pilot.profile_id), [])
+        self.sink.close()
+        self.assertEqual(list(self.root.glob("*.sqlite")), [])
+
     def test_race_winner_and_final_classification_complete_real_style_race(self):
         self.feed(3.2)
         self.send(b"RCWN")
