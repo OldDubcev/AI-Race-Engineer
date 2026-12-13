@@ -9,7 +9,7 @@ import socket
 import threading
 import time
 
-from live_protocol_090 import LiveAccumulator090
+from live_protocol_090 import LiveAccumulator090, is_recordable_event_packet
 
 
 class LiveTelemetryService090:
@@ -81,8 +81,12 @@ class LiveTelemetryService090:
                     with self._state_lock:
                         accepted = self._accumulator.ingest(
                             packet, time.monotonic())
-                    if accepted and self.on_valid_packet is not None:
-                        self.on_valid_packet(packet, time.monotonic())
+                    # Dashboard only consumes known telemetry packet types,
+                    # but original Replay needs valid FLBK/SCAR event packets
+                    # in RAW capture even when no display values change.
+                    if (accepted or is_recordable_event_packet(packet)):
+                        if self.on_valid_packet is not None:
+                            self.on_valid_packet(packet, time.monotonic())
                 except Exception as exc:
                     self._error = f"Recording/telemetry failure: {exc}"
                     with self._state_lock:
