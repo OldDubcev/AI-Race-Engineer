@@ -117,6 +117,25 @@ class CompletedOnlyTests(unittest.TestCase):
         self.assertTrue(any("shutdown_without_confirmed_completion" in line
                             for line in log.read_text(encoding="utf-8").splitlines()))
 
+    def test_race_winner_and_final_classification_complete_real_style_race(self):
+        self.feed(3.2)
+        self.send(b"RCWN")
+        self.assertEqual(self.sink.completed_count,0)
+        self.send(None,classification=True)
+        self.assertEqual(self.sink.completed_count,1)
+        self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
+        self.assertEqual(list(self.pending.glob("*.sqlite")),[])
+        self.assertIn('"race_winner_seen": true',
+                      (self.root/"qa_recording_diagnostics.jsonl").read_text(
+                          encoding="utf-8"))
+
+    def test_rcwn_alone_does_not_publish(self):
+        self.feed(3.2)
+        self.send(b"RCWN")
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.sink.close()
+        self.assertEqual(list(self.root.glob("*.sqlite")),[])
+
     def test_out_of_order_terminal_packets_commit_after_all_evidence(self):
         self.feed(3.2)
         self.send(b"SEND")
@@ -150,6 +169,21 @@ class CompletedOnlyTests(unittest.TestCase):
         self.assertTrue(self.sink.is_recording)
         self.assertEqual(self.sink.discarded_count,1)
         self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+
+    def test_rcwn_is_not_completion_for_practice_or_qualifying(self):
+        for session_type in (1, 5):
+            with self.subTest(session_type=session_type):
+                # Dedicated capture per sub-test must be isolated by UID.
+                frame=bytearray(make_packets(2)[0])
+                frame[35]=session_type
+                self.clock+=.23
+                self.sink.accept(bytes(frame),self.clock)
+                self.feed(3.2)
+                self.send(b"RCWN")
+                self.send(None,classification=True)
+                self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+                self.sink._discard_pending("test_finished_without_send")
+        self.assertEqual(list(self.root.glob("*.sqlite")),[])
 
     def test_time_trial_and_unverified_session_type_are_not_published(self):
         packet=bytearray(make_packets(2)[0])

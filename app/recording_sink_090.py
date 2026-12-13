@@ -8,6 +8,7 @@ import threading
 import struct
 import os
 import json
+import time
 
 from live_protocol_090 import decode_packet, is_recordable_raw_packet
 
@@ -53,6 +54,9 @@ class RecordingSink090:
         self._checkered = False
         self._final_classification = False
         self._session_ended = False
+        self._race_winner = False
+        self._capture_started_at = None
+        self._last_saved_at = None
         self._snapshot_count = 0
         self._last_diagnostic_at = None
         self._last_diagnostic_flags = None
@@ -68,6 +72,19 @@ class RecordingSink090:
     def is_recording(self):
         return self.archive.db is not None
 
+    def status(self, now=None):
+        """Non-authoritative UI display snapshot. No file/SQLite access."""
+        now = time.monotonic() if now is None else float(now)
+        start = self._capture_started_at
+        return {
+            "recording": self.archive.db is not None,
+            "elapsed_seconds": max(0, int(now - start)) if start is not None else 0,
+            "saved_count": self.completed_count,
+            "discarded_count": self.discarded_count,
+            "last_saved_at": self._last_saved_at,
+            "error": self._failure,
+        }
+
     def _diagnostic(self, result, reason):
         """QA-only, privacy-safe terminal evidence: no packet bytes or names."""
         if not self.completed_only or self._current_uid is None:
@@ -78,6 +95,7 @@ class RecordingSink090:
             "checkered_seen": self._checkered,
             "send_seen": self._session_ended,
             "classification_seen": self._final_classification,
+            "race_winner_seen": self._race_winner,
             "snapshot_count": self._snapshot_count,
         }
         try:
@@ -99,7 +117,8 @@ class RecordingSink090:
         if not self.completed_only or self._current_uid is None:
             return
         flags = (self._session_type, self._checkered,
-                 self._session_ended, self._final_classification)
+                 self._session_ended, self._final_classification,
+                 self._race_winner)
         if (flags != self._last_diagnostic_flags
                 or self._last_diagnostic_at is None
                 or now - self._last_diagnostic_at >= 15.0):
@@ -123,6 +142,8 @@ class RecordingSink090:
         self._checkered = False
         self._final_classification = False
         self._session_ended = False
+        self._race_winner = False
+        self._capture_started_at = None
         self._snapshot_count = 0
         self._snapshot_uid = None
         self._last_snapshot = None
@@ -135,12 +156,19 @@ class RecordingSink090:
         Never publish from SEND alone. Keep staging until verified evidence
         arrives, an unrelated session starts, or controlled shutdown.
         """
+        is_race = self._session_type in (15, 16, 17)
+        verified_terminal = (
+            # Legacy strict evidence for practice and qualifying, or race.
+            (self._session_ended and self._checkered
+             and (not is_race or self._final_classification))
+            # Hardware-observed race: RCWN then eventual FinalClassification,
+            # without CHQF/SEND. Neither marker alone is sufficient.
+            or (is_race and self._race_winner and self._final_classification)
+        )
         successful = (
-            self._session_ended and self._checkered
-            and self._snapshot_count >= 1
+            self._snapshot_count >= 1
             and self._session_type in range(1, 18)
-            and (self._session_type not in (15, 16, 17)
-                 or self._final_classification))
+            and verified_terminal)
         if not successful:
             return False
         stage = self.archive.path
@@ -157,6 +185,7 @@ class RecordingSink090:
             target.unlink(missing_ok=True)
             raise
         self._diagnostic("completed", "confirmed_terminal_evidence")
+        self._last_saved_at = time.monotonic()
         self.archive.paths.pop(uid.hex(), None)
         self._completed_uids.add(uid)
         self.completed_count += 1
@@ -165,6 +194,8 @@ class RecordingSink090:
         self._session_ended = False
         self._session_type = None
         self._final_classification = False
+        self._race_winner = False
+        self._capture_started_at = None
         self._snapshot_count = 0
         self._last_snapshot = None
         self._snapshot_uid = None
@@ -210,6 +241,7 @@ class RecordingSink090:
                 self._discard_pending("new_session_uid_without_completion")
             if self.completed_only and self._current_uid is None:
                 self._current_uid = uid
+                self._capture_started_at = now
             self.archive.add(packet, now)
             if (self.archive.db is not None
                     and self.archive.path not in self._registered
@@ -262,6 +294,8 @@ class RecordingSink090:
                         self._checkered = True
                     elif code == b"SEND":
                         self._session_ended = True
+                    elif code == b"RCWN" and self._session_type in (15, 16, 17):
+                        self._race_winner = True
                 # CHQF / SEND / classification can legitimately be received
                 # in another order. Publish only once all required evidence
                 # for the same validated session UID has arrived.

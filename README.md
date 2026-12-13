@@ -1,3 +1,13 @@
+## G2: live recording timer + status + genuine PS5 race finalization (13.12.2026)
+
+**User-approved UX:** In G2 QA, top bar now displays a recording indicator with HH:MM:SS elapsed on the active SQLite staging writer, `ОЖИДАНИЕ` before first packet, `ЗАПИСЬ СОХРАНЕНА` only after ProfileStore registration, and `ЗАПИСЬ НЕ СОХРАНЕНА` on discarded staging. A five-second nonmodal Tk notice appears on saved/discarded transitions. It never calls Tk from UDP thread; host polls UI on main Tk thread. There is no manual start/stop button. The timer is capture wall time, not track/game time.
+
+**Hardware-derived completion:** The real PS5 uploaded race backup had 171,491 RAW packets and 480 snapshots including `RCWN`, no `CHQF` or `SEND` in the backup; shutdown diagnostics reported FinalClassification received later. `RCWN` means Race Winner, not practice/qualifying completion (EA F1 25 UDP specification); gate it strictly to Session type 15–17. The previous strict CHQF+SEND+classification rule remains supported. Additionally, for known race session and at least one Replay snapshot, **RCWN + validated packet ID 8 FinalClassification for the same nonzero UID** now permit completion, regardless of CHQF/SEND. Neither marker alone saves; practice/qualifying do not use RCWN. The new hardware-inspired synthetic regression tests simulate this path and verify refusal on insufficient terminal evidence. Actual PS5 acceptance is still PENDING; do not claim G2 PASS from tests alone.
+
+**QA only;** no changes to signed v0.8.4/main/launcher. Critical acceptance: real hardware final saved Replay, identity-safe SQLite, no incomplete race false saves. Last stable artifact before this fix is NOT sufficient.
+
+---
+
 ## G2 hardware follow-up: active pending diagnostics (13.12.2026)
 
 **Second real PS5 race still fails to publish:** user observed 112 MB SQLite in `recordings/.pending` after completing a normal race, while `qa_recording_diagnostics.jsonl` was missing. This is a distinct confirmed QA diagnostic gap: the prior log was written only on completion/discard (including shutdown), not while an unfinished stage remained open. **Do not call this fixed or hardware PASS.**

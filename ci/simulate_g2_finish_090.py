@@ -15,8 +15,8 @@ from live_protocol_090 import RAW_PACKET_SIZES
 
 
 def make_event(code, *, uid=SOURCE_UID, player=PLAYER, clock=12.0):
-    if code not in (b"CHQF", b"SEND"):
-        raise ValueError("Only checkered/session-end are allowed in QA")
+    if code not in (b"CHQF", b"SEND", b"RCWN"):
+        raise ValueError("Only verified synthetic terminal events allowed in QA")
     packet=bytearray(RAW_PACKET_SIZES[3])
     struct.pack_into("<H",packet,0,2026)
     packet[5]=1

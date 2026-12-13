@@ -7,6 +7,7 @@ explicitly provide an already verified store and identity. The next G2/G3
 integration will connect its single LIVE/recorder and complete Replay player.
 """
 from pathlib import Path
+import tkinter as tk
 
 from live_service_090 import LiveTelemetryService090
 from production_context_090 import ProductionContext090
@@ -45,6 +46,10 @@ class G1IntegratedHost090:
         self.actions = None
         self.live = None
         self._live_status_after = None
+        self._recording_badge = None
+        self._recording_saved_count = 0
+        self._recording_discarded_count = 0
+        self._recording_popup = None
         try:
             self.shell = AppShell090(
                 root, version=app_version + " · " + shell_label)
@@ -105,6 +110,12 @@ class G1IntegratedHost090:
             # ProductionLive cleans its own socket and writer on failure.
             raise
         self.live = live
+        if completed_only:
+            self._recording_badge = tk.Label(
+                self.shell.topbar, text="● ЗАПИСЬ · ОЖИДАНИЕ",
+                bg="#17243a", fg="#e7b770",
+                font=("Segoe UI", 10, "bold"), padx=12)
+            self._recording_badge.pack(side="right", pady=16)
         self.screens.service = live
         self.shell.set_source_status("LIVE · ожидание F1 25 · UDP " + str(port))
         self._poll_live_status()
@@ -128,11 +139,61 @@ class G1IntegratedHost090:
                 else:
                     label = "LIVE · ОЖИДАНИЕ UDP"
             self.shell.set_source_status(label)
+            self._poll_recording_status()
         except (RuntimeError, ValueError):
             self.shell.set_source_status("LIVE · источник недоступен")
         if not self._closed and self.live is not None:
             self._live_status_after = self.root.after(
                 500, self._poll_live_status)
+
+    def _show_recording_notice(self, message, *, error=False):
+        """Non-modal Tk notification, always on main UI thread."""
+        if self._closed:
+            return
+        if self._recording_popup is not None:
+            try:
+                self._recording_popup.destroy()
+            except tk.TclError:
+                pass
+        popup = tk.Toplevel(self.root)
+        popup.title("AI Race Engineer · запись")
+        popup.configure(bg="#17243a")
+        popup.transient(self.root)
+        tk.Label(popup, text=message, bg="#17243a",
+                 fg="#ffb4b4" if error else "#8aebbb",
+                 font=("Segoe UI", 11, "bold"), padx=22, pady=17
+                 ).pack()
+        popup.geometry("+{}+{}".format(
+            self.root.winfo_rootx() + 40, self.root.winfo_rooty() + 85))
+        popup.after(5000, popup.destroy)
+        self._recording_popup = popup
+
+    def _poll_recording_status(self):
+        if self.live is None or self._recording_badge is None:
+            return
+        sink = self.live.sink
+        if sink is None:
+            return
+        state = sink.status()
+        elapsed = state["elapsed_seconds"]
+        if state["recording"]:
+            value = "● ЗАПИСЬ · {:02d}:{:02d}:{:02d}".format(
+                elapsed // 3600, (elapsed // 60) % 60, elapsed % 60)
+            color = "#ff7979"
+        elif state["saved_count"]:
+            value, color = "✓ ЗАПИСЬ СОХРАНЕНА", "#8aebbb"
+        elif state["discarded_count"]:
+            value, color = "! ЗАПИСЬ НЕ СОХРАНЕНА", "#ffb4b4"
+        else:
+            value, color = "● ЗАПИСЬ · ОЖИДАНИЕ", "#e7b770"
+        self._recording_badge.configure(text=value, fg=color)
+        if state["saved_count"] > self._recording_saved_count:
+            self._show_recording_notice("Гонка сохранена в Replay")
+        if state["discarded_count"] > self._recording_discarded_count:
+            self._show_recording_notice(
+                "Запись не сохранена. Проверьте диагностику QA.", error=True)
+        self._recording_saved_count = state["saved_count"]
+        self._recording_discarded_count = state["discarded_count"]
 
     def stop_live(self):
         """Join writer before clearing LIVE; never close SQLite from Tk."""
@@ -142,6 +203,9 @@ class G1IntegratedHost090:
         if self.live is not None:
             self.live.stop()
             self.live = None
+        if self._recording_badge is not None:
+            self._recording_badge.destroy()
+            self._recording_badge = None
         if self.screens is not None:
             self.screens.service = self.service
         if self.service is not None:
