@@ -128,7 +128,10 @@ class G2ResilienceTests(unittest.TestCase):
             self.send(port,6)
             self.assertTrue(eventually(lambda:live.error is not None))
             self.assertIn("Profile switched",live.error)
-            self.assertEqual(live.latest().status!="LIVE",True)
+            # RecordingSink.error is visible before the receiver's
+            # accumulator invalidation executes on the same worker.
+            self.assertTrue(eventually(
+                lambda:live.latest().status!="LIVE",timeout=3))
             self.assertEqual(self.store.sessions(self.other.profile_id),[])
         finally:
             live.stop()
