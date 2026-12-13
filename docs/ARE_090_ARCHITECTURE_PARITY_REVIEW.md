@@ -4,6 +4,16 @@
 **Owner:** архитектура v0.9.0 · **Release blocker:** [#82](https://github.com/OldDubcev/AI-Race-Engineer/issues/82) · **UI:** [#80](https://github.com/OldDubcev/AI-Race-Engineer/issues/80) · **Архитектурный аудит:** [#34](https://github.com/OldDubcev/AI-Race-Engineer/issues/34).
 **Обязательное правило:** v0.9.0 — развитие существующего продукта, а НЕ независимая программа, даже если отдельно собранный 0.9 Preview успешно принимает UDP.
 
+## 0. Промежуточный код G1: реальные legacy-порты без ложного Preview
+
+В рамках данной ревизии в рабочую ветку добавлен `app/ui/legacy_actions_port_090.py`: **не новый ProfileStore**, а тонкий адаптер `LegacyActionsPort090` поверх существующих `ui.onboarding.choose_profile`, `ui.bug_report.show_report_dialog` и переданного production-host ProfileStore. Он проверяет запрет переключения при активной записи и вызывает обязательный host callback `on_profile_changed(previous, chosen)`, который должен очистить старую сессию; при его исключении восстанавливает прежнее значение active_profile. Новая `AppShell090.install_production_actions()` показывает действия **только при переданных реальных callbacks**. Изолированный Preview эти вызовы НЕ монтирует.
+
+Тесты `tests/test_090_legacy_actions_port.py` используют настоящий ProfileStore во временном Data, проверяют блокировку в записи, отмену, переключение с обратным callback, rollback preference при сбое и использование прежней формы баг-репорта. `tests/test_090_production_actions.py` проверяют появление/отсутствие кнопок и их callbacks.
+
+**Статус G1: PARTIAL, НЕ PASS.** Новый `app/race.py` production host ещё не создан, полный `on_profile_changed` lifecycle (Archive.close, Replay reset, worker cancel, UDP ownership) ещё не подключён и не протестирован. Этот адаптер является безопасным первичным портом, а НЕ доказательством возвращения всей функциональности. Пока full production host отсутствует, кнопки не должны появляться в Preview.
+
+---
+
 ## 1. Два разных runtime — причина регрессии
 
 | | Производственное приложение `v0.8.4` | Изолированный `0.9-dev Preview` |
