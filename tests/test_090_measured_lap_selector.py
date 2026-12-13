@@ -70,36 +70,21 @@ class LapSelectionTkTests(unittest.TestCase):
             self.skipTest("Desktop display unavailable")
         self.addCleanup(self.root.destroy)
 
-    def test_real_dashboard_selection_updates_measured_delta(self):
+    def test_measured_lap_comparison_logic_not_exposed_in_overview(self):
         rows = [(0, {"data": {"lap": 1, "lastlap": 0}}),
                 (1, {"data": {"lap": 2, "lastlap": 92000}}),
                 (2, {"data": {"lap": 3, "lastlap": 91000}}),
                 (3, {"data": {"lap": 4, "lastlap": 93000}})]
         board = RaceDashboard090(self.root, build_overview(rows))
         board.pack(fill="both", expand=True)
-        a, b = board.lap_selectors
-        gc.collect()
-        self.assertEqual(len(a["values"]), 3)
-        a.current(0)
-        a.event_generate("<<ComboboxSelected>>")
-        b.current(1)
-        b.event_generate("<<ComboboxSelected>>")
-        self.root.update()
-        self.assertIn("1.000 с", board.lap_comparison_result.cget("text"))
-        self.assertIn("круг B быстрее", board.lap_comparison_result.cget("text"))
-
-    def test_same_lap_in_widgets_shows_neutral_state(self):
-        rows = [(0, {"data": {"lap": 1, "lastlap": 0}}),
-                (1, {"data": {"lap": 2, "lastlap": 92000}}),
-                (2, {"data": {"lap": 3, "lastlap": 91000}})]
-        board = RaceDashboard090(self.root, build_overview(rows))
-        board.pack()
-        a, b = board.lap_selectors
-        a.current(0)
-        b.current(0)
-        b.event_generate("<<ComboboxSelected>>")
-        self.root.update()
-        self.assertIn("два разных", board.lap_comparison_result.cget("text"))
+        self.root.update_idletasks()
+        # The user removed the simplistic A/B interface. The pure measured
+        # comparison algorithm may be reused by future Analytics, but no
+        # controls or comparison cards belong to the current Overview.
+        self.assertFalse(hasattr(board,"lap_selectors"))
+        self.assertFalse(hasattr(board,"lap_comparison_result"))
+        self.assertFalse(hasattr(board,"compare"))
+        self.assertEqual(board.prepared["count"],3)
 
     def test_unavailable_state_does_not_offer_fake_choices(self):
         board = RaceDashboard090(self.root)
