@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from ui.car_schematic_090 import CarSchematic090, wheel_fields
@@ -37,6 +38,34 @@ class CarTkTests(unittest.TestCase):
         except tk.TclError:
             self.skipTest("Desktop display unavailable")
         self.addCleanup(self.root.destroy)
+
+    def test_resize_bursts_coalesce_and_latest_telemetry_survives(self):
+        view = CarSchematic090(self.root)
+        with patch.object(view, "_draw") as redraw:
+            view._queue_resize()
+            first = view._resize_after
+            view._queue_resize()
+            self.assertNotEqual(view._resize_after, first)
+            self.assertIsNotNone(view._resize_after)
+            view.render({"speed": 260})
+            view.render({"speed": 267})
+            view.select_wheel("ПЛ")
+            redraw.assert_not_called()
+            self.assertEqual(view.car["speed"], 267)
+            self.assertEqual(view.focused_wheel, "ПЛ")
+            view._cancel_resize()
+            self.assertIsNone(view._resize_after)
+            view._queue_resize()
+            view._flush_resize()
+            redraw.assert_called_once()
+            view._cancel_resize()
+
+    def test_pending_resize_timer_is_cancelled_at_destroy(self):
+        view = CarSchematic090(self.root)
+        view._queue_resize()
+        self.assertIsNotNone(view._resize_after)
+        view.destroy()
+        self.assertIsNone(view._resize_after)
 
     def test_four_independent_clickable_wheel_regions_and_focus(self):
         view = CarSchematic090(self.root)
