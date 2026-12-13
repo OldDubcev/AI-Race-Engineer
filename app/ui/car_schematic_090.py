@@ -57,21 +57,41 @@ class CarSchematic090(tk.Canvas):
         self._car_asset = None
         self._car_photo = None
         self._photo_size = None
+        self._hud_asset = None
+        self._hud_photo = None
+        self._hud_size = None
         self._load_car_asset()
         self.bind("<Configure>", lambda _: self._draw())
         self.bind("<Button-1>", self._click_wheel)
 
     def _load_car_asset(self):
-        """Opt-in bundled PNG; never request files from a network path."""
+        """Load bundled PNG layers, without any user/network path probing."""
         try:
             from PIL import Image
-            path = asset_file("race_car_top")
-            with Image.open(path) as source:
-                if source.width > 4096 or source.height > 4096:
-                    return
-                self._car_asset = source.convert("RGBA")
-        except (FileNotFoundError, ImportError, OSError, ValueError):
-            self._car_asset = None
+        except ImportError:
+            return
+        for kind, attribute in (("race_car_top", "_car_asset"),
+                                ("race_hud", "_hud_asset")):
+            try:
+                with Image.open(asset_file(kind)) as source:
+                    if not 1 <= source.width <= 4096 or not 1 <= source.height <= 4096:
+                        continue
+                    setattr(self, attribute, source.convert("RGBA"))
+            except (FileNotFoundError, OSError, ValueError):
+                continue
+
+    def _place_hud_asset(self, x, y, scale):
+        """Always behind the car; never contains or obscures telemetry text."""
+        if self._hud_asset is None:
+            return False
+        from PIL import Image, ImageTk
+        side = max(1, int(625 * scale))
+        if side != self._hud_size:
+            resampled = self._hud_asset.resize((side, side), Image.Resampling.LANCZOS)
+            self._hud_photo = ImageTk.PhotoImage(resampled, master=self)
+            self._hud_size = side
+        self.create_image(x, y, image=self._hud_photo, anchor="center")
+        return True
 
     def _place_car_asset(self, x, y, scale):
         """Reuse the resized photo at every telemetry tick."""
@@ -142,6 +162,7 @@ class CarSchematic090(tk.Canvas):
             line((n, -244, n, -238), fill="#2a6175")
             line((n, 238, n, 244), fill="#2a6175")
 
+        self._place_hud_asset(x, y, scale)
         if not self._place_car_asset(x, y, scale):
             # Native vector fallback when external PNG isn't packaged.
             self._draw_vector_car(x, y, scale, poly, line, oval, label)
