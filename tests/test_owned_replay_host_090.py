@@ -146,7 +146,7 @@ class OwnedReplayTkTests(unittest.TestCase):
                    if isinstance(widget, ttk.Button)]
         dropdowns = [widget for widget in browser.winfo_children()
                      if isinstance(widget, ttk.Combobox)]
-        self.assertEqual(len(buttons), 2)  # Existing overview + G3 RAW player
+        self.assertEqual(len(buttons), 3)  # Overview, raw and clean
         self.assertEqual(len(dropdowns), 1)
         self.assertEqual(bridge.sources(), (("one.sqlite", self.path),))
         # Screen factories have returned. Force collection of temporary Tk

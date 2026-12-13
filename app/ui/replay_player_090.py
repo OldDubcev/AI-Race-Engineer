@@ -9,6 +9,7 @@ from time import monotonic
 
 from ui.design_system import PALETTE
 from ui.replay_transport_090 import ReplayTransport090
+from ui.replay_clean_transport_090 import CleanReplayTransport090
 
 
 def _clock(t):
@@ -19,9 +20,11 @@ def _clock(t):
 class ReplayPlayerPanel090(tk.Frame):
     """Child of the existing Replay screen, not an additional app/window."""
 
-    def __init__(self, parent, *, path, profile_id, authorize, on_back):
+    def __init__(self, parent, *, path, profile_id, authorize, on_back, clean=False):
         super().__init__(parent, bg=PALETTE["canvas"])
-        self.transport = ReplayTransport090(
+        self.clean = bool(clean)
+        transport_type = CleanReplayTransport090 if self.clean else ReplayTransport090
+        self.transport = transport_type(
             path, profile_id=profile_id, authorize=authorize)
         self._closed = False
         self._after = None
@@ -30,11 +33,14 @@ class ReplayPlayerPanel090(tk.Frame):
         self._seeking = False
         self._last_message = None
 
-        tk.Label(self, text="REPLAY  /  ВОСПРОИЗВЕДЕНИЕ RAW",
+        tk.Label(self, text=("REPLAY / ОЧИЩЕННАЯ ИСТОРИЯ" if self.clean
+                             else "REPLAY / ВОСПРОИЗВЕДЕНИЕ RAW"),
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
                  font=("Segoe UI", 18, "bold"), anchor="w").pack(
                      fill="x", pady=(8, 8))
-        tk.Label(self, text="G3 QA · время захвата · Flashback-коррекция появится в G3-C",
+        tk.Label(self, text=("G3 QA · игровое время · отменённые Flashback-ветки исключены"
+                             if self.clean else
+                             "G3 QA · время захвата · отменённые ветки видны"),
                  bg=PALETTE["canvas"], fg=PALETTE["muted"],
                  anchor="w").pack(fill="x", pady=(0, 15))
         self.info = tk.Label(self, text="Проверка записи…",
@@ -168,7 +174,7 @@ class ReplayPlayerPanel090(tk.Frame):
                         self.scale.set(seconds)
                     self.info.configure(
                         text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}"
-                             f" · {self.transport.packet_count:,} RAW-пакетов")
+                             f" · {self.transport.packet_count:,} пакетов")
                     self._render_measured(result.get("car", {}))
                     self._render_aero(result.get("aero"), result.get("aero_transitions", ()))
                     frame = result.get("frame")

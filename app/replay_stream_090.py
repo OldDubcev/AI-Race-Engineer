@@ -144,6 +144,26 @@ class ReplayPacketCursor090:
             self._rowid = rows[-1][0]
         return tuple(result)
 
+    def read_sequences(self, sequences):
+        """Fetch <=256 strictly increasing indexed packet row IDs, read-only."""
+        if self._db is None:
+            raise ReplayTimelineError090("Replay cursor is closed")
+        self._authorized()
+        if (not isinstance(sequences, (tuple, list))
+                or not 1 <= len(sequences) <= 256
+                or any(type(v) is not int or v < 1 for v in sequences)
+                or any(a >= b for a, b in zip(sequences, sequences[1:]))):
+            raise ValueError("Invalid bounded Replay row reference batch")
+        marks = ",".join("?" for _ in sequences)
+        rows = self._db.execute(
+            "SELECT rowid,t,b FROM packets WHERE rowid IN (" + marks +
+            ") ORDER BY rowid", tuple(sequences)).fetchall()
+        if [row[0] for row in rows] != list(sequences):
+            raise ReplayTimelineError090("Clean Replay references no longer match archive")
+        return tuple(ReplayRawFrame090(
+            rowid, float(seconds), _verified_packet(compressed))
+            for rowid, seconds, compressed in rows)
+
     def close(self):
         if self._db is not None:
             self._db.close()

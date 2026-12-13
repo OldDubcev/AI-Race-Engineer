@@ -79,10 +79,11 @@ class OwnedReplayHost090:
 
     def _build_browser(self, parent):
         if self._player_choice is not None:
-            profile_id, path = self._player_choice
+            profile_id, path, clean = self._player_choice
             return ReplayPlayerPanel090(
                 parent, path=path, profile_id=profile_id,
-                authorize=self.guard, on_back=self._back_to_browser)
+                authorize=self.guard, on_back=self._back_to_browser,
+                clean=clean)
         frame = tk.Frame(parent, bg=PALETTE["canvas"])
         tk.Label(frame, text="Мои записи Replay",
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
@@ -131,7 +132,7 @@ class OwnedReplayHost090:
                             state="normal" if choices else "disabled")
         button.pack(anchor="w")
 
-        def play_selected():
+        def play_selected(clean=False):
             index = dropdown.current()
             if self._closed or index < 0 or index >= len(self._paths):
                 return
@@ -141,11 +142,15 @@ class OwnedReplayHost090:
             # Actual writer/identity verification is performed by the worker;
             # never open SQLite or decode RAW on this Tk callback.
             self.controller.invalidate()
-            self._player_choice = (active.profile_id, self._paths[index])
+            self._player_choice = (active.profile_id, self._paths[index], clean)
             self.shell.select("replay")
 
         ttk.Button(frame, text="▶ Проиграть RAW (G3 QA)",
-                   command=play_selected,
+                   command=lambda: play_selected(False),
+                   state="normal" if choices else "disabled").pack(
+                       anchor="w", pady=(8, 0))
+        ttk.Button(frame, text="▶ Очищенный Replay (G3 QA)",
+                   command=lambda: play_selected(True),
                    state="normal" if choices else "disabled").pack(
                        anchor="w", pady=(8, 0))
         return frame
