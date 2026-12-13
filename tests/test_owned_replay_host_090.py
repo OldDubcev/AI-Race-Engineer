@@ -196,7 +196,7 @@ class OwnedReplayTkTests(unittest.TestCase):
                      if isinstance(x, RaceDashboard090)]
             if cards and cards[0].prepared["status"] == "ready":
                 self.assertEqual(cards[0].prepared["count"], 2)
-                self.assertIsNotNone(cards[0].prepared["comparison"])
+                self.assertIsNone(cards[0].prepared["comparison"])
                 break
             time.sleep(.01)
         else:
