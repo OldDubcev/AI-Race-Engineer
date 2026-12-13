@@ -17,14 +17,17 @@ class LiveTelemetryService090:
     _owner = None
 
     def __init__(self, *, host="0.0.0.0", port=20777, socket_factory=None,
-                 on_valid_packet=None):
+                 on_valid_packet=None, on_receiver_stopped=None):
         if not isinstance(host, str) or not host:
             raise ValueError("Invalid bind host")
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Invalid UDP port")
         if on_valid_packet is not None and not callable(on_valid_packet):
             raise TypeError("on_valid_packet must be a callable")
+        if on_receiver_stopped is not None and not callable(on_receiver_stopped):
+            raise TypeError("on_receiver_stopped must be callable")
         self.on_valid_packet = on_valid_packet
+        self.on_receiver_stopped = on_receiver_stopped
         self.host, self.port = host, port
         self._factory = socket_factory or (
             lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
@@ -62,30 +65,40 @@ class LiveTelemetryService090:
             raise
 
     def _loop(self):
-        while not self._stop.is_set():
-            try:
-                packet, _sender = self._sock.recvfrom(65535)
-            except socket.timeout:
-                continue
-            except OSError as exc:
-                if not self._stop.is_set():
-                    self._error = str(exc)
-                break
-            # Only validated packets reach the optional production writer;
-            # SQLite is owned solely by this UDP worker thread. Preview has
-            # no writer and remains completely read-only.
-            try:
-                with self._state_lock:
-                    accepted = self._accumulator.ingest(
-                        packet, time.monotonic())
-                if accepted and self.on_valid_packet is not None:
-                    self.on_valid_packet(packet, time.monotonic())
-            except Exception as exc:
-                # A profile/SQLite ownership failure MUST stop packet intake.
-                # Never continue silently as if a session were recorded.
-                self._error = f"Recording/telemetry failure: {exc}"
-                self._stop.set()
-                break
+        try:
+            while not self._stop.is_set():
+                try:
+                    packet, _sender = self._sock.recvfrom(65535)
+                except socket.timeout:
+                    continue
+                except OSError as exc:
+                    if not self._stop.is_set():
+                        self._error = str(exc)
+                    break
+                # A validated packet enters both the memory accumulator and
+                # the optional original Archive, on this SAME writer thread.
+                try:
+                    with self._state_lock:
+                        accepted = self._accumulator.ingest(
+                            packet, time.monotonic())
+                    if accepted and self.on_valid_packet is not None:
+                        self.on_valid_packet(packet, time.monotonic())
+                except Exception as exc:
+                    self._error = f"Recording/telemetry failure: {exc}"
+                    with self._state_lock:
+                        self._accumulator.invalidate()
+                    self._stop.set()
+                    break
+        finally:
+            # sqlite3 connections are thread-bound by default. Flush/close
+            # the original replay.Archive from the SAME thread that wrote it,
+            # before close() on Tk thread joins and releases receiver owner.
+            if self.on_receiver_stopped is not None:
+                try:
+                    self.on_receiver_stopped()
+                except Exception as exc:
+                    self._error = f"Recording shutdown failure: {exc}"
+                    self._stop.set()
 
     def latest(self):
         """Deep-copy current bounded snapshot; safe on Tk thread."""
