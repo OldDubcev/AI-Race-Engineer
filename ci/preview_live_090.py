@@ -121,26 +121,38 @@ def main(argv=None):
     service = LiveTelemetryService090(host=args.bind, port=20777)
     host = LivePreviewHost090(root, service=service,
                               simulation=args.simulation)
+    window_closed = False
+
     def shutdown():
+        # WM_DELETE_WINDOW destroys Tk commands. Calling winfo_exists()
+        # afterwards raises TclError ("application has been destroyed").
+        # One idempotent shutdown path handles both WM close and finally.
+        nonlocal window_closed
+        if window_closed:
+            return
+        window_closed = True
         try:
             host.close()
         finally:
-            root.destroy()
+            try:
+                root.destroy()
+            except tk.TclError:
+                # The native window may already have been destroyed by Tk
+                # (for example during an external shutdown).
+                pass
+
     root.protocol("WM_DELETE_WINDOW", shutdown)
     try:
         try:
             host.start(listen=args.listen)
         except OSError as exc:
-            host.close()
             raise RuntimeError(
                 "Нельзя открыть UDP 20777. Закройте ARE 0.8.4, "
                 "другие приёмники телеметрии и проверьте брандмауэр."
             ) from exc
         root.mainloop()
     finally:
-        host.close()
-        if root.winfo_exists():
-            root.destroy()
+        shutdown()
 
 
 if __name__ == "__main__":
