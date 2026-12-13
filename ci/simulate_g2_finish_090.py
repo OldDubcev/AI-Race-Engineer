@@ -7,7 +7,10 @@ import argparse
 import socket
 import struct
 import time
-from simulate_f1_udp_090 import SOURCE_UID, PLAYER, make_packets
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+from simulate_f1_udp_090 import SOURCE_UID, PLAYER
 from live_protocol_090 import RAW_PACKET_SIZES
 
 
