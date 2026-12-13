@@ -24,14 +24,19 @@ RACE_VISUALS = (
 def verify_race_visuals(root=ROOT):
     """0.9 preview and release builds require both high-fidelity layers."""
     from PIL import Image
+    from hashlib import sha256
+    from install_race_visual_assets_090 import FILES
     base = Path(root) / "assets"
     for name in RACE_VISUALS:
         path = base / name
         if not path.is_file():
             raise FileNotFoundError("Required ARE 0.9 visual is missing: " + name)
+        expected_digest, expected_size = FILES["assets/" + name]
+        if sha256(path.read_bytes()).hexdigest() != expected_digest:
+            raise ValueError("ARE 0.9 visual SHA-256 mismatch: " + name)
         with Image.open(path) as source:
             source.load()
-            expected = (800, 1200) if name.endswith("car-top.png") else (1024, 1024)
+            expected = expected_size
             if (source.format != "PNG" or source.mode != "RGBA"
                     or source.size != expected):
                 raise ValueError("Invalid ARE visual dimensions/alpha: " + name)
