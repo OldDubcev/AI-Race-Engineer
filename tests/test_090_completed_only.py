@@ -1,0 +1,120 @@
+"""G2 automatic completion contract: staging, success, and discard.
+
+No real pilot records; only original Replay Archive/ProfileStore on temp data.
+"""
+import contextlib
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"app"))
+sys.path.insert(0,str(ROOT/"ci"))
+from profiles import ProfileStore
+from replay import Archive, load
+from recording_sink_090 import RecordingSink090
+from live_protocol_090 import LiveAccumulator090
+from simulate_f1_udp_090 import make_packets
+from simulate_g2_finish_090 import make_event, make_final_classification
+
+
+class CompletedOnlyTests(unittest.TestCase):
+    def setUp(self):
+        self.home=tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.store=ProfileStore(Path(self.home.name)/"Data")
+        self.pilot=self.store.create("QA Pilot","QA Engineer")
+        self.store.choose(self.pilot.profile_id)
+        self.root=self.store.recording_dir(self.pilot.profile_id,create=True)
+        self.pending=self.root/".pending"
+        self.archive=Archive(self.pending)
+        self.sink=RecordingSink090(
+            store=self.store,identity=self.pilot,archive=self.archive,
+            completed_only=True)
+        self.addCleanup(self.sink.close)
+        self.acc=LiveAccumulator090()
+        self.clock=time.monotonic()
+
+    def feed(self, seconds=2.0):
+        for packet in make_packets(seconds):
+            self.clock+=.23
+            self.acc.ingest(packet,self.clock)
+            snapshot=self.acc.snapshot(self.clock)
+            self.sink.accept(packet,self.clock,snapshot=snapshot)
+
+    def send(self, code, classification=False):
+        if classification:
+            packet=make_final_classification()
+        else:
+            packet=make_event(code)
+        self.clock+=.16
+        self.sink.accept(packet,self.clock,snapshot=self.acc.snapshot(self.clock))
+
+    def test_incomplete_close_never_publishes_or_leaves_pending_sqlite(self):
+        self.feed()
+        self.assertTrue(self.sink.is_recording)
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.assertEqual(len(list(self.pending.glob("*.sqlite"))),1)
+        self.sink.close()
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.assertEqual(list(self.pending.glob("*.sqlite")),[])
+        self.assertEqual(list(self.root.glob("*.sqlite")),[])
+
+    def test_send_alone_or_checkered_without_classification_is_not_success(self):
+        self.feed()
+        self.send(b"SEND")
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.assertEqual(list(self.pending.glob("*.sqlite")),[])
+        self.assertEqual(self.sink.discarded_count,1)
+
+    def test_race_requires_checkered_classification_and_send(self):
+        self.feed(2)
+        self.feed(3.2)
+        self.send(b"CHQF")
+        self.send(None,classification=True)
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+        self.send(b"SEND")
+        self.assertEqual(self.sink.completed_count,1)
+        self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
+        self.assertEqual(list(self.pending.glob("*.sqlite")),[])
+        files=list(self.root.glob("*.sqlite"))
+        self.assertEqual(len(files),1)
+        with contextlib.closing(sqlite3.connect(files[0])) as db:
+            self.assertEqual(db.execute("pragma integrity_check").fetchone()[0],"ok")
+            self.assertGreater(db.execute("select count(*) from packets").fetchone()[0],10)
+            self.assertGreater(db.execute("select count(*) from snapshots").fetchone()[0],0)
+        self.assertGreaterEqual(len(load(files[0],clean=False)),1)
+        self.send(b"SEND")
+        self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
+
+    def test_unfinished_new_uid_discards_old_session(self):
+        self.feed()
+        first=self.archive.path
+        frame=bytearray(make_packets(5)[0])
+        frame[7:15]=b"NEXTSIM2"
+        self.clock+=.3
+        self.sink.accept(bytes(frame),self.clock)
+        self.assertFalse(first.exists())
+        self.assertTrue(self.sink.is_recording)
+        self.assertEqual(self.sink.discarded_count,1)
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+
+    def test_time_trial_and_unverified_session_type_are_not_published(self):
+        packet=bytearray(make_packets(2)[0])
+        packet[35]=18
+        self.clock+=.1
+        self.sink.accept(bytes(packet),self.clock)
+        for other in make_packets(2)[1:]:
+            self.clock+=.3
+            self.acc.ingest(other,self.clock)
+            self.sink.accept(other,self.clock,snapshot=self.acc.snapshot(self.clock))
+        self.send(b"CHQF")
+        self.send(b"SEND")
+        self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
+
+
+if __name__=="__main__":
+    unittest.main()
