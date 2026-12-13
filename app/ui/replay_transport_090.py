@@ -9,6 +9,7 @@ from time import monotonic
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090
 from live_protocol_090 import LiveAccumulator090
 from live_presenters_090 import project_live
+from aero_telemetry_090 import decode_active_aero_2026, AeroTransitionTracker090
 
 
 class ReplayTransport090:
@@ -24,6 +25,8 @@ class ReplayTransport090:
         self.packet_count = 0
         self._last_frame = None
         self._accumulator = LiveAccumulator090(stale_seconds=2.0, field_ttl=3.0)
+        self._aero = None
+        self._aero_tracker = AeroTransitionTracker090()
 
     def _open(self):
         self._cursor.open()
@@ -47,7 +50,9 @@ class ReplayTransport090:
         self._pending_frames = []
         self._last_frame = None
         self._accumulator.invalidate()
-        return {"position": seconds, "frame": None, "car": {}}
+        self._aero = None
+        self._aero_tracker.reset()
+        return {"position": seconds, "frame": None, "car": {}, "aero": None, "aero_transitions": ()}
 
     def seek(self, seconds):
         if self._future is not None and not self._future.done():
@@ -64,6 +69,7 @@ class ReplayTransport090:
         # This is essential for dense F1 UDP streams and duplicate timestamps.
         last = self._last_frame
         consumed = 0
+        transitions = []
         fetched = 0
         eof = False
         while fetched < 4:
@@ -82,7 +88,19 @@ class ReplayTransport090:
                     self._last_frame = last
                     return {"position": to_seconds, "frame": last,
                             "consumed": consumed, "end": False,
-                            "car": self._car_at(to_seconds)}
+                            "car": self._car_at(to_seconds),
+                            "aero": self._aero_at(to_seconds),
+                            "aero_transitions": tuple(transitions)}
+                if frame.packet[6] == 3 and frame.packet[29:33] == b'FLBK':
+                    self._aero = None
+                    self._aero_tracker.reset()
+                    self._accumulator.invalidate()
+                sample = decode_active_aero_2026(frame.packet, capture_seconds=frame.capture_seconds)
+                if sample is not None:
+                    edge = self._aero_tracker.observe(sample)
+                    self._aero = sample
+                    if edge is not None:
+                        transitions.append(edge)
                 self._accumulator.ingest(frame.packet, now=frame.capture_seconds)
                 last = frame
                 consumed += 1
@@ -91,7 +109,16 @@ class ReplayTransport090:
                 "consumed": consumed, "end": eof or (
                     to_seconds >= self.duration_seconds
                     and not self._pending_frames),
-                "car": self._car_at(to_seconds)}
+                "car": self._car_at(to_seconds),
+                "aero": self._aero_at(to_seconds),
+                "aero_transitions": tuple(transitions)}
+
+    def _aero_at(self, seconds):
+        sample = self._aero
+        if sample is None or not 0 <= seconds - sample.capture_seconds < 3.0:
+            return None
+        return {"mode": sample.mode, "available": sample.available,
+                "activation_distance_m": sample.activation_distance_m}
 
     def _car_at(self, seconds):
         # The LIVE accumulator's virtual monotonic clock is driven only by
