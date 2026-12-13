@@ -20,6 +20,18 @@ sys.path.insert(0,str(ROOT/"app"))
 # LOCALAPPDATA must first point at the disposable sandbox.
 
 
+def sandbox_services(home):
+    """Import legacy app only after redirecting eager Data/ and feedback."""
+    home=Path(home).resolve()
+    if not home.is_dir():
+        raise ValueError("Sandbox directory must already exist")
+    os.environ["LOCALAPPDATA"]=str(home)
+    from profiles import ProfileStore
+    from g1_integrated_host_090 import G1IntegratedHost090
+    store=ProfileStore(home/"AI Race Engineer"/"Data")
+    return store, G1IntegratedHost090
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description="ARE 0.9 G1 OFFLINE INTEGRATION SANDBOX")
     parser.add_argument("--sandbox",action="store_true",
@@ -28,13 +40,7 @@ def main(argv=None):
     if not args.sandbox:
         parser.error("G1 only supports --sandbox; production 0.9 is not ready")
     with tempfile.TemporaryDirectory(prefix="ARE-090-G1-SANDBOX-") as home:
-        # Legacy storage.py eagerly creates directories during import. The
-        # environment override applies to this process only and precedes
-        # all app imports, including the original bug report outbox.
-        os.environ["LOCALAPPDATA"]=home
-        from profiles import ProfileStore
-        from g1_integrated_host_090 import G1IntegratedHost090
-        store=ProfileStore(Path(home)/"AI Race Engineer"/"Data")
+        store, G1IntegratedHost090 = sandbox_services(home)
         first=store.create("G1 ТЕСТОВЫЙ ПИЛОТ","G1 Инженер")
         store.create("G1 ВТОРОЙ ПИЛОТ","G1 Второй инженер")
         store.choose(first.profile_id)
