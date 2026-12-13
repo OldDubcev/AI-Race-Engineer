@@ -91,7 +91,7 @@ jobs:
               return sent;
             }
           }
-'@
+          '@
             if (![Are090WindowClose]::CloseForProcess($desktop.Id)) {
               throw "No visible ARE 0.9 preview window found for graceful WM_CLOSE"
             }
