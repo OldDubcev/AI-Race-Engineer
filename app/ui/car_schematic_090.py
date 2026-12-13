@@ -62,6 +62,7 @@ class CarSchematic090(tk.Canvas):
         self._hud_photo = None
         self._hud_size = None
         self._resize_after = None
+        self._preview_after = None
         self._load_car_asset()
         # Tk fires <Configure> for every pixel of a native window drag.
         # Rendering a full RGBA car/HUD at each pixel blocks the Tk event
@@ -70,28 +71,46 @@ class CarSchematic090(tk.Canvas):
         self.bind("<Destroy>", self._cancel_resize)
         self.bind("<Button-1>", self._click_wheel)
 
-    RESIZE_SETTLE_MS = 140
+    RESIZE_SETTLE_MS = 150
+    RESIZE_PREVIEW_MS = 45
 
     def _queue_resize(self, _event=None):
-        """Coalesce resize storms into one expensive high-quality repaint."""
+        """At most one cheap drag preview per frame plus a final sharp render.
+
+        Configure storms only update the deadline; the fast preview is throttled
+        rather than repeatedly postponed, so the car follows the window.
+        """
+        if self._preview_after is None:
+            self._preview_after = self.after(self.RESIZE_PREVIEW_MS,
+                                             self._flush_preview)
         if self._resize_after is not None:
             self.after_cancel(self._resize_after)
         self._resize_after = self.after(self.RESIZE_SETTLE_MS, self._flush_resize)
 
+    def _flush_preview(self):
+        self._preview_after = None
+        if self._resize_after is not None:
+            self._draw(preview=True)
+
     def _flush_resize(self):
         self._resize_after = None
+        if self._preview_after is not None:
+            self.after_cancel(self._preview_after)
+            self._preview_after = None
         self._draw()
 
     def _cancel_resize(self, event=None):
         # A child widget's destroy event must not cancel the parent Canvas.
         if event is not None and event.widget is not self:
             return
-        if self._resize_after is not None:
-            try:
-                self.after_cancel(self._resize_after)
-            except tk.TclError:
-                pass
-            self._resize_after = None
+        for attribute in ("_resize_after", "_preview_after"):
+            timer = getattr(self, attribute)
+            if timer is not None:
+                try:
+                    self.after_cancel(timer)
+                except tk.TclError:
+                    pass
+                setattr(self, attribute, None)
 
     def _load_car_asset(self):
         """Load bundled PNG layers, without any user/network path probing."""
@@ -105,24 +124,46 @@ class CarSchematic090(tk.Canvas):
                 with Image.open(asset_file(kind)) as source:
                     if not 1 <= source.width <= 4096 or not 1 <= source.height <= 4096:
                         continue
-                    setattr(self, attribute, source.convert("RGBA"))
+                    rgba = source.convert("RGBA")
+                    # ImageGen textures may have very asymmetrical transparent
+                    # margins. Trim them ONCE, not during every resize. This
+                    # keeps the visible artwork centered and makes car scale
+                    # proportional to the viewport rather than empty pixels.
+                    alpha = rgba.getchannel("A")
+                    bbox = alpha.point(lambda a: 255 if a > 24 else 0).getbbox()
+                    if bbox:
+                        pad = max(4, int(min(bbox[2]-bbox[0], bbox[3]-bbox[1])*0.035))
+                        bounds = (max(0, bbox[0]-pad), max(0, bbox[1]-pad),
+                                  min(rgba.width, bbox[2]+pad),
+                                  min(rgba.height, bbox[3]+pad))
+                        rgba = rgba.crop(bounds)
+                    setattr(self, attribute, rgba)
             except (FileNotFoundError, OSError, ValueError):
                 continue
 
-    def _place_hud_asset(self, x, y, scale):
+    def _place_hud_asset(self, x, y, scale, *, preview=False):
         """Always behind the car; never contains or obscures telemetry text."""
         if self._hud_asset is None:
             return False
         from PIL import Image, ImageTk
         side = max(1, int(625 * scale))
-        if side != self._hud_size:
-            resampled = self._hud_asset.resize((side, side), Image.Resampling.LANCZOS)
+        # Never stretch a cropped non-square HUD; preserve aspect ratio.
+        target = (max(1, int(side * self._hud_asset.width
+                             / max(self._hud_asset.width, self._hud_asset.height))),
+                  max(1, int(side * self._hud_asset.height
+                             / max(self._hud_asset.width, self._hud_asset.height))))
+        if preview:
+            target = tuple(max(1, (n + 8) // 16 * 16) for n in target)
+        key = (target, bool(preview))
+        if key != self._hud_size:
+            quality = Image.Resampling.BILINEAR if preview else Image.Resampling.LANCZOS
+            resampled = self._hud_asset.resize(target, quality)
             self._hud_photo = ImageTk.PhotoImage(resampled, master=self)
-            self._hud_size = side
+            self._hud_size = key
         self.create_image(x, y, image=self._hud_photo, anchor="center")
         return True
 
-    def _place_car_asset(self, x, y, scale):
+    def _place_car_asset(self, x, y, scale, *, preview=False):
         """Reuse the resized photo at every telemetry tick."""
         if self._car_asset is None:
             return False
@@ -131,10 +172,14 @@ class CarSchematic090(tk.Canvas):
         target_w = max(1, int(target_h * self._car_asset.width
                              / self._car_asset.height))
         size = target_w, target_h
-        if size != self._photo_size:
-            scaled = self._car_asset.resize(size, Image.Resampling.LANCZOS)
+        if preview:
+            size = tuple(max(1, (n + 8) // 16 * 16) for n in size)
+        key = (size, bool(preview))
+        if key != self._photo_size:
+            quality = Image.Resampling.BILINEAR if preview else Image.Resampling.LANCZOS
+            scaled = self._car_asset.resize(size, quality)
             self._car_photo = ImageTk.PhotoImage(scaled, master=self)
-            self._photo_size = size
+            self._photo_size = key
         self.create_image(x, y, image=self._car_photo, anchor="center")
         return True
 
@@ -167,7 +212,7 @@ class CarSchematic090(tk.Canvas):
             if self._resize_after is None:
                 self._draw()
 
-    def _draw(self):
+    def _draw(self, *, preview=False):
         self.delete("all")
         # Replace hit-region maps instead of clearing them in place. GUI tests
         # and event consumers can hold a previous layout snapshot while a
@@ -203,8 +248,8 @@ class CarSchematic090(tk.Canvas):
             line((n, -244, n, -238), fill="#2a6175")
             line((n, 238, n, 244), fill="#2a6175")
 
-        self._place_hud_asset(x, y, scale)
-        if not self._place_car_asset(x, y, scale):
+        self._place_hud_asset(x, y, scale, preview=preview)
+        if not self._place_car_asset(x, y, scale, preview=preview):
             # Native vector fallback when external PNG isn't packaged.
             self._draw_vector_car(x, y, scale, poly, line, oval, label)
         # The four tire callouts are independent Canvas items. Their readouts
