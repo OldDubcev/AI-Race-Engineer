@@ -1,4 +1,4 @@
-"""ARE 0.9 independent LIVE Race Control and Peloton views.
+"""ARE 0.9 independent LIVE and Peloton views.
 
 No network reads, no profile access and no Tk calls from background threads.
 The host owns the single polling timer and gives verified view models.
@@ -319,7 +319,9 @@ class LiveScreens090:
             screen=Peloton090(parent)
             self._widgets.append(screen)
             return screen
-        shell.add_section(Section090("race_control","Race Control","overview",race))
+        # The first navigation entry is LIVE ('overview' stable ID).
+        # Reuse that slot instead of appending a second Race Control button.
+        shell.register_screen("overview",race)
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
 
     def start(self):
