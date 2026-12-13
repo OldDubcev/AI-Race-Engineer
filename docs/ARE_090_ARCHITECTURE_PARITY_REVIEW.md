@@ -1,3 +1,17 @@
+## G2 — validated single receiver + owned RAW and Replay snapshots (13.12.2026)
+
+**G2 integration/automated test checkpoint: PASS; Windows/PS5 hardware acceptance PENDING.** After product-owner G1 technical acceptance, the same integrated host got explicit `start_live()` and `stop_live()`. One `ProductionLive090` binds a single socket through `LiveTelemetryService090`, updates the existing `LiveScreens090` and writes original `replay.Archive` on its own UDP writer thread. `RecordingSink090` registers original ProfileStore session owner and checks `active_profile` before **every** accepted RAW packet; it stops/fails closed on ownership/SQLite failure. Live Replay snapshots with verified speed/lap/idx/name context are added about once a second in the same writer. `app/entrypoint_090.py --g1-acceptance --data-root <QA>/AI Race Engineer/Data --g2-live --bind 127.0.0.1` is manual QA only, not a released app.
+
+**No silent packet loss:** separate `decode_packet` (six verified display packet IDs) from `is_recordable_raw_packet` (all **17** F1 25/2026 types 0–16 with exact official sizes). RAW event FLBK/SCAR and motion/active aero bytes are retained even though HUD doesn't parse them. Official spec: https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347 ; packet size cross-check https://github.com/rdgonzaga/f1-game-telemetry/blob/main/docs/udp-spec.md . This preserves the v0.8.4 RAW information boundary rather than treating Preview decoder as archival schema.
+
+**Detected and fixed CI failures:** [#49136226403](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49136226403) test race (stopped loopback before second burst), [#49136649536](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49136649536) invalid escaped bytes literal in FLBK recognition. Both tests corrected and raw validation extended.
+
+**Latest VERIFIED CI:** [Windows/Linux unit #49137122995](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49137122995) **SUCCESS — Windows 495 tests OK, Linux 495 tests OK (53 skipped)**; [Windows frozen isolated Preview #49137123000](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49137123000) **SUCCESS**, but Preview is not full product. G2 current work/remaining hardware acceptance: [Issue #84](https://github.com/OldDubcev/AI-Race-Engineer/issues/84). No PS5 hardware was used in CI, no installed user Data accessed, no user EXE delivered.
+
+**G2 gate remains PARTIAL until hardware:** need real Windows 11 + PS5 UDP session validation, packet-loss/port-collision/recovery checks, recording provenance, and eventual G3 Replay/Flashback verification. G4/G5 remain fully blocked under issue #82; no release.
+
+---
+
 ## G1 — technical acceptance result (13.12.2026)
 
 **G1 HOST BOUNDARY: TECHNICAL PASS, NOT PRODUCT RELEASE PASS.** Проверен единый **реальный Tk entrypoint** `app/entrypoint_090.py` (в отличие от отдельного Preview `ci/preview_live_090.py`). Он при явном `--g1-acceptance --data-root <QA>/AI Race Engineer/Data` открывает **оригинальный** `ProfileStore` и onboarding, создаёт **один** `G1IntegratedHost090`, включает оригинальные callbacks смены профиля и баг-репортов, `Archive`, ownership-guarded Replay browser, новую оболочку, затем корректно завершает его. Для G1 реальный UDP, сохранение racing snapshots и полный Replay **специально не включены** — это G2/G3, а не повод объявлять их сохранёнными.
