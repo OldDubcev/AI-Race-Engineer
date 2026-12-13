@@ -1,3 +1,13 @@
+## ARE 0.9.0 — drag-resize responsive car/HUD, phase 2 (13.12.2026)
+
+**User feedback:** Windows Preview window drag is much smoother and closes without errors, but during fast resize the central car/HUD remained at the old scale/position because full Pillow resampling was intentionally deferred for 140 ms. The user requests artwork that follows resizing continuously.
+
+**Development implementation:** `app/ui/car_schematic_090.py` now coalesces expensive image re-renders into two stages: a fast, throttled (45 ms) bilinear/quantized-dimension preview during a resize storm, followed by one 150 ms settled LANCZOS redraw. Car/HUD transparency bounds are normalized **once when loading**, preventing off-center art/empty transparent margins from shifting a visual off the center of the Canvas. Real telemetry is retained during the resize; it stays explicitly real/unknown or simulator-labeled. All Tk operations remain on the main event loop; no background image threads are spawned. Timers are canceled on destroy. New regression tests cover preview timer coalescing, sharp redraw, and alpha asset alignment.
+
+**Acceptance not yet complete:** require a fresh successful Windows Preview Actions run, then manually check rapid 100/125/150%-DPI resize, wheel hotspots and telemetry on user's actual Windows PC; do not claim measured FPS. Current stable v0.8.4 / launcher unchanged.
+
+---
+
 ## ARE 0.9.0 — устранение ошибки при закрытии Windows Preview (13.12.2026)
 
 **Подтверждённый пользовательский дефект:** при закрытии окна Windows Preview возникало `_tkinter.TclError: can't invoke "winfo" command: application has been destroyed` в `ci/preview_live_090.py`. Причина: обработчик `WM_DELETE_WINDOW` уже уничтожил Tk, после чего `finally` обращался к `root.winfo_exists()`.
