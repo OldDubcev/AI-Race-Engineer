@@ -1,3 +1,11 @@
+## ARE 0.9.0 — reproducible visual assets & isolated Windows preview (13.12.2026)
+
+Графический слой Race Control теперь поддерживает **две независимые прозрачные PNG-текстуры**: реалистичный болид сверху и HUD, с кэшированием масштаба и живыми интерактивными данными поверх изображения. Для подготовки файлов из утверждённого ZIP добавлен `ci/install_race_visual_assets_090.py`, который проверяет SHA-256, формат RGBA, разрешение и запрещает подмену существующих файлов. `ci/build_windows_preview_090.py` изолирован от production-пакетировщика 0.8.4 и требует наличия обеих графических текстур до запуска Windows/PyInstaller сборки. Тесты проверяют безопасную установку и предсказуемое поведение при отсутствии графики.
+
+**Важно:** PNG-файлы пока **не внесены в GitHub**, исходный ZIP находится в материалах проекта. Графика должна быть установлена на рабочей копии по [инструкции](docs/ARE_090_VISUAL_ASSET_INSTALL.md). До включения бинарных ресурсов в репозиторий и проверки реального EXE этот этап **не считается завершённым**. Работа ведётся в [PR #81](https://github.com/OldDubcev/AI-Race-Engineer/pull/81); опубликованная 0.8.4 и Launcher не затронуты. Полная проверка на Windows 11 и подтверждение пользователя остаются обязательными для v0.9.0.
+
+---
+
 ## ARE 0.9.0 — Race Control car visual pass 2 (13.12.2026)
 
 **Work-in-progress in branch `feature/are-090-race-control-peloton-fidelity`; not released or merged.** The car-first layout now includes native, clickable tire callouts with quantitative wear bars, synchronized active-wheel highlighting and a real four-wheel values table alongside speed/ERS/fuel/lap instruments. The visualization accepts an **optional external `assets/race_control/car-top.png` RGBA PNG**; if this file is not packaged, the existing vector car remains visible, with identical live callouts. PNG is resized only when geometry changes (cached Tk PhotoImage, no repeated per-frame decode). The corresponding visual asset bundle was prepared separately for integration, but **the PNG has not yet been committed to this branch**, so checking out GitHub alone currently uses the vector fallback.
