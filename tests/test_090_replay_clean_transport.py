@@ -1,5 +1,6 @@
 """G3-C4: deterministic clean-player tests on temporary owned SQLite archives."""
 from contextlib import closing
+import gc
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -54,6 +55,10 @@ def flashback(game_seconds, target):
 
 class CleanReplayTransportTests(unittest.TestCase):
     def setUp(self):
+        # A previous real-Tk integration test can leave image objects
+        # pending cyclic collection. Finalize them on the main test thread,
+        # not while this suite later decompresses in a worker thread.
+        gc.collect()
         self.home = tempfile.TemporaryDirectory()
         self.addCleanup(self.home.cleanup)
         self.path = Path(self.home.name) / "owned.sqlite"

@@ -1,3 +1,9 @@
+## G3 Windows GUI resource lifecycle regression prevention (14.12.2026)
+
+A previous Windows unit run on `11c781a` exposed nondeterministic `PhotoImage.__del__` called off Tk's owner thread during a high-volume worker test (`RuntimeError: main thread is not in main loop`, `Tcl_AsyncDelete`). To keep the new G3 PNG assets safe, `ReplayPlayerPanel090.close` now explicitly tears down its native control images **on Tk's UI thread**, clears image references, and remains idempotent on destroyed UI widgets. The deterministic clean Replay tests also perform main-thread garbage collection before spinning up the background worker, so stale Tk objects from preceding visual tests are not finalized on the worker thread. This is a targeted lifecycle hardening, not proof that all legacy Tk leaks are fixed. Windows unit and packaged UX QA still mandatory; G3 remains open.
+
+---
+
 ## G3 UI asset-first: original PNG Replay transport controls (14.12.2026)
 
 The Replay dev panel now loads a **versioned external original PNG asset** `assets/replay/controls-atlas-48.png` (3x2 grid of 48px controls: Play, Pause, Previous, Next, Replay, Verified Time). Play/Pause is integrated as a real image-backed, keyboard-clickable Tk button with theme-aligned text and dark background, not a Canvas drawing. Cropping occurs once through native PhotoImage from packaged PNG; no runtime art generation or remote asset fetching. Existing owner/profile/RAW/clean navigation remains untouched. The other four icons are staged but not wired to controls. Added the asset to `ui.assets_090` lookup, which follows existing PyInstaller `--add-data assets` manifest. **Visual QA still required on actual Windows and DPI 100/125/150%; this is not visual PASS.** All source images are original; no font files bundled. G3 gate remains open; signed v0.8.4 unchanged.

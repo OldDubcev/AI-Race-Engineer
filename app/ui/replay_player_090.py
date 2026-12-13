@@ -265,3 +265,25 @@ class ReplayPlayerPanel090(tk.Frame):
             self.after_cancel(self._after)
             self._after = None
         self.transport.close()
+        # Explicitly release native Tcl PhotoImage assets on the Tk/UI
+        # thread. Deferred Python GC on the Replay worker must never
+        # invoke a PhotoImage destructor after Tk has been torn down.
+        controls = getattr(self, "_control_images", None)
+        if controls is not None:
+            try:
+                self.play_button.configure(image="")
+            except tk.TclError:
+                pass
+            for photo in tuple(controls.values()):
+                try:
+                    self.tk.call("image", "delete", str(photo))
+                except tk.TclError:
+                    pass
+            controls.clear()
+        atlas = getattr(self, "_control_atlas", None)
+        if atlas is not None:
+            try:
+                self.tk.call("image", "delete", str(atlas))
+            except tk.TclError:
+                pass
+            self._control_atlas = None
