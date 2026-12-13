@@ -91,6 +91,42 @@ class LegacyActionsPortTests(unittest.TestCase):
         self.assertEqual(self.port.identity.profile_id, self.first.profile_id)
         self.assertEqual(self.shell.identities, [])
 
+    def test_recording_begins_while_modal_is_open_rolls_back_choice(self):
+        def choose(*args, **kwargs):
+            result = self.store.choose(self.second.profile_id)
+            self.recording = True
+            return result
+        with patch("ui.legacy_actions_port_090.choose_profile",
+                   side_effect=choose):
+            with patch("ui.legacy_actions_port_090.messagebox.showwarning") as warn:
+                self.assertFalse(self.port.change_profile())
+                warn.assert_called_once()
+        self.assertEqual(self.store.active().profile_id, self.first.profile_id)
+        self.assertEqual(self.port.identity.profile_id, self.first.profile_id)
+        self.assertEqual(self.transition, [])
+        self.assertEqual(self.shell.identities, [])
+
+    def test_dialog_result_must_match_real_persisted_identity(self):
+        # A stale/malicious dialog result must never swap the archive owner.
+        with patch("ui.legacy_actions_port_090.choose_profile",
+                   return_value=self.second):
+            with self.assertRaisesRegex(RuntimeError, "Реестр профилей"):
+                self.port.change_profile()
+        self.assertEqual(self.store.active().profile_id, self.first.profile_id)
+        self.assertEqual(self.port.identity.profile_id, self.first.profile_id)
+        self.assertEqual(self.transition, [])
+
+    def test_recorder_race_and_conflicting_registry_fail_closed(self):
+        def choose(*args, **kwargs):
+            self.recording = True
+            return self.second
+        with patch("ui.legacy_actions_port_090.choose_profile",
+                   side_effect=choose):
+            with self.assertRaisesRegex(RuntimeError, "активной записи"):
+                self.port.change_profile()
+        self.assertEqual(self.store.active().profile_id, self.first.profile_id)
+        self.assertEqual(self.transition, [])
+
     def test_report_uses_original_v084_dialog_not_new_network_api(self):
         with patch("ui.legacy_actions_port_090.show_report_dialog",
                    return_value="dialog") as report:
