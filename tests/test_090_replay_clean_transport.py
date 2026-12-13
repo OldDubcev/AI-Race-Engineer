@@ -89,7 +89,7 @@ class CleanReplayTransportTests(unittest.TestCase):
             data_packet(2, gear=4),
             data_packet(3, gear=7),
             flashback(3, 2.5),
-            data_packet(3.1, gear=7),  # pre-rewind tail excluded
+            data_packet(4.1, gear=7),  # > FLBK target+1, transitional tail
             data_packet(2.5, gear=2),
             data_packet(3, gear=2),
             data_packet(4, gear=5),
