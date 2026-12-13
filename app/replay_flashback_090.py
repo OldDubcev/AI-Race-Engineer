@@ -1,0 +1,137 @@
+"""G3-C3: read-only Flashback-retained RAW packet reference index.
+
+The legacy Replay owns one already released snapshot-cleaning algorithm.
+This new isolated, strict RAW index is a separate opt-in analytics contract:
+it retains packet row IDs that survived the game's FLBK rewind, never
+changes captured bytes, and never claims to reconstruct the game state.
+Every scan goes through the owner-verified G3 ReplayPacketCursor090.
+"""
+from bisect import bisect_left
+from dataclasses import dataclass
+import math
+import struct
+
+from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
+
+MAX_CLEAN_REFERENCES = 500_000
+MAX_FLASHBACKS = 2_000
+
+
+@dataclass(frozen=True)
+class CleanPacketReference090:
+    sequence: int
+    capture_seconds: float
+    game_seconds: float
+    packet_id: int
+
+
+@dataclass(frozen=True)
+class CleanFlashbackIndex090:
+    references: tuple
+    flashback_count: int
+    discarded_references: int
+    unresolved_flashback: bool
+    first_game_seconds: float | None
+    last_game_seconds: float | None
+
+
+class FlashbackCleaner090:
+    """Conservative event-sourced timeline cleaner.
+
+    Packets are ordered by monotonic RAW capture sequence; gameplay times may
+    rewind only with an explicit FLBK event. FLBK target comes from the
+    official event payload '<If' at byte 33. When FLBK occurs, all previously
+    retained packet refs with game time >= target are dropped, as in the
+    signed v0.8.4 snapshot algorithm. Until the source reports a game time
+    <= target+1, the temporary pre-rewind packets are not published.
+
+    Strict design: if a packet jumps backwards unexpectedly or later game
+    time overlaps already retained history, fail instead of silently
+    constructing a fictional clean timeline.
+    """
+
+    def __init__(self, *, max_refs=MAX_CLEAN_REFERENCES):
+        if type(max_refs) is not int or not 1 <= max_refs <= MAX_CLEAN_REFERENCES:
+            raise ValueError("Invalid maximum clean index size")
+        self.max_refs = max_refs
+        self._refs = []
+        self._times = []
+        self._last_capture = -1.0
+        self._pending_target = None
+        self._flashbacks = 0
+        self._discarded = 0
+        self._seen = 0
+
+    def ingest(self, frame):
+        raw = frame.packet
+        if not isinstance(raw, bytes) or len(raw) < 29:
+            raise ReplayTimelineError090("Malformed RAW frame")
+        capture = frame.capture_seconds
+        game = struct.unpack_from("<f", raw, 15)[0]
+        if (not math.isfinite(game) or not math.isfinite(capture)
+                or capture < self._last_capture):
+            raise ReplayTimelineError090("Unreliable Replay chronology")
+        self._last_capture = capture
+        self._seen += 1
+        if self._seen > self.max_refs * 8:
+            raise ReplayTimelineError090("Raw replay index scan exceeds safety bound")
+        if raw[6] == 3 and raw[29:33] == b"FLBK":
+            if len(raw) < 41:
+                raise ReplayTimelineError090("Malformed Flashback event")
+            target = struct.unpack_from("<f", raw, 37)[0]
+            if not math.isfinite(target) or target < 0:
+                raise ReplayTimelineError090("Invalid Flashback target")
+            self._flashbacks += 1
+            if self._flashbacks > MAX_FLASHBACKS:
+                raise ReplayTimelineError090("Excessive Flashback events")
+            cut = bisect_left(self._times, target)
+            self._discarded += len(self._refs) - cut
+            del self._refs[cut:]
+            del self._times[cut:]
+            self._pending_target = target
+            return
+        if self._pending_target is not None:
+            if game > self._pending_target + 1.0:
+                self._discarded += 1
+                return
+            self._pending_target = None
+        # F1 sessionTime may be negative just before race start; don't
+        # invent a nonnegative game clock for those packets.
+        if self._times and game < self._times[-1] - 0.0001:
+            raise ReplayTimelineError090("Game time rewound without a verified FLBK")
+        if len(self._refs) >= self.max_refs:
+            raise ReplayTimelineError090("Clean Replay reference limit exceeded")
+        self._times.append(game)
+        self._refs.append(CleanPacketReference090(
+            sequence=frame.sequence, capture_seconds=capture,
+            game_seconds=float(game), packet_id=raw[6]))
+
+    def finish(self):
+        # If the capture ends during a Flashback transition, keep only the
+        # confirmed prior branch, and disclose that no new branch was proven.
+        return CleanFlashbackIndex090(
+            references=tuple(self._refs),
+            flashback_count=self._flashbacks,
+            discarded_references=self._discarded,
+            unresolved_flashback=self._pending_target is not None,
+            first_game_seconds=self._times[0] if self._times else None,
+            last_game_seconds=self._times[-1] if self._times else None,
+        )
+
+
+def build_clean_index_090(path, *, profile_id, authorize, max_refs=MAX_CLEAN_REFERENCES):
+    """Build in an authorized background worker; never call from Tk callback.
+
+    The published index is only packet references, not source packet copies;
+    each cursor operation revalidates owner and active-writer policy.
+    """
+    cleaner = FlashbackCleaner090(max_refs=max_refs)
+    with ReplayPacketCursor090(
+            path, profile_id=profile_id, authorize=authorize) as cursor:
+        while True:
+            batch = cursor.next_batch(256)
+            if not batch:
+                break
+            for frame in batch:
+                cleaner.ingest(frame)
+    return cleaner.finish()
