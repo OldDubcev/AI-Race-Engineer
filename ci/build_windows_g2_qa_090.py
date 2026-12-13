@@ -1,4 +1,4 @@
-"""Unsigned, isolated G2 QA PyInstaller build. Never release/sign/publish."""
+"""Unsigned, isolated G3 QA PyInstaller build. Never release/sign/publish."""
 from pathlib import Path
 import os
 import subprocess
@@ -7,11 +7,11 @@ from ui_assets_manifest_090 import pyinstaller_preview_asset_args
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"out"/"windows-g2-qa-090"
-NAME="AI Race Engineer G2 QA"
+NAME="AI Race Engineer G3 QA"
 
 def command():
     if os.name!="nt":
-        raise RuntimeError("G2 QA EXE must be built on a Windows runner")
+        raise RuntimeError("G3 QA EXE must be built on a Windows runner")
     assets=pyinstaller_preview_asset_args(ROOT)
     return [
         sys.executable,"-m","PyInstaller",
@@ -38,8 +38,8 @@ def main():
     subprocess.run(command(),cwd=ROOT,check=True)
     exe=OUT/"dist"/NAME/(NAME+".exe")
     if not exe.is_file():
-        raise FileNotFoundError("G2 QA unsigned exe is missing")
-    print("G2_QA_UNSIGNED_WINDOWS_EXE:",exe,flush=True)
+        raise FileNotFoundError("G3 QA unsigned exe is missing")
+    print("G3_QA_UNSIGNED_WINDOWS_EXE:",exe,flush=True)
 
 if __name__=="__main__":
     main()

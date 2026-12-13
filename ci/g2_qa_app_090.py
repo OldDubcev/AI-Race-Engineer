@@ -1,4 +1,4 @@
-"""Standalone G2 QA EXE bootstrap: one click, never installed v0.8.4 Data.
+"""Standalone G3 QA EXE bootstrap: one click, never installed v0.8.4 Data.
 
 The frozen QA build is NOT a release, installer, updater or signed launcher.
 It writes only to an explicitly separate QA root under LOCALAPPDATA.
@@ -19,7 +19,7 @@ def qa_root(base=None):
 
 
 def parse_args(argv=None):
-    p=argparse.ArgumentParser(description="AI Race Engineer G2 QA · unsigned")
+    p=argparse.ArgumentParser(description="AI Race Engineer G3 QA · unsigned")
     p.add_argument("--healthcheck",action="store_true",
                    help="Verify packaged entrypoint without accessing Data")
     p.add_argument("--loopback",action="store_true",
@@ -36,7 +36,7 @@ def main(argv=None):
     args=parse_args(argv)
     if args.healthcheck:
         # No tkinter window, registry.sqlite or profile storage is touched.
-        print("ARE_G2_QA_HEALTHCHECK_OK")
+        print("ARE_G3_QA_HEALTHCHECK_OK")
         return 0
     destination=qa_root()
     if destination.is_symlink() or any(
@@ -60,7 +60,7 @@ if __name__=="__main__":
         try:
             root=tk.Tk()
             root.withdraw()
-            messagebox.showerror("AI Race Engineer · G2 QA",str(exc),parent=root)
+            messagebox.showerror("AI Race Engineer · G3 QA",str(exc),parent=root)
             root.destroy()
         except tk.TclError:
             pass

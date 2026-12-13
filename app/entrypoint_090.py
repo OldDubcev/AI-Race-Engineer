@@ -107,7 +107,7 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
             return 0
         host = G1IntegratedHost090(
             root, store=store, identity=identity,
-            shell_label="G2 QA · НЕ РЕЛИЗ" if qa_controls
+            shell_label="G3 QA · НЕ РЕЛИЗ" if qa_controls
                         else "G1 ИНТЕГРАЦИЯ")
         root.protocol("WM_DELETE_WINDOW", stop)
         if qa_controls:
@@ -129,7 +129,7 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
             ttk.Button(toolbar, text="Папка QA-записей",
                        style="Ghost.TButton",command=reveal).pack(
                 side="left", padx=6)
-            tk.Label(toolbar, text="G2 QA · АВТОЗАПИСЬ",
+            tk.Label(toolbar, text="G3 QA · АВТОЗАПИСЬ",
                      fg="#f0c77a", bg="#17243a").pack(side="left", padx=6)
         if args.g2_live:
             # One receiver/Archive writer under the same authoritative G1

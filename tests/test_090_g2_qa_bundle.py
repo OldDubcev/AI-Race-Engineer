@@ -1,4 +1,4 @@
-"""Regression gates for double-click Windows G2 QA, no user Data side effects."""
+"""Regression gates for double-click Windows G3 QA, no user Data side effects."""
 import os
 from pathlib import Path
 import subprocess
@@ -30,7 +30,7 @@ class G2QABundleTests(unittest.TestCase):
                 [sys.executable,str(SCRIPT),"--healthcheck"],
                 cwd=ROOT,env=env,capture_output=True,text=True,timeout=20)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertIn("ARE_G2_QA_HEALTHCHECK_OK",result.stdout)
+            self.assertIn("ARE_G3_QA_HEALTHCHECK_OK",result.stdout)
             self.assertFalse(root.exists())
 
     def test_ci_auto_profile_refused_outside_github_actions(self):
@@ -74,6 +74,22 @@ class G2QABundleTests(unittest.TestCase):
         source=(ROOT/"app"/"entrypoint_090.py").read_text(encoding="utf-8")
         self.assertIn("store.recording_dir(active.profile_id, create=True)",source)
         self.assertNotIn("folder = _Path(args.data_root)",source)
+
+    def test_g3_qa_display_name_without_legacy_data_migration(self):
+        # User-facing executable/artifact/window says G3; the existing
+        # isolated G2-QA data root remains stable for previous QA profiles.
+        source=(ROOT/"ci"/"build_windows_g2_qa_090.py").read_text(
+            encoding="utf-8")
+        workflow=(ROOT/".github"/"workflows"/"are-090-g2-qa.yml").read_text(
+            encoding="utf-8")
+        gui=(ROOT/"app"/"entrypoint_090.py").read_text(encoding="utf-8")
+        self.assertIn('NAME="AI Race Engineer G3 QA"',source)
+        self.assertIn("AI-Race-Engineer-v0.9-G3-QA-Windows-unsigned",workflow)
+        self.assertIn("AI Race Engineer G3 QA.exe",workflow)
+        self.assertIn("G3 QA · НЕ РЕЛИЗ",gui)
+        self.assertIn("G3 QA · АВТОЗАПИСЬ",gui)
+        self.assertIn('"AI Race Engineer G2 QA"',SCRIPT.read_text(encoding="utf-8"))
+        self.assertNotIn("AI Race Engineer G2 QA.exe",workflow)
 
     def test_build_command_requires_windows_and_does_not_modify_release(self):
         sys.path.insert(0,str(ROOT/"ci"))
