@@ -178,7 +178,15 @@ class CompletedOnlyTests(unittest.TestCase):
                 frame[35]=session_type
                 self.clock+=.23
                 self.sink.accept(bytes(frame),self.clock)
-                self.feed(3.2)
+                for packet in make_packets(3.2)[1:]:
+                    if packet[6] == 1:
+                        altered=bytearray(packet)
+                        altered[35]=session_type
+                        packet=bytes(altered)
+                    self.clock+=.23
+                    self.acc.ingest(packet,self.clock)
+                    self.sink.accept(packet,self.clock,
+                                     snapshot=self.acc.snapshot(self.clock))
                 self.send(b"RCWN")
                 self.send(None,classification=True)
                 self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
