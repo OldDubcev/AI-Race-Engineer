@@ -28,8 +28,7 @@ class IntegratedFoundationTests(unittest.TestCase):
                          [92000, 90000, 91000])
         self.assertEqual(model["comparison"]["delta_b_minus_a_ms"], -2000)
         self.assertEqual(model["comparison"]["faster"], "second")
-        self.assertEqual(model["panel_keys"],
-                         ("pace-trend", "two-lap-compare"))
+        self.assertEqual(model["panel_keys"], ("pace-trend",))
         self.assertNotIn("tyre-trend", model["panel_keys"])
         self.assertNotIn("current-session", model["panel_keys"])
         self.assertEqual(rows.__repr__(), original)
@@ -69,7 +68,7 @@ class IntegratedFoundationTests(unittest.TestCase):
             "overview", ("measured-laps",))], ["pace-trend"])
         self.assertEqual([p.key for p in panels_for(
             "overview", ("measured-laps", "two-completed-laps"))],
-            ["pace-trend", "two-lap-compare"])
+            ["pace-trend"])
 
     def test_replay_baseline_is_synthetic_and_independent(self):
         result = run_baseline(frames=8, recordings=1)
