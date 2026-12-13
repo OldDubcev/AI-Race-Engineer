@@ -88,14 +88,16 @@ class G1IntegratedHost090:
         except (OSError, RuntimeError):
             return None
 
-    def start_live(self, *, host="127.0.0.1", port=20777):
+    def start_live(self, *, host="127.0.0.1", port=20777,
+                   completed_only=False):
         """Explicit G2 session launch. Does not alter G1 offline startup."""
         if self._closed or self.context is None or self.context._failed:
             raise RuntimeError("Host is closed or identity is unsafe")
         if self.live is not None:
             raise RuntimeError("LIVE already attached; stop before restarting")
         live = ProductionLive090(
-            context=self.context, host=host, port=port)
+            context=self.context, host=host, port=port,
+            completed_only=completed_only)
         try:
             live.start()
         except BaseException:
