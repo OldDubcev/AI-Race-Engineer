@@ -16,6 +16,27 @@ REQUIRED = (
     "icons/profiles.png",
 )
 
+RACE_VISUALS = (
+    "race_control/car-top.png", "race_control/hud-radar.png",
+)
+
+
+def verify_race_visuals(root=ROOT):
+    """0.9 preview and release builds require both high-fidelity layers."""
+    from PIL import Image
+    base = Path(root) / "assets"
+    for name in RACE_VISUALS:
+        path = base / name
+        if not path.is_file():
+            raise FileNotFoundError("Required ARE 0.9 visual is missing: " + name)
+        with Image.open(path) as source:
+            source.load()
+            expected = (800, 1200) if name.endswith("car-top.png") else (1024, 1024)
+            if (source.format != "PNG" or source.mode != "RGBA"
+                    or source.size != expected):
+                raise ValueError("Invalid ARE visual dimensions/alpha: " + name)
+    return True
+
 
 def verify_assets(root=ROOT):
     base = Path(root) / "assets"
@@ -37,3 +58,10 @@ def pyinstaller_asset_args(root=ROOT):
     base = Path(root) / "assets"
     return ["--add-data", f"{base}{os.pathsep}assets",
             "--icon", str(base / "branding" / "are-window-icon.ico")]
+
+
+def pyinstaller_preview_asset_args(root=ROOT):
+    """Strict 0.9 preview gate (not the v0.8 production packager)."""
+    args = pyinstaller_asset_args(root)
+    verify_race_visuals(root)
+    return args
