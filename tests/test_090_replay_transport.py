@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+import struct
 import sys
 import tempfile
 import time
@@ -13,6 +14,20 @@ sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(ROOT / "ci"))
 from simulate_f1_udp_090 import make_packets
 from ui.replay_transport_090 import ReplayTransport090
+
+def aero_fixture(mode, available=1):
+    raw = bytearray(269)
+    struct.pack_into("<H", raw, 0, 2026)
+    raw[5] = 1
+    raw[6] = 16
+    raw[7:15] = b"RACEUID1"
+    raw[27] = 4
+    start = 29 + 4 * 10
+    raw[start] = mode
+    raw[start + 1] = available
+    raw[start + 8] = 1
+    return bytes(raw)
+
 
 
 class ReplayTransportTests(unittest.TestCase):
@@ -82,6 +97,42 @@ class ReplayTransportTests(unittest.TestCase):
         after_seek = self.complete()
         self.assertEqual(after_seek["car"], {})
         self.assertIsNone(after_seek["frame"])
+
+    def test_aero_state_transitions_and_seek_reset(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("delete from packets")
+            for t, mode, available in ((0.0, 0, 1),
+                                       (0.5, 1, 0),
+                                       (1.0, 1, 1),
+                                       (1.5, 0, 0)):
+                db.execute("insert into packets values (?,?)",
+                           (t, zlib.compress(aero_fixture(mode, available))))
+            db.commit()
+        self.transport.start()
+        self.complete()
+        self.transport.clock.playing = True
+        self.transport.tick(.6)
+        first = self.complete()
+        self.assertEqual(first["aero"]["mode"], "straight")
+        self.assertFalse(first["aero"]["available"])
+        self.assertEqual(len(first["aero_transitions"]), 1)
+        self.assertEqual(first["aero_transitions"][0].previous_mode, "corner")
+        self.transport.tick(.5)
+        second = self.complete()
+        self.assertEqual(second["aero_transitions"], ())
+        self.transport.tick(.5)
+        third = self.complete()
+        self.assertEqual(third["aero"]["mode"], "corner")
+        self.assertEqual(len(third["aero_transitions"]), 1)
+        self.assertTrue(self.transport.seek(.5))
+        cleared = self.complete()
+        self.assertIsNone(cleared["aero"])
+        self.assertEqual(cleared["aero_transitions"], ())
+        self.transport.clock.playing = True
+        self.transport.tick(.1)
+        replayed = self.complete()
+        self.assertEqual(replayed["aero"]["mode"], "straight")
+        self.assertEqual(replayed["aero_transitions"], ())
 
     def test_seek_pause_speed_and_revoke(self):
         self.transport.start()

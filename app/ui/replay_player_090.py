@@ -62,6 +62,23 @@ class ReplayPlayerPanel090(tk.Frame):
             fg=PALETTE["muted"], bg=PALETTE["surface"],
             anchor="w", padx=12, pady=12)
         self.event.pack(fill="x", pady=(6, 8))
+        aero_card = tk.Frame(
+            self, bg=PALETTE["surface"],
+            highlightthickness=1, highlightbackground=PALETTE["divider"])
+        aero_card.pack(fill="x", pady=(2, 8))
+        tk.Label(aero_card, text="ACTIVE AERO  /  2026",
+                 bg=PALETTE["surface"], fg=PALETTE["accent"],
+                 font=("Segoe UI", 10, "bold"), anchor="w").pack(
+                     fill="x", padx=12, pady=(10, 4))
+        self.aero_status = tk.Label(
+            aero_card, text="—", bg=PALETTE["surface"],
+            fg=PALETTE["text"], font=("Segoe UI", 13, "bold"), anchor="w")
+        self.aero_status.pack(fill="x", padx=12, pady=(0, 10))
+        self.aero_switch = tk.Label(
+            aero_card, text="Переключения режима: нет наблюдений",
+            bg=PALETTE["surface"], fg=PALETTE["muted"],
+            font=("Segoe UI", 10), anchor="w")
+        self.aero_switch.pack(fill="x", padx=12, pady=(0, 10))
         # Measured data only. The actual controls may later be replaced
         # with original graphic assets without altering this domain model.
         self.metrics = tk.Frame(self, bg=PALETTE["canvas"])
@@ -153,6 +170,7 @@ class ReplayPlayerPanel090(tk.Frame):
                         text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}"
                              f" · {self.transport.packet_count:,} RAW-пакетов")
                     self._render_measured(result.get("car", {}))
+                    self._render_aero(result.get("aero"), result.get("aero_transitions", ()))
                     frame = result.get("frame")
                     if frame is not None:
                         self.event.configure(
@@ -171,6 +189,8 @@ class ReplayPlayerPanel090(tk.Frame):
             self.play_button.configure(state="disabled")
             self.info.configure(text="Ошибка чтения / доступ к записи отозван")
             self.event.configure(text="Запись недоступна")
+            self._render_measured({})
+            self._render_aero(None, ())
         self._schedule()
 
     def _render_measured(self, car):
@@ -184,6 +204,27 @@ class ReplayPlayerPanel090(tk.Frame):
                 label.configure(text=f"{value:.1f} {unit}")
             else:
                 label.configure(text=f"{value} {unit}".strip())
+
+    def _render_aero(self, aero, transitions):
+        if not isinstance(aero, dict) or aero.get("mode") not in ("corner", "straight"):
+            self.aero_status.configure(text="Нет подтверждённых данных",
+                                       fg=PALETTE["muted"])
+        else:
+            title = "STRAIGHT MODE" if aero["mode"] == "straight" else "CORNER MODE"
+            avail = aero.get("available")
+            title += (" · доступно" if avail is True
+                      else " · недоступно" if avail is False else "")
+            self.aero_status.configure(
+                text=title, fg=PALETTE["accent"] if aero["mode"] == "straight"
+                else PALETTE["text"])
+        if transitions:
+            edge = transitions[-1]
+            self.aero_switch.configure(
+                text="Переключение: " + edge.previous_mode.upper() +
+                     " → " + edge.current_mode.upper() + " · " +
+                     _clock(edge.capture_seconds))
+        else:
+            self.aero_switch.configure(text="Переключения: нет новых наблюдений")
 
     def _on_destroy(self, event):
         if event.widget is self:

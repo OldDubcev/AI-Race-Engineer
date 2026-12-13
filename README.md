@@ -1,3 +1,9 @@
+## G3-C2 Active Aero in owned RAW Replay (14.12.2026)
+
+The G3 player now displays the **actual** 2026 Corner/Straight aerodynamic mode and the independent available flag, sourced only from verified Car Telemetry 2 packet ID16, plus an observed transition when the player aero mode switches. The same validated `aero_telemetry_090` model can be reused by future LIVE analytics. Replay worker resets aero state on seek and FLBK and expires samples older than 3 capture seconds; the first post-seek sample is never an invented switch. A synthetic regression tests mode edges and seek clearing. **Caution:** original RAW capture-time order is not yet a Flashback-cleaned game timeline; live-display wiring and historical 2025 DRS remain future work. UI cards use the existing ARE dark palette; final custom graphics still await separate visual acceptance. No stable v0.8.4 files or user SQLite modified. G3 gate remains open until verified CI and manual Windows QA.
+
+---
+
 ## G3/G4/v1.0: Active Aero 2026 / DRS 2025 (14.12.2026)
 
 **User-approved telemetry requirement:** track *actual* enabling/disabling and mode transitions of Active Aero in the 2026 Season Pack, versus classic DRS for 2025-era sessions. [G3 #87](https://github.com/OldDubcev/AI-Race-Engineer/issues/87), [v1.0 LIVE engineer #86](https://github.com/OldDubcev/AI-Race-Engineer/issues/86), [Analytics #85](https://github.com/OldDubcev/AI-Race-Engineer/issues/85).
