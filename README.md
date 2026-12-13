@@ -1,3 +1,11 @@
+## ARE 0.9.0 — Windows Preview double-click startup fix (13.12.2026)
+
+**Known defect fixed in development branch:** the first packaged Windows Preview exited silently when double-clicked because `ci/preview_live_090.py` incorrectly required `--listen` even for opening the GUI. A frozen `--windowed` app hides argparse errors from the user. **Fixed:** launching `AI Race Engineer 0.9 Preview.exe` with no arguments now opens the real dashboard with a visible `ПРОСМОТР · UDP отключён` status and must not bind UDP port 20777. Users who intentionally start a telemetry receiver still use `--listen`; simulation still requires `--listen --simulation --bind 127.0.0.1`. No silent fake LIVE data. The dedicated Windows Preview CI now smoke-tests a no-argument frozen GUI launch in addition to the prior synthetic UDP smoke. Added a unit regression verifying no UDP source start in preview mode.
+
+**Old artifact caveat:** the previously downloaded unsigned EXE (GitHub Actions run 49119964506) still has the bug; user must download the *new* successful Windows Preview artifact after CI validates this commit. No production release is touched.
+
+---
+
 ## ARE 0.9.0 — verified PNGs committed; isolated Windows Preview CI (13.12.2026)
 
 **PNG upload complete:** original `assets/race_control/car-top.png` and `assets/race_control/hud-radar.png` are now committed to `feature/are-090-race-control-peloton-fidelity` in commit `a9ae6f7` (user's authorized Git push, independently confirmed by the GitHub API). SHA-256 integrity remains enforced by `ci/ui_assets_manifest_090.py` during packaging; source checkout now includes both layers. Previous documentation paragraphs describing the PNG upload as pending are historical snapshots, **superseded by this entry**.
