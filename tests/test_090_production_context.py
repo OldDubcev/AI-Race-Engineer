@@ -122,7 +122,9 @@ class ContextTests(unittest.TestCase):
         with patch("ui.legacy_actions_port_090.choose_profile",
                    side_effect=choose):
             self.assertTrue(shell.actions["on_change_profile"]())
-        self.assertEqual(self.calls, ["replay", "live", "analysis"])
+        # Replay is invalidated before the modal can change ProfileStore,
+        # and rechecked again during the actual owner transition.
+        self.assertEqual(self.calls, ["replay", "replay", "live", "analysis"])
         self.assertEqual(self.context.identity.profile_id,
                          self.pilot_b.profile_id)
         self.assertEqual(port.identity.profile_id, self.pilot_b.profile_id)
