@@ -1,0 +1,89 @@
+"""Optional production recording sink for the SINGLE v0.9 UDP receiver.
+
+No socket, GUI, user data path or alternate database is created here.
+Reuse v0.8.4 ProfileStore + replay.Archive. The network worker is the
+exclusive writer; host must stop/join the receiver before closing this sink.
+"""
+import threading
+
+from live_protocol_090 import decode_packet
+
+
+class RecordingFailure090(RuntimeError):
+    """Stop the UDP source: never pretend an unowned race was saved."""
+
+
+class RecordingSink090:
+    def __init__(self, *, store, identity, archive):
+        if not callable(getattr(store, "register_recording", None)):
+            raise TypeError("Existing ProfileStore required")
+        if not callable(getattr(archive, "add", None)) or not callable(
+                getattr(archive, "close", None)):
+            raise TypeError("Existing replay.Archive required")
+        if identity is None or not getattr(identity, "profile_id", None):
+            raise ValueError("Verified profile identity required")
+        active = store.active()
+        if active is None or active.profile_id != identity.profile_id:
+            raise RecordingFailure090("Active owner differs from recorder")
+        if archive.root.resolve() != store.recording_dir(
+                identity.profile_id, create=False).resolve():
+            raise RecordingFailure090("Archive path not owned by profile")
+        if archive.db is not None:
+            raise RecordingFailure090("Archive already has an active writer")
+        self.store, self.identity, self.archive = store, identity, archive
+        self._registered = set()
+        self._writer_thread = None
+        self._closed = False
+        self._failure = None
+
+    @property
+    def failure(self):
+        return self._failure
+
+    def accept(self, packet, now):
+        """Called only on the sole UDP worker; one ProfileStore owner per sink.
+
+        Registration is performed once per new archive path, immediately after
+        Archive.add creates the SQLite file, matching stable v0.8.4 behavior.
+        We never silently reopen after a failed ledger registration.
+        """
+        if self._closed or self._failure is not None:
+            raise RecordingFailure090("Recorder closed or failed")
+        thread = threading.get_ident()
+        if self._writer_thread is None:
+            self._writer_thread = thread
+        elif self._writer_thread != thread:
+            raise RecordingFailure090("Recorder called from multiple threads")
+        decoded = decode_packet(packet)
+        if decoded is None:
+            return False
+        uid, player_index, _packet_id, _own, _field = decoded
+        try:
+            self.archive.add(packet, now)
+            if self.archive.db is not None and self.archive.path not in self._registered:
+                # A ProfileStore owner cannot change while the sink is active.
+                active = self.store.active()
+                if active is None or active.profile_id != self.identity.profile_id:
+                    raise RecordingFailure090("Profile switched during recording")
+                self.store.register_recording(
+                    self.identity.profile_id, self.archive.path, uid.hex(),
+                    int.from_bytes(packet[:2], "little"), player_index)
+                self._registered.add(self.archive.path)
+        except Exception as exc:
+            self._failure = str(exc)
+            # Archive.close flushes pending bytes; original SQLite file stays
+            # untouched and discoverable for manual recovery.
+            try:
+                self.archive.close()
+            except Exception:
+                pass
+            raise RecordingFailure090(
+                "Could not register/record game session; UDP must stop") from exc
+        return True
+
+    def close(self):
+        """Only after receiver.close() has joined its network thread."""
+        if self._closed:
+            return
+        self._closed = True
+        self.archive.close()
