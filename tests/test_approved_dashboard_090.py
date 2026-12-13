@@ -1,4 +1,4 @@
-"""Approval screenshot contract: real Tk dashboard, seven distinct cards and ARE icon.
+"""Approval screenshot contract: two separate LIVE RACE/Overview routes and five real cards.
 
 On Linux without DISPLAY, visual tests skip explicitly; on Windows they run
 against actual Tk widgets. Never open production race data or create profiles.
@@ -35,30 +35,27 @@ class ApprovedDashboardTests(unittest.TestCase):
         self.assertIs(icon, self.root._are_icon_090)
         self.assertEqual((icon.width(), icon.height()), (64, 64))
 
-    def test_dashboard_contains_all_seven_structural_cards(self):
+    def test_overview_has_five_structural_cards_and_no_lap_comparison(self):
         board = RaceDashboard090(self.root)
-        self.assertEqual(
-            [x.winfo_name() for x in (board.pace, board.session, board.compare,
-                                     board.telemetry, board.debrief, board.tyres,
-                                     board.summary)].__len__(), 7)
-        self.assertTrue(all(child.winfo_manager() == "grid" for child in
-                            (board.pace, board.session, board.compare,
-                             board.telemetry, board.debrief, board.tyres,
-                             board.summary)))
+        cards=(board.pace,board.session,board.debrief,board.tyres,board.summary)
+        self.assertEqual(len(cards),5)
+        self.assertTrue(all(child.winfo_manager()=="grid" for child in cards))
+        self.assertFalse(hasattr(board,"compare"))
+        self.assertFalse(hasattr(board,"telemetry"))
+        self.assertFalse(hasattr(board,"lap_selectors"))
         self.assertEqual(board.prepared["status"], "unavailable")
 
     def test_shell_default_overview_is_dashboard_not_blank_placeholder(self):
         shell = AppShell090(self.root)
         shell.pack(fill="both", expand=True)
-        self.assertEqual(shell.current_section, "overview")
-        self.assertTrue(any(isinstance(w, RaceDashboard090)
-                            for w in shell.content.winfo_children()))
-        self.assertEqual(len(shell._nav_buttons), 6)
+        self.assertEqual(shell.current_section, "live_race")
+        self.assertEqual(len(shell._nav_buttons), 7)
         self.assertEqual(set(shell._nav_buttons), {
-            "overview", "pace", "debrief", "tyres",
+            "live_race", "overview", "pace", "debrief", "tyres",
             "replay", "profiles"})
         self.assertEqual(shell.top_status.cget("text"), "Источник не подключён")
-        self.assertEqual(shell.sections[0], ("overview", "LIVE"))
+        self.assertEqual(shell.sections[:2],
+                         (("live_race","LIVE RACE"),("overview","Обзор")))
         self.assertNotIn("compare", shell._nav_buttons)
         shell.select("overview")
         self.assertTrue(any(isinstance(w, RaceDashboard090)
