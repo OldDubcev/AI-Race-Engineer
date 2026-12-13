@@ -67,8 +67,8 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
     root = root_factory()
     # Legacy onboarding relies on pre-configured ttk Primary/Ghost buttons;
     # G2 entrypoint formerly missed this, causing native white Win7 buttons.
-    from ui.theme import configure_theme
-    configure_theme(root)
+    from ui.qa_theme_090 import configure_qa_theme
+    configure_qa_theme(root)
     root.withdraw()
     root.title("ARE v0.9.0-dev · G1 ACCEPTANCE · NO LIVE")
     root.geometry("1400x850")
