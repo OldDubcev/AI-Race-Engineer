@@ -60,6 +60,30 @@ class LegacyActionsPort090:
                                 protected_profile_id=previous.profile_id)
         if chosen is None:
             return False
+        # The original onboarding modal persists its choice before returning.
+        # Modal dialogs can run nested Tk event loops: a recording may have
+        # started while the user was selecting a profile. Recheck *after*
+        # the modal, and compare the selected identity to the actual registry.
+        active = self.store.active()
+        if (active is None or active.profile_id != chosen.profile_id
+                or self.store.get(chosen.profile_id) is None):
+            if self.is_recording():
+                raise RuntimeError(
+                    "Профиль изменён при активной записи; запись должна быть "
+                    "остановлена вручную перед восстановлением реестра")
+            self.store.choose(previous.profile_id)
+            raise RuntimeError("Реестр профилей изменился во время выбора")
+        if self.is_recording():
+            # Never switch owner of an in-progress archive. If the modal
+            # already committed the preference, revert only the preference;
+            # the existing archive and identity remain on the old owner.
+            if chosen.profile_id != previous.profile_id:
+                self.store.choose(previous.profile_id)
+            messagebox.showwarning(
+                "Смена профиля",
+                "Во время выбора профиля началась запись. "
+                "Смена отменена; завершите текущую запись.", parent=self.root)
+            return False
         if chosen.profile_id != previous.profile_id:
             try:
                 # The host must clear stale replay/live/analysis state and
