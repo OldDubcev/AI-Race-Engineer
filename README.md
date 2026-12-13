@@ -1,3 +1,11 @@
+## G3-A started: bounded read-only RAW Replay cursor (14.12.2026)
+
+**G2 accepted; G3 IN PROGRESS, not G3 PASS.** [Tracking Issue #87](https://github.com/OldDubcev/AI-Race-Engineer/issues/87). The first G3 implementation slice adds `app/replay_stream_090.py`: a caller-authorized, SQLite `mode=ro` reader of the *original* Archive `packets(t,b)` bytes with lazy batches (<=512), strict F1 25 format validation and decompression bounds, seek by **capture offset** (not game/lap distance), and an independent deterministic pause/play/0.5×–4× virtual clock. Reader checks caller's authoritative active-profile/idle-writer predicate at open, seek and each read. No new UDP bind, no SQLite schema changes, no premature G3 UI or claim of Flashback-cleaned playback. Paired synthetic tests test seek, exact RAW, bounded memory, consent/ownership revocation, missing/corrupt archives, unchanged file contents, and clock. The previously accepted full-v0.8.4 `replay.py` / `race.py` / `version.json` remain untouched. The only approved user file test is read-only and local; **never commit real pilot archives or names.**
+
+**Next:** G3-B Replay player transport UI based on this cursor, G3-C Flashback-cleaned game-time timeline, G3-D real Windows acceptance. v1.0 IN LIVE coaching (#86) takes priority in the architecture: offline packets can later be replayed as deterministic streaming inputs without requiring PS5 for every regression. GitHub CI must pass before any claims of working Windows EXE.
+
+---
+
 ## v1.0 LIVE engineer: offline preferred, connected AI allowed (14.12.2026)
 
 **User's explicit product decision:** The core v1.0 value is useful engineer analysis and coaching *during* a live F1 25/PS5 race, not only post-race Replay. Offline capability is **preferred, never a hard technical blocker**. If cloud AI materially improves intelligence, timeliness or usefulness, an internet-connected LIVE engineer is acceptable. No paid API was approved by this statement: require opt-in with price visibility, explicit maximum spend and privacy/data-sharing consent before any external requests. See [v1.0 product gate #86](https://github.com/OldDubcev/AI-Race-Engineer/issues/86).
