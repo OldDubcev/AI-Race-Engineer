@@ -1,0 +1,131 @@
+name: ARE 0.9 G2 QA Windows Bundle
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'ci/g2_qa_app_090.py'
+      - 'ci/build_windows_g2_qa_090.py'
+      - 'tests/test_090_g2_qa_bundle.py'
+      - '.github/workflows/are-090-g2-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: are-090-g2-qa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  g2-qa:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    name: G2 QA EXE / real Tk + RAW SQLite + graceful shutdown
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install frozen QA dependencies
+        run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Verify G2 QA isolation and source regression
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_090_g2_qa_bundle.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'QA bootstrap tests failed' }
+          python -m unittest discover -s tests -p test_090_g2_live_recording.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'G2 recording regression failed' }
+      - name: Build unsigned portable G2 QA EXE
+        shell: pwsh
+        run: |
+          python ci/build_windows_g2_qa_090.py
+          if ($LASTEXITCODE -ne 0) { throw 'G2 QA frozen build failed' }
+      - name: Check real packaged G2 QA profile, UDP and Replay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-G2-QA-ISOLATED-LOCALAPPDATA'
+          $env:GITHUB_ACTIONS = 'true'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-g2-qa-090/dist/AI Race Engineer G2 QA/AI Race Engineer G2 QA.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
+          if (!$check.WaitForExit(30000) -or $check.ExitCode -ne 0) {
+            throw 'G2 frozen healthcheck failed'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer G2 QA')) {
+            throw 'Healthcheck created QA data before opt-in start'
+          }
+          $app = Start-Process -FilePath $exe -ArgumentList '--ci-smoke --loopback' -PassThru
+          try {
+            Start-Sleep -Seconds 4
+            $app.Refresh()
+            if ($app.HasExited) { throw "G2 QA EXE exited during Tk startup: $($app.ExitCode)" }
+            python ci/simulate_f1_udp_090.py --simulate --seconds 4 --hz 6
+            if ($LASTEXITCODE -ne 0) { throw 'Synthetic UDP generator failed' }
+            Start-Sleep -Seconds 2
+            # Close by Win32 WM_CLOSE, not force: must join UDP writer and
+            # flush SQLite before validating the finished Replay database.
+            Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class AreG2QaClose {
+            public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+            public static bool CloseForProcess(int targetPid) {
+              bool sent = false;
+              EnumWindows((hwnd, param) => {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == (uint)targetPid && IsWindowVisible(hwnd)) {
+                  sent = PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);
+                  return false;
+                }
+                return true;
+              }, IntPtr.Zero);
+              return sent;
+            }
+          }
+          '@
+            if (![AreG2QaClose]::CloseForProcess($app.Id)) {
+              throw "No visible G2 QA Tk window for graceful WM_CLOSE"
+            }
+            if (!$app.WaitForExit(20000) -or $app.ExitCode -ne 0) {
+              throw 'QA GUI did not terminate cleanly on WM_CLOSE'
+            }
+          } finally {
+            $app.Refresh()
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+          }
+          $qa = Join-Path $env:LOCALAPPDATA 'AI Race Engineer G2 QA/AI Race Engineer/Data'
+          $registry = Join-Path $qa 'registry.sqlite'
+          if (!(Test-Path $registry)) { throw 'Original ProfileStore registry.sqlite missing' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
+            throw 'Production Data was unexpectedly touched'
+          }
+          $env:ARE_G2_QA_VERIFY_ROOT = $qa
+          @'
+          import os, pathlib, sqlite3, contextlib, zlib
+          root=pathlib.Path(os.environ["ARE_G2_QA_VERIFY_ROOT"])
+          with contextlib.closing(sqlite3.connect(root/"registry.sqlite")) as db:
+              rows=db.execute("select recording_path from sessions").fetchall()
+          assert len(rows)==1, f"Expected one owned session: {rows!r}"
+          path=root/rows[0][0]
+          assert path.is_file(),f"Recording missing: {path}"
+          with contextlib.closing(sqlite3.connect(path)) as db:
+              count=db.execute("select count(*) from packets").fetchone()[0]
+              frames=db.execute("select count(*) from snapshots").fetchone()[0]
+              integrity=db.execute("pragma integrity_check").fetchone()[0]
+          assert count>=12,(count,frames)
+          assert frames>=2,(count,frames)
+          assert integrity=="ok",integrity
+          print("G2_QA_FROZEN_UDP_PROFILE_ARCHIVE_PASS",count,frames,path)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen original SQLite replay acceptance failed' }
+      - name: Upload G2 QA portable bundle for PS5 hardware acceptance
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Race-Engineer-v0.9-G2-QA-Windows-unsigned
+          path: out/windows-g2-qa-090/dist/AI Race Engineer G2 QA/
+          if-no-files-found: error
+          retention-days: 14
