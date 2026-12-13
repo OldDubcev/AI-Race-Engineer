@@ -1,3 +1,11 @@
+## ARE 0.9.0 — устранение ошибки при закрытии Windows Preview (13.12.2026)
+
+**Подтверждённый пользовательский дефект:** при закрытии окна Windows Preview возникало `_tkinter.TclError: can't invoke "winfo" command: application has been destroyed` в `ci/preview_live_090.py`. Причина: обработчик `WM_DELETE_WINDOW` уже уничтожил Tk, после чего `finally` обращался к `root.winfo_exists()`.
+
+**Исправление в рабочей ветке:** единый идемпотентный `shutdown()` закрывает host/service и Tk ровно один раз; проверка `winfo_exists` после уничтожения окна исключена. Добавлены unit-тесты штатного WM-закрытия и завершения `mainloop`; Windows Preview CI теперь отправляет настоящую команду Win32 `WM_CLOSE` запущенному frozen EXE и проверяет код завершения 0, дополнительно к тесту запуска без параметров и симуляции UDP. **Старый Preview EXE не обновляется автоматически**. Обновлённую сборку необходимо получить из нового успешного GitHub Actions run и проверить на Windows 11 вручную. Стабильная v0.8.4 не изменена.
+
+---
+
 ## ARE 0.9.0 — BUG: severe Windows window-resize stutter (13.12.2026)
 
 **User-reported performance blocker:** live dragging/resizing the Windows window stutters heavily when the Race Control screen is visible. Root cause identified in `app/ui/car_schematic_090.py`: each Tk `<Configure>` immediately invoked `_draw()`, which could run two `PIL.Image.resize(..., LANCZOS)` + `ImageTk.PhotoImage` conversions per pixel of drag; simultaneous live UDP telemetry `render()` calls could force more redraws.
