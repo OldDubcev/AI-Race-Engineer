@@ -77,11 +77,20 @@ def register_existing_qa_recording_090(store, profile_id, path, *, is_recording_
         now = store.active()
         if now is None or now.profile_id != profile_id:
             raise ReplayImportError090("Активный профиль сменился")
-        # No blob writes, no migration: add a session-ownership ledger row.
+        # Windows can resolve RUNNER~1 into runneradmin even though the
+        # ProfileStore root still uses its short-path spelling. The
+        # registered candidate MUST retain the authoritative store root
+        # spelling for ProfileStore.register_recording.relative_to(), and
+        # must resolve back to precisely the already validated file.
+        owned_path = Path(store.recording_dir(
+            profile_id, create=False)) / candidate.name
+        if owned_path.resolve(strict=True) != resolved:
+            raise ReplayImportError090("Путь записи изменился")
+        # No blob writes, no migration: add one QA ownership ledger row.
         store.register_recording(
-            profile_id, resolved, session_uid=session_uid,
+            profile_id, owned_path, session_uid=session_uid,
             packet_format=2026, player_car_index=player_index)
-        return resolved
+        return owned_path
     except ReplayImportError090:
         raise
     except (OSError, sqlite3.Error, ValueError, TypeError, RuntimeError) as exc:
