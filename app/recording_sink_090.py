@@ -61,7 +61,8 @@ class RecordingSink090:
         if decoded is None:
             if not is_recordable_raw_packet(packet):
                 return False
-            # Keep raw Event packets for original Flashback / SCAR logic.
+            # Preserve all spec-validated RAW types (including FLBK,
+            # SCAR, motion, history and 2026 active aero) for original Replay.
             uid, player_index = packet[7:15], packet[27]
         else:
             uid, player_index, _packet_id, _own, _field = decoded
