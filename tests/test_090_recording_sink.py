@@ -73,6 +73,17 @@ class RecordingSinkTests(unittest.TestCase):
         self.assertEqual(self.store.sessions(self.b.profile_id),[])
         self.assertIsNone(self.archive.db)
 
+    def test_switch_after_ledger_registration_fails_closed_before_next_frame(self):
+        first=make_packets(1)[0]
+        self.assertTrue(self.sink.accept(first,time.monotonic()))
+        self.assertEqual(len(self.store.sessions(self.a.profile_id)),1)
+        self.store.choose(self.b.profile_id)
+        with self.assertRaises(RecordingFailure090):
+            self.sink.accept(first,time.monotonic()+1)
+        self.assertIsNotNone(self.sink.failure)
+        self.assertIsNone(self.archive.db)
+        self.assertEqual(self.store.sessions(self.b.profile_id),[])
+
     def test_sink_never_reuses_foreign_archive_path(self):
         foreign=Archive(self.store.recording_dir(self.b.profile_id,create=True))
         with self.assertRaises(RecordingFailure090):
