@@ -8,7 +8,10 @@ from dataclasses import dataclass
 
 KNOWN_STATES = frozenset({"ready", "loading", "unavailable", "error"})
 SECTIONS = (
-    ("overview", "LIVE"),
+    # LIVE RACE is the real-time car/HUD screen, not the Replay overview.
+    # Preserve the original 'overview' route as a separate second section.
+    ("live_race", "LIVE RACE"),
+    ("overview", "Обзор"),
     ("peloton", "Пелотон"),
     ("pace", "Темп"),
     ("debrief", "Разбор гонки"),
