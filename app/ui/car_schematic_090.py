@@ -50,7 +50,10 @@ class CarSchematic090(tk.Canvas):
         super().__init__(master, bg=BG, bd=0, highlightthickness=1,
                          highlightbackground=BORDER)
         self.car = {}
+        self.focused_wheel = None
+        self._hit_regions = {}
         self.bind("<Configure>", lambda _: self._draw())
+        self.bind("<Button-1>", self._click_wheel)
 
     def render(self, car):
         new_car = dict(car) if isinstance(car, dict) else {}
@@ -58,8 +61,22 @@ class CarSchematic090(tk.Canvas):
             self.car = new_car
             self._draw()
 
+    def _click_wheel(self, event):
+        for label, (left, top, right, bottom) in self._hit_regions.items():
+            if left <= event.x <= right and top <= event.y <= bottom:
+                self.select_wheel(label)
+                break
+
+    def select_wheel(self, label):
+        if label is not None and label not in dict(WHEELS):
+            raise ValueError("Неизвестное колесо")
+        if label != self.focused_wheel:
+            self.focused_wheel = label
+            self._draw()
+
     def _draw(self):
         self.delete("all")
+        self._hit_regions.clear()
         width, height = self.winfo_width(), self.winfo_height()
         if width < 280 or height < 300:
             return
@@ -129,28 +146,52 @@ class CarSchematic090(tk.Canvas):
                          fill="#192530", width=1)
         label(0, -204, "ARE", size=15, color="#126782", bold=True)
         label(0, 253, "ARE", size=17, color=CYAN, bold=True)
-        # Wheel data are true readouts, anchored in the four corners.
+        # Four independently interactive callouts; numeric fields remain live
+        # and are never painted into any static illustration asset.
         for index, info in enumerate(wheel_fields(self.car)):
             col, row = index % 2, index // 2
-            bx = -315 if col == 0 else 186
-            by = -267 if row == 0 else 125
-            label(bx, by, info["label"], size=12, color=CYAN, bold=True, anchor="w")
-            label(bx, by+25,
+            bx = -320 if col == 0 else 172
+            by = -278 if row == 0 else 111
+            active = info["label"] == self.focused_wheel
+            def point(dx, dy):
+                return x + dx*scale, y + dy*scale
+            x0, y0 = point(bx, by)
+            x1, y1 = point(bx + 148, by + 153)
+            self.create_rectangle(x0, y0, x1, y1,
+                                  fill="#102532" if active else "#13202d",
+                                  outline=CYAN if active else "#386b82",
+                                  width=2 if active else 1)
+            self._hit_regions[info["label"]] = (x0, y0, x1, y1)
+            label(bx+9, by+17, info["label"], size=12,
+                  color=CYAN, bold=True, anchor="w")
+            label(bx+9, by+43, 
                   f'{info["compound"] or "—"} · {text_value(info["age"], places=0)} кр.',
                   size=10, anchor="w")
-            label(bx, by+48,
-                  f'Износ {text_value(info["wear"], suffix="%")}',
+            label(bx+9, by+68,
+                  f'Износ: {text_value(info["wear"], suffix="%")}',
                   size=10, anchor="w")
-            label(bx, by+70,
-                  f'T пов. {text_value(info["surface"], places=0, suffix="°C")}',
-                  size=10, anchor="w")
-            label(bx, by+92,
-                  f'T внутр. {text_value(info["inner"], places=0, suffix="°C")}',
-                  size=10, anchor="w")
+            # Linear wear track, with a disabled state if no packet is known.
+            track_left, track_top = point(bx+9, by+82)
+            track_right, track_bottom = point(bx+138, by+88)
+            self.create_rectangle(track_left, track_top,
+                                  track_right, track_bottom, fill="#304658",
+                                  outline="")
+            wear = info["wear"]
+            if type(wear) in (int, float) and 0 <= wear <= 100:
+                self.create_rectangle(track_left, track_top,
+                                      track_left+(track_right-track_left)*(wear/100),
+                                      track_bottom, fill=CYAN, outline="")
+            label(bx+9, by+111,
+                  f'Поверхность: {text_value(info["surface"], places=0, suffix="°C")}',
+                  size=9, anchor="w")
+            label(bx+9, by+135,
+                  f'Внутри: {text_value(info["inner"], places=0, suffix="°C")}',
+                  size=9, anchor="w")
             wheel_y = -151 if row == 0 else 190
             wheel_x = -151 if col == 0 else 151
-            edge_x = bx+170 if col == 0 else bx-14
-            edge_y = by+60
+            edge_x = bx+148 if col == 0 else bx
+            edge_y = by+76
             line((edge_x, edge_y, wheel_x, wheel_y),
-                 fill="#39aaca", width=1)
-            oval(wheel_x, wheel_y, 3, 3, fill=CYAN, outline="")
+                 fill=CYAN if active else "#39aaca", width=2 if active else 1)
+            oval(wheel_x, wheel_y, 4 if active else 3,
+                 4 if active else 3, fill=CYAN, outline="")
