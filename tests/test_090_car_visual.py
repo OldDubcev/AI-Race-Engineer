@@ -38,6 +38,23 @@ class CarTkTests(unittest.TestCase):
             self.skipTest("Desktop display unavailable")
         self.addCleanup(self.root.destroy)
 
+    def test_four_independent_clickable_wheel_regions_and_focus(self):
+        view = CarSchematic090(self.root)
+        view.configure(width=800, height=770)
+        view.pack()
+        self.root.update_idletasks()
+        # The screen may be withdrawn; explicit dimensions are deterministic.
+        view._draw()
+        self.assertEqual(set(view._hit_regions), {"ПЛ", "ПП", "ЗЛ", "ЗП"})
+        for label, (left, top, right, bottom) in view._hit_regions.items():
+            view._click_wheel(type("Event", (), {
+                "x": (left + right)/2, "y": (top + bottom)/2})())
+            self.assertEqual(view.focused_wheel, label)
+        with self.assertRaises(ValueError):
+            view.select_wheel("not-a-wheel")
+        view.render({})
+        self.assertEqual(view.focused_wheel, "ЗП")
+
     def test_screen_updates_real_widgets_and_car_without_fake_fallback(self):
         view = RaceControl090(self.root)
         view.pack(fill="both", expand=True)
