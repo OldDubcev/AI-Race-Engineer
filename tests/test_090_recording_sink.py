@@ -4,6 +4,9 @@ import tempfile
 import sys
 import time
 import unittest
+import struct
+import sqlite3
+import contextlib
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -83,6 +86,36 @@ class RecordingSinkTests(unittest.TestCase):
         self.assertIsNotNone(self.sink.failure)
         self.assertIsNone(self.archive.db)
         self.assertEqual(self.store.sessions(self.b.profile_id),[])
+
+    def test_flashback_event_is_raw_archived_for_original_replay(self):
+        first=make_packets(2.0)[0]
+        self.assertTrue(self.sink.accept(first,time.monotonic()))
+        event=bytearray(41)
+        struct.pack_into("<H",event,0,2026)
+        event[5]=1
+        event[6]=3
+        event[7:15]=first[7:15]
+        event[27]=first[27]
+        event[29:33]=b"FLBK"
+        struct.pack_into("<If",event,33,1,1.0)
+        self.assertTrue(self.sink.accept(bytes(event),time.monotonic()))
+        path=self.archive.path
+        self.sink.close()
+        from replay import unpack
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            raw=[unpack(r[0]) for r in db.execute(
+                "select b from packets order by rowid")]
+        self.assertEqual(len(raw),2)
+        self.assertEqual(raw[-1][29:33],b"FLBK")
+        self.assertEqual(len(self.store.sessions(self.a.profile_id)),1)
+
+    def test_invalid_forged_event_is_not_recorded(self):
+        event=bytearray(41)
+        event[7:15]=b"ARESIM09"
+        event[6]=3
+        event[29:33]=b"FLBK"
+        self.assertFalse(self.sink.accept(bytes(event),time.monotonic()))
+        self.assertIsNone(self.archive.db)
 
     def test_sink_never_reuses_foreign_archive_path(self):
         foreign=Archive(self.store.recording_dir(self.b.profile_id,create=True))
