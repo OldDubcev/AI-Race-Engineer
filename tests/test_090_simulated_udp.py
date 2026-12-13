@@ -1,5 +1,8 @@
 """Synthetic-only QA UDP stream: binary fidelity, loopback and UI provenance."""
 import importlib.util
+import io
+from contextlib import redirect_stdout
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 import sys
@@ -92,6 +95,18 @@ class SimulationPacketTests(unittest.TestCase):
         self.assertEqual(len(fake.sent),12)
         self.assertEqual(set(fake.destinations),{("127.0.0.1",20777)})
         self.assertTrue(fake.closed)
+
+    def test_main_prints_on_legacy_windows_console_encoding(self):
+        # Windows GitHub runners may expose cp1252 rather than UTF-8.
+        output = io.BytesIO()
+        text = io.TextIOWrapper(output, encoding="cp1252",
+                                errors="strict", write_through=True)
+        with patch.object(sim, "send_loop", return_value=6):
+            with redirect_stdout(text):
+                sim.main(["--simulate", "--seconds", "1", "--hz", "1"])
+        text.flush()
+        self.assertIn(b"SIMULATION", output.getvalue())
+        self.assertIn(b"synthetic UDP packets", output.getvalue())
 
     def test_simulator_never_reads_or_writes_profile_storage(self):
         s=(ROOT/"ci"/"simulate_f1_udp_090.py").read_text(
