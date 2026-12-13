@@ -1,3 +1,17 @@
+## ARE 0.9.0 — original PNG binary upload gate (13.12.2026)
+
+**Verified original artifacts:** `ARE_090_visual_assets.zip` contains `assets/race_control/car-top.png` (800×1200, SHA-256 `04cefedeef3781acebf963d65e0c74f032b47ac20fd7ad3661b12d61dc8c7d2a`) and `assets/race_control/hud-radar.png` (1024×1024, SHA-256 `812ba92bbeadf3e7968cc3da2298d81d75d25c60eb8fefc1a39072441c0e4469`). They have been locally inspected, but **the two actual binary PNG blobs have NOT been added to GitHub**. Text-only GitHub connector cannot directly read/upload these local binary bytes. Do not describe them as committed.
+
+A safe one-command git upload script was added at `ci/upload_approved_png_090.ps1`. On a Windows PC with Git authorization, supply the original archive:
+
+```powershell
+.\ci\upload_approved_png_090.ps1 -Archive "C:\Path\To\ARE_090_visual_assets.zip"
+```
+
+It checks exact SHA-256, clones only `feature/are-090-race-control-peloton-fidelity`, adds only the two approved PNGs and pushes to that same feature branch; **not main**. Until the binary upload is successful, `ci/build_windows_preview_090.py` correctly fails its strict visual asset gate. Previous CI run reported one Windows UI selection test failure; the renderer now replaces hit-region dictionaries atomically to avoid mutating collections during redraw. Re-run the Windows suite before calling the fix accepted.
+
+---
+
 ## ARE 0.9.0 — reproducible visual assets & isolated Windows preview (13.12.2026)
 
 Графический слой Race Control теперь поддерживает **две независимые прозрачные PNG-текстуры**: реалистичный болид сверху и HUD, с кэшированием масштаба и живыми интерактивными данными поверх изображения. Для подготовки файлов из утверждённого ZIP добавлен `ci/install_race_visual_assets_090.py`, который проверяет SHA-256, формат RGBA, разрешение и запрещает подмену существующих файлов. `ci/build_windows_preview_090.py` изолирован от production-пакетировщика 0.8.4 и требует наличия обеих графических текстур до запуска Windows/PyInstaller сборки. Тесты проверяют безопасную установку и предсказуемое поведение при отсутствии графики.
