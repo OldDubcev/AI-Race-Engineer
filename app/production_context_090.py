@@ -66,6 +66,10 @@ class ProductionContext090:
         if self.store.get(chosen.profile_id) is None:
             raise RuntimeError("Unknown selected profile")
         if chosen.profile_id == previous.profile_id:
+            # Profile title, pilot name or engineer persona can change in
+            # the original onboarding dialog without changing immutable UUID.
+            # Do not keep an outdated host identity after such an edit.
+            self.identity = chosen
             return
         try:
             self._before_replay_change()
@@ -97,6 +101,7 @@ class ProductionContext090:
             root=root, store=self.store, identity=self.identity,
             is_recording=self.is_recording,
             on_profile_changed=self.on_profile_changed,
+            before_profile_dialog=self._before_replay_change,
             app_version=app_version)
         port.mount(shell)
         return port
