@@ -18,6 +18,28 @@ EXPECTED = {1: 926, 2: 1399, 4: 1470, 6: 1448, 7: 1445, 10: 1133}
 VALID_PACKET_IDS = frozenset(EXPECTED)
 
 
+def is_recordable_event_packet(packet):
+    """Allow a real F1 event packet into the original raw replay archive.
+
+    Event packet #3 carries Flashback (FLBK) and Safety Car (SCAR)
+    boundaries used by the original v0.8.4 Replay. It does NOT generate
+    dashboard fields or a fabricated LIVE snapshot.
+    """
+    if (not isinstance(packet, bytes) or not 33 <= len(packet) <= 256
+            or packet[:2] != b"\\xea\\x07" or packet[5] != 1
+            or packet[6] != 3 or packet[27] >= 24
+            or not any(packet[7:15])):
+        return False
+    event = packet[29:33]
+    if event == b"FLBK":
+        return len(packet) >= 41
+    if event == b"SCAR":
+        return len(packet) >= 35
+    # Other valid F1 event codes are ignored by current dashboards.
+    # Do not silently drop event packets from the RAW archival stream.
+    return all(65 <= byte <= 90 for byte in event)
+
+
 def decode_packet(packet):
     """Return (session_uid, player_idx, packet_id, own_fields, field_fields).
 
