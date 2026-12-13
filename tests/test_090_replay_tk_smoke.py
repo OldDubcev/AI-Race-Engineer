@@ -1,0 +1,131 @@
+"""G3-C9 real Tk event-navigation smoke; no PS5, no real private race.
+
+Runs on actual Windows test desktop before packaging G2 QA. All SQLite
+data is synthetic and destroyed at test end. Replay is explicitly owned
+and read only. The test does not claim full Bahrain EXE acceptance.
+"""
+from contextlib import closing
+from pathlib import Path
+import gc
+import sqlite3
+import struct
+import sys
+import tempfile
+import time
+import tkinter as tk
+import unittest
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from ui.replay_player_090 import ReplayPlayerPanel090
+
+
+def data_packet(game, gear=3):
+    raw = bytearray(1448)
+    struct.pack_into("<H", raw, 0, 2026)
+    raw[5] = 1
+    raw[6] = 6
+    raw[7:15] = b"RACEUID1"
+    struct.pack_into("<fII", raw, 15, game, 4, 4)
+    raw[27] = 4
+    raw[29 + 4 * 59 + 15] = gear
+    return bytes(raw)
+
+
+def event_packet(game, code, target=None):
+    raw = bytearray(45)
+    struct.pack_into("<H", raw, 0, 2026)
+    raw[5] = 1
+    raw[6] = 3
+    raw[7:15] = b"RACEUID1"
+    struct.pack_into("<fII", raw, 15, game, 4, 4)
+    raw[27] = 4
+    raw[29:33] = code.encode("ascii")
+    if target is not None:
+        struct.pack_into("<If", raw, 33, 2, target)
+    return bytes(raw)
+
+
+class CleanReplayTkSmoke(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Real Tk desktop required")
+        self.root.withdraw()
+        self.root.geometry("1280x900")
+        self.addCleanup(self.root.destroy)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "owned.sqlite"
+        records = (
+            data_packet(1, 3),
+            data_packet(2, 7),  # the old branch is discarded
+            event_packet(2.2, "OVTK"),  # abandoned event
+            event_packet(2.2, "FLBK", target=1.5),
+            data_packet(1.5, 2),  # actual surviving branch
+            event_packet(2, "COLL"),
+            data_packet(2.5, 4),
+            event_packet(3, "SPTP"),
+            data_packet(4, 5),
+        )
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
+            db.execute("CREATE TABLE packets(t REAL,b BLOB)")
+            for i, packet in enumerate(records):
+                db.execute("INSERT INTO packets VALUES (?,?)",
+                           (float(i) * .1, zlib.compress(packet)))
+            db.commit()
+        self.panel = ReplayPlayerPanel090(
+            self.root, path=self.path, profile_id="owned",
+            authorize=lambda profile, path: (
+                profile == "owned" and path == self.path),
+            on_back=lambda: None, clean=True)
+        self.panel.pack(fill="both", expand=True)
+        self.addCleanup(self.panel.close)
+
+    def spin_until(self, predicate, seconds=5):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            self.root.update()
+            if predicate():
+                return
+            time.sleep(.015)
+        self.fail("Real Tk clean Replay did not satisfy condition")
+
+    def test_event_filter_jump_timeline_and_teardown(self):
+        self.spin_until(lambda: self.panel._ready)
+        panel = self.panel
+        self.assertEqual(len(panel._event_catalog.markers), 2)
+        self.assertEqual(
+            [x.code for x in panel._visible_event_rows], ["COLL", "SPTP"])
+        self.assertEqual(len(panel._timeline_model.buckets), 96)
+        self.assertEqual(
+            sum(x.count for x in panel._timeline_model.buckets), 2)
+        self.assertAlmostEqual(panel.transport.duration_seconds, 3.0)
+        # Exact selected event: game time 2 -> clean time 1.
+        panel.event_list.selection_set(0)
+        panel._jump_event()
+        self.spin_until(
+            lambda: not panel.transport.future or panel.transport.future.done())
+        self.spin_until(lambda: abs(panel.scale.get() - 1.0) < .02)
+        self.assertFalse(panel.transport.clock.playing)
+        self.assertEqual(panel.readouts["gear"][0].cget("text"), "2")
+        # A filtered event list must not include the abandoned OVTK.
+        panel.event_filter.current(3)  # explicitly select OVTK by code
+        panel._filter_events(None)
+        self.assertEqual(panel.event_list.size(), 0)
+        panel.event_filter.current(0)
+        panel._filter_events(None)
+        self.assertEqual(panel.event_list.size(), 2)
+        # Graphical strip can use same nonblocking exact-time navigation.
+        panel._timeline_width = 500
+        click = type("Click", (), {"x": 6 + (500 - 12) * .5})()
+        panel._timeline_click(click)
+        self.spin_until(lambda: abs(panel.scale.get() - 1.5) < .02)
+        panel.close()
+        self.assertTrue(panel._closed)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -39,6 +39,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'G2 recording regression failed' }
           python -m unittest discover -s tests -p test_090_completed_only.py -v
           if ($LASTEXITCODE -ne 0) { throw 'G2 completion regression failed' }
+          python -m unittest discover -s tests -p test_090_replay_tk_smoke.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'G3 clean Replay real Tk navigation smoke failed' }
       - name: Build unsigned portable G2 QA EXE
         shell: pwsh
         run: |
