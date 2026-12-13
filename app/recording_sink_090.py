@@ -54,6 +54,8 @@ class RecordingSink090:
         self._final_classification = False
         self._session_ended = False
         self._snapshot_count = 0
+        self._last_diagnostic_at = None
+        self._last_diagnostic_flags = None
         self._completed_uids = set()
         self.completed_count = 0
         self.discarded_count = 0
@@ -88,6 +90,23 @@ class RecordingSink090:
             # Diagnostics must not cause UDP receiver failure or data loss.
             pass
 
+    def _live_diagnostic(self, now):
+        """Surface unfinished sessions *before* shutdown, at bounded frequency.
+
+        A deliberately tiny, metadata-only append-only QA ledger. Does not
+        report raw packets, profile UUID, session UID, names or race details.
+        """
+        if not self.completed_only or self._current_uid is None:
+            return
+        flags = (self._session_type, self._checkered,
+                 self._session_ended, self._final_classification)
+        if (flags != self._last_diagnostic_flags
+                or self._last_diagnostic_at is None
+                or now - self._last_diagnostic_at >= 15.0):
+            self._diagnostic("pending", "awaiting_terminal_evidence")
+            self._last_diagnostic_at = now
+            self._last_diagnostic_flags = flags
+
     def _discard_pending(self, reason="uncompleted_or_closed"):
         """Close the current incomplete session and remove ONLY owned staging."""
         self._diagnostic("discarded", reason)
@@ -107,6 +126,8 @@ class RecordingSink090:
         self._snapshot_count = 0
         self._snapshot_uid = None
         self._last_snapshot = None
+        self._last_diagnostic_at = None
+        self._last_diagnostic_flags = None
 
     def _try_finalize(self, uid, player_index, packet):
         """Terminal evidence may arrive in different orders over UDP.
@@ -147,6 +168,8 @@ class RecordingSink090:
         self._snapshot_count = 0
         self._last_snapshot = None
         self._snapshot_uid = None
+        self._last_diagnostic_at = None
+        self._last_diagnostic_flags = None
         return True
 
     def accept(self, packet, now, snapshot=None):
@@ -242,7 +265,8 @@ class RecordingSink090:
                 # CHQF / SEND / classification can legitimately be received
                 # in another order. Publish only once all required evidence
                 # for the same validated session UID has arrived.
-                self._try_finalize(uid, player_index, packet)
+                if not self._try_finalize(uid, player_index, packet):
+                    self._live_diagnostic(now)
         except Exception as exc:
             self._failure = str(exc)
             # Archive.close flushes pending bytes; original SQLite file stays

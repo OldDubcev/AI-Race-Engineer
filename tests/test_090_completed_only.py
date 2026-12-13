@@ -98,6 +98,25 @@ class CompletedOnlyTests(unittest.TestCase):
         self.send(b"SEND")
         self.assertEqual(len(self.store.sessions(self.pilot.profile_id)),1)
 
+    def test_pending_diagnostics_exist_during_active_capture(self):
+        self.feed(3.0)
+        log=self.root/"qa_recording_diagnostics.jsonl"
+        self.assertTrue(log.is_file(), "No live diagnostics while QA is running")
+        import json
+        rows=[json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(any(row["result"]=="pending" for row in rows))
+        self.assertTrue(all("profile_id" not in row and "session_uid" not in row
+                            for row in rows))
+        self.assertEqual(self.store.sessions(self.pilot.profile_id), [])
+        self.send(b"SEND")
+        rows=[json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(any(row["result"]=="pending" and row["send_seen"]
+                            for row in rows))
+        self.assertTrue(self.sink.is_recording)
+        self.sink.close()
+        self.assertTrue(any("shutdown_without_confirmed_completion" in line
+                            for line in log.read_text(encoding="utf-8").splitlines()))
+
     def test_out_of_order_terminal_packets_commit_after_all_evidence(self):
         self.feed(3.2)
         self.send(b"SEND")

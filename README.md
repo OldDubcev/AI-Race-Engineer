@@ -1,3 +1,13 @@
+## G2 hardware follow-up: active pending diagnostics (13.12.2026)
+
+**Second real PS5 race still fails to publish:** user observed 112 MB SQLite in `recordings/.pending` after completing a normal race, while `qa_recording_diagnostics.jsonl` was missing. This is a distinct confirmed QA diagnostic gap: the prior log was written only on completion/discard (including shutdown), not while an unfinished stage remained open. **Do not call this fixed or hardware PASS.**
+
+**New dev-only diagnostic behavior:** `RecordingSink090._live_diagnostic` appends a small `result=pending` entry in the active pilot's `recordings/qa_recording_diagnostics.jsonl` on first validated packet, changes to terminal evidence flags (session type, CHQF, SEND, FinalClassification), and at most every 15 s during steady telemetry. Log contains neither user identity, game names, RAW bytes nor UID. Existing completed-only publication rules remain unchanged. The log does not require the QA application to close, and incomplete sessions remain unavailable in Replay. **The previous QA EXE cannot produce live diagnostics; rebuild and verify before another PS5 acceptance.**
+
+**Data preservation:** until physical evidence is diagnosed, keep existing QA EXE running and copy both `.pending/*.sqlite` and corresponding `.sqlite-journal` (when present) to a separate disposable folder before closing. A normal shutdown of this *older* QA EXE deletes uncompleted staged SQLite; do not rename, move or edit active files. Forensics from copied SQLite can establish actual terminal event receipts without weakening completion integrity. Source test `tests/test_090_completed_only.py::test_pending_diagnostics_exist_during_active_capture`. No `main`, release or signed launcher changes.
+
+---
+
 ## G2 PS5 hardware P0: completed race recording fix under QA (13.12.2026)
 
 **Hardware evidence:** user PASS: LIVE RACE, Overview, navigation, profiles, feedback, real PS5 UDP/Peloton, loss/reconnect (12 checks); FAIL: completed normal race was not saved to Replay/SQLite and persisted across restart (4 checks); 3 remaining tests pending. **G2 BLOCKED, v0.9.0 NOT RELEASED.**
