@@ -7,6 +7,7 @@ values stay unknown. No user Data, socket, network or filesystem operations.
 import tkinter as tk
 
 from ui.design_system import PALETTE
+from ui.assets_090 import asset_file
 
 BG = "#101c29"
 CYAN = PALETTE["accent"]
@@ -52,8 +53,40 @@ class CarSchematic090(tk.Canvas):
         self.car = {}
         self.focused_wheel = None
         self._hit_regions = {}
+        self._car_asset = None
+        self._car_photo = None
+        self._photo_size = None
+        self._load_car_asset()
         self.bind("<Configure>", lambda _: self._draw())
         self.bind("<Button-1>", self._click_wheel)
+
+    def _load_car_asset(self):
+        """Opt-in bundled PNG; never request files from a network path."""
+        try:
+            from PIL import Image
+            path = asset_file("race_car_top")
+            with Image.open(path) as source:
+                if source.width > 4096 or source.height > 4096:
+                    return
+                self._car_asset = source.convert("RGBA")
+        except (FileNotFoundError, ImportError, OSError, ValueError):
+            self._car_asset = None
+
+    def _place_car_asset(self, x, y, scale):
+        """Reuse the resized photo at every telemetry tick."""
+        if self._car_asset is None:
+            return False
+        from PIL import Image, ImageTk
+        target_h = max(1, int(620 * scale))
+        target_w = max(1, int(target_h * self._car_asset.width
+                             / self._car_asset.height))
+        size = target_w, target_h
+        if size != self._photo_size:
+            scaled = self._car_asset.resize(size, Image.Resampling.LANCZOS)
+            self._car_photo = ImageTk.PhotoImage(scaled, master=self)
+            self._photo_size = size
+        self.create_image(x, y, image=self._car_photo, anchor="center")
+        return True
 
     def render(self, car):
         new_car = dict(car) if isinstance(car, dict) else {}
@@ -106,6 +139,14 @@ class CarSchematic090(tk.Canvas):
             line((n, -244, n, -238), fill="#2a6175")
             line((n, 238, n, 244), fill="#2a6175")
 
+        if not self._place_car_asset(x, y, scale):
+            # Native vector fallback when external PNG isn't packaged.
+            self._draw_vector_car(x, y, scale, poly, line, oval, label)
+        # The four tire callouts are independent Canvas items. Their readouts
+        # update without re-decoding or modifying any image data.
+        self._draw_wheel_callouts(x, y, scale, line, oval, label)
+
+    def _draw_vector_car(self, x, y, scale, poly, line, oval, label):
         # Rear aerodynamic structure and floor.
         poly((-90, 225, -98, 280, 98, 280, 90, 225),
              fill="#0b121d", outline=CYAN, width=2)
@@ -146,6 +187,7 @@ class CarSchematic090(tk.Canvas):
                          fill="#192530", width=1)
         label(0, -204, "ARE", size=15, color="#126782", bold=True)
         label(0, 253, "ARE", size=17, color=CYAN, bold=True)
+    def _draw_wheel_callouts(self, x, y, scale, line, oval, label):
         # Four independently interactive callouts; numeric fields remain live
         # and are never painted into any static illustration asset.
         for index, info in enumerate(wheel_fields(self.car)):
