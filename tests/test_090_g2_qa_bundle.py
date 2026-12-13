@@ -46,6 +46,30 @@ class G2QABundleTests(unittest.TestCase):
             self.assertIn("available only in GitHub Actions",result.stderr)
             self.assertFalse(root.exists())
 
+    def test_qa_onboarding_uses_dark_ttk_controls(self):
+        import tkinter as tk
+        try:
+            root=tk.Tk()
+            root.withdraw()
+        except tk.TclError:
+            self.skipTest("Desktop display unavailable")
+        try:
+            sys.path.insert(0,str(ROOT/"app"))
+            from ui.qa_theme_090 import configure_qa_theme
+            from ui.theme import COLORS
+            from tkinter import ttk
+            configure_qa_theme(root)
+            style=ttk.Style(root)
+            self.assertEqual(style.theme_use(),"clam")
+            self.assertEqual(style.lookup("Primary.TButton","background"),
+                             "#376dc0")
+            self.assertEqual(style.lookup("Ghost.TButton","background"),
+                             COLORS["surface"])
+            self.assertEqual(style.lookup("TCombobox","fieldbackground",
+                                           ("readonly",)),COLORS["surface"])
+        finally:
+            root.destroy()
+
     def test_build_command_requires_windows_and_does_not_modify_release(self):
         sys.path.insert(0,str(ROOT/"ci"))
         import build_windows_g2_qa_090 as build
