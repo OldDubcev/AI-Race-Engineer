@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tkinter as tk
 import unittest
+from unittest.mock import patch, MagicMock
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"app"))
@@ -41,6 +42,38 @@ class LiveHostUnitTests(unittest.TestCase):
             ["--listen","--bind","127.0.0.1"]).bind,"127.0.0.1")
         with self.assertRaises(SystemExit):
             live.parse_args(["--simulation", "--bind", "127.0.0.1"])
+
+    def test_main_wm_close_destroys_tk_exactly_once(self):
+        # Regression: closing the native window must not call winfo after destroy.
+        root = MagicMock()
+        callbacks = {}
+
+        def register(name, callback):
+            callbacks[name] = callback
+
+        def mainloop():
+            callbacks["WM_DELETE_WINDOW"]()
+            callbacks["WM_DELETE_WINDOW"]()
+
+        root.protocol.side_effect = register
+        root.mainloop.side_effect = mainloop
+        with patch.object(live.tk, "Tk", return_value=root):
+            with patch.object(live, "LiveTelemetryService090"):
+                with patch.object(live, "LivePreviewHost090") as host_class:
+                    live.main([])
+                    host_class.return_value.close.assert_called_once()
+        root.destroy.assert_called_once()
+        root.winfo_exists.assert_not_called()
+
+    def test_main_event_loop_return_closes_tk_without_winfo(self):
+        root = MagicMock()
+        with patch.object(live.tk, "Tk", return_value=root):
+            with patch.object(live, "LiveTelemetryService090"):
+                with patch.object(live, "LivePreviewHost090") as host_class:
+                    live.main([])
+                    host_class.return_value.close.assert_called_once()
+        root.destroy.assert_called_once()
+        root.winfo_exists.assert_not_called()
 
     def test_preview_source_does_not_import_profile_or_recorder(self):
         source=(ROOT/"ci"/"preview_live_090.py").read_text(
