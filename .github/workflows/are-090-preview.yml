@@ -1,11 +1,22 @@
 name: ARE 0.9 Windows Visual Preview
 on:
   pull_request:
+    # Only changes capable of affecting the frozen visual/UDP preview.
+    # Production ProfileStore/Archive/release guards have their own full
+    # Windows/Linux unit suite and must NOT rebuild a redundant preview EXE.
     paths:
-      - 'app/**'
+      - 'app/ui/**'
+      - 'app/live_protocol_090.py'
+      - 'app/live_service_090.py'
       - 'assets/**'
-      - 'ci/**'
-      - 'tests/test_090_*.py'
+      - 'ci/preview_live_090.py'
+      - 'ci/build_windows_preview_090.py'
+      - 'ci/ui_assets_manifest_090.py'
+      - 'ci/simulate_f1_udp_090.py'
+      - 'tests/test_090_car_visual.py'
+      - 'tests/test_090_live_preview_host.py'
+      - 'tests/test_090_visual_assets_staging.py'
+      - 'tests/test_090_simulated_udp.py'
       - '.github/workflows/are-090-preview.yml'
   workflow_dispatch:
 permissions:
