@@ -66,7 +66,39 @@ jobs:
             Start-Sleep -Seconds 3
             $desktop.Refresh()
             if ($desktop.HasExited) { throw "Double-click preview exited early: $($desktop.ExitCode)" }
+            # Native WM_CLOSE (not force-kill) exercises the real Tk shutdown
+            # path which previously raised TclError after window destruction.
+            Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Are090WindowClose {
+            public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+            public static bool CloseForProcess(int targetPid) {
+              bool sent = false;
+              EnumWindows((hwnd, param) => {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == (uint)targetPid && IsWindowVisible(hwnd)) {
+                  sent = PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero);
+                  return false;
+                }
+                return true;
+              }, IntPtr.Zero);
+              return sent;
+            }
+          }
+'@
+            if (![Are090WindowClose]::CloseForProcess($desktop.Id)) {
+              throw "No visible ARE 0.9 preview window found for graceful WM_CLOSE"
+            }
+            if (!$desktop.WaitForExit(15000)) { throw "Windows Preview did not exit after WM_CLOSE" }
+            if ($desktop.ExitCode -ne 0) { throw "Windows Preview WM_CLOSE exited with code $($desktop.ExitCode)" }
           } finally {
+            $desktop.Refresh()
             if (!$desktop.HasExited) { Stop-Process -Id $desktop.Id -Force -ErrorAction SilentlyContinue }
           }
           $app = Start-Process -FilePath $exe -ArgumentList '--listen --simulation --bind 127.0.0.1' -PassThru
