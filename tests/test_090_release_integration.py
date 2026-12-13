@@ -79,7 +79,7 @@ class RealProfileIntegrationTests(unittest.TestCase):
         view = read_overview(result)
         self.assertEqual(view["status"], "ready")
         self.assertEqual(view["count"], 2)
-        self.assertIsNotNone(view["comparison"])
+        self.assertIsNone(view["comparison"])
         self.assertEqual(observations, [("test.sqlite", True)])
 
     def test_worker_blocks_revoked_profile_without_touching_loader(self):
