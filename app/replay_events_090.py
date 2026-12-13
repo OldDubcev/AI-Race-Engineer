@@ -42,6 +42,28 @@ class CleanEventMarkers090:
         if any(a > b for a, b in zip(self._positions, self._positions[1:])):
             raise ReplayTimelineError090("Event markers are not game-time ordered")
 
+    def page(self, *, code=None, page=0, page_size=20):
+        """Deterministic bounded UI page; never equate messages to incidents.
+
+        All results are from an immutable, verified, in-memory marker index.
+        No synchronous SQLite IO, filesystem reads, or large Tk widget lists.
+        """
+        if code is not None and code not in EVENT_LABELS_090:
+            raise ValueError("Invalid event marker filter")
+        if type(page) is not int or page < 0:
+            raise ValueError("Invalid marker page")
+        if type(page_size) is not int or not 1 <= page_size <= 40:
+            raise ValueError("Invalid marker page size")
+        selected = (self.markers if code is None else
+                    tuple(m for m in self.markers if m.code == code))
+        count = len(selected)
+        pages = max(1, (count + page_size - 1) // page_size)
+        if page >= pages:
+            raise ValueError("Marker page outside verified catalogue")
+        start = page * page_size
+        return {"items": selected[start:start + page_size],
+                "page": page, "page_count": pages, "total": count}
+
     def recent(self, position, *, window_seconds=20.0, limit=3):
         if (type(position) not in (int, float) or not math.isfinite(position)
                 or position < 0 or not 0 < window_seconds <= 600

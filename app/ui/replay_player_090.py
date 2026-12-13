@@ -11,6 +11,7 @@ from ui.design_system import PALETTE
 from ui.assets_090 import asset_file
 from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
+from replay_events_090 import EVENT_LABELS_090
 
 
 def _clock(t):
@@ -90,6 +91,60 @@ class ReplayPlayerPanel090(tk.Frame):
             self, text="События гонки: —", bg=PALETTE["surface"],
             fg=PALETTE["muted"], anchor="w", padx=12, pady=10)
         self.race_event.pack(fill="x", pady=(0, 8))
+        self._event_catalog = None
+        self._event_page = 0
+        self._event_origin = 0.0
+        self._visible_event_rows = ()
+        self._event_filter_codes = (None,) + tuple(EVENT_LABELS_090)
+        if self.clean:
+            event_panel = tk.Frame(
+                self, bg=PALETTE["surface"],
+                highlightbackground=PALETTE["divider"],
+                highlightthickness=1)
+            event_panel.pack(fill="x", pady=(0, 8))
+            event_header = tk.Frame(event_panel, bg=PALETTE["surface"])
+            event_header.pack(fill="x", padx=12, pady=(8, 3))
+            tk.Label(
+                event_header, text="СОБЫТИЯ ГОНКИ · ПЕРЕХОД ПО ВРЕМЕНИ",
+                bg=PALETTE["surface"], fg=PALETTE["accent"],
+                font=("Segoe UI", 10, "bold")
+            ).pack(side="left")
+            self.event_filter = ttk.Combobox(
+                event_header, state="readonly", width=16,
+                values=("Все сообщения",) + tuple(EVENT_LABELS_090))
+            self.event_filter.current(0)
+            self.event_filter.pack(side="right")
+            self.event_filter.bind("<<ComboboxSelected>>", self._filter_events)
+            self.event_list = tk.Listbox(
+                event_panel, height=5, width=30,
+                bg=PALETTE["surface"], fg=PALETTE["text"],
+                selectbackground=PALETTE["accent"],
+                selectforeground=PALETTE["canvas"],
+                font=("Segoe UI", 10), relief="flat",
+                bd=0, highlightthickness=0, exportselection=False,
+                activestyle="none", cursor="hand2")
+            self.event_list.pack(fill="x", padx=12, pady=(2, 6))
+            self.event_list.bind("<Double-Button-1>", self._jump_event)
+            self.event_list.bind("<Return>", self._jump_event)
+            event_footer = tk.Frame(event_panel, bg=PALETTE["surface"])
+            event_footer.pack(fill="x", padx=12, pady=(0, 10))
+            self.event_page_info = tk.Label(
+                event_footer, text="События ещё загружаются…",
+                bg=PALETTE["surface"], fg=PALETTE["muted"],
+                anchor="w", font=("Segoe UI", 9))
+            self.event_page_info.pack(side="left")
+            self.event_next = tk.Button(
+                event_footer, text="След. ›", command=lambda: self._event_turn(1),
+                bg=PALETTE["surface_raised"], fg=PALETTE["text"],
+                activebackground=PALETTE["accent"],
+                relief="flat", bd=0, padx=10, pady=4)
+            self.event_next.pack(side="right", padx=(6, 0))
+            self.event_prev = tk.Button(
+                event_footer, text="‹ Пред.", command=lambda: self._event_turn(-1),
+                bg=PALETTE["surface_raised"], fg=PALETTE["text"],
+                activebackground=PALETTE["accent"],
+                relief="flat", bd=0, padx=10, pady=4)
+            self.event_prev.pack(side="right")
         aero_card = tk.Frame(
             self, bg=PALETTE["surface"],
             highlightthickness=1, highlightbackground=PALETTE["divider"])
@@ -188,6 +243,11 @@ class ReplayPlayerPanel090(tk.Frame):
                 if "duration" in result:
                     self._ready = True
                     duration = result["duration"]
+                    if self.clean:
+                        self._event_catalog = result.get("event_catalog")
+                        self._event_origin = result.get("game_origin", 0.0)
+                        self._event_page = 0
+                        self._display_event_page()
                     self.scale.configure(to=max(0.001, duration))
                     self.play_button.configure(state="normal")
                     self.info.configure(
@@ -225,6 +285,58 @@ class ReplayPlayerPanel090(tk.Frame):
             self._render_aero(None, ())
             self._render_event_messages(())
         self._schedule()
+
+    def _filter_events(self, _event):
+        self._event_page = 0
+        self._display_event_page()
+
+    def _event_turn(self, direction):
+        if self._event_catalog is None:
+            return
+        candidate = self._event_page + direction
+        code = self._event_filter_codes[self.event_filter.current()]
+        try:
+            self._event_catalog.page(code=code, page=candidate)
+        except ValueError:
+            return
+        self._event_page = candidate
+        self._display_event_page()
+
+    def _display_event_page(self):
+        if not self.clean or self._event_catalog is None:
+            return
+        code = self._event_filter_codes[self.event_filter.current()]
+        page = self._event_catalog.page(code=code, page=self._event_page)
+        self._visible_event_rows = page["items"]
+        self.event_list.delete(0, tk.END)
+        for marker in self._visible_event_rows:
+            self.event_list.insert(
+                tk.END, f"{_clock(marker.game_seconds)}    {marker.code}  ·  {marker.label}")
+        self.event_page_info.configure(
+            text=f"{page['total']:,} сообщений · стр. {page['page'] + 1}/{page['page_count']}")
+        self.event_prev.configure(
+            state="normal" if page["page"] > 0 else "disabled")
+        self.event_next.configure(
+            state="normal" if page["page"] + 1 < page["page_count"] else "disabled")
+
+    def _jump_event(self, _event=None):
+        if not self.clean or not self._ready:
+            return
+        selected = self.event_list.curselection()
+        if not selected or selected[0] >= len(self._visible_event_rows):
+            return
+        marker = self._visible_event_rows[selected[0]]
+        target = marker.game_seconds - self._event_origin
+        self.transport.clock.playing = False
+        self.play_button.configure(
+            image=self._control_images["play"], text=" Пуск")
+        # A previous seek/worker batch can still be active. Never claim
+        # success or visually teleport the slider until accepted.
+        if self.transport.seek(target):
+            self._last_tick = monotonic()
+            self.event.configure(text=f"Перемотка к {marker.code} · {_clock(marker.game_seconds)}…")
+        else:
+            self.event.configure(text="Чтение занято · повторите переход к событию")
 
     def _render_measured(self, car):
         for key, (label, unit) in self.readouts.items():

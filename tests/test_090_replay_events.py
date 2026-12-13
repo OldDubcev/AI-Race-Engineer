@@ -96,6 +96,33 @@ class CleanEventTests(unittest.TestCase):
             with self.assertRaises(ReplayTimelineError090):
                 build_clean_event_markers_090(clean, cursor)
 
+    def test_paged_catalogue_respects_filter_order_and_bounds(self):
+        self.write([packet(1), packet(2, "COLL"),
+                    packet(3, "OVTK"), packet(4, "OVTK"),
+                    packet(5, "PENA"), packet(6, "OVTK")])
+        catalog = self.collect()
+        self.assertEqual(catalog.page(page_size=2)["total"], 5)
+        self.assertEqual(catalog.page(page_size=2)["page_count"], 3)
+        self.assertEqual(
+            [x.code for x in catalog.page(page=1, page_size=2)["items"]],
+            ["OVTK", "PENA"])
+        self.assertEqual(
+            [x.game_seconds for x in catalog.page(code="OVTK", page_size=2)["items"]],
+            [3, 4])
+        self.assertEqual(catalog.page(code="OVTK", page=1, page_size=2)["items"][0].game_seconds, 6)
+        for args in ({"page": -1}, {"page": 99},
+                     {"page_size": 0}, {"page_size": 100},
+                     {"code": "FLBK"}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                catalog.page(**args)
+
+    def test_empty_filter_returns_single_empty_page(self):
+        self.write([packet(1), packet(2, "OVTK")])
+        page = self.collect().page(code="PENA")
+        self.assertEqual(page["total"], 0)
+        self.assertEqual(page["page_count"], 1)
+        self.assertEqual(page["items"], ())
+
     def test_repeated_code_is_multiple_messages_not_unique_incidents(self):
         self.write([packet(1, "OVTK"), packet(1.1, "OVTK"),
                     packet(1.2, "OVTK")])

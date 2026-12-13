@@ -63,7 +63,9 @@ class CleanReplayTransport090:
         return {"duration": self.duration_seconds, "count": self.packet_count,
                 "mode": "clean", "flashbacks": result.flashback_count,
                 "restarts": result.game_clock_restarts,
-                "event_messages": len(self.event_markers.markers)}
+                "event_messages": len(self.event_markers.markers),
+                "event_catalog": self.event_markers,
+                "game_origin": self.first}
 
     def _clear(self):
         self.acc.invalidate()
