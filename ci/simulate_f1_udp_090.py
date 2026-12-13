@@ -135,14 +135,17 @@ def send_loop(args, *, socket_factory=None, clock=time.monotonic, sleep=time.sle
 
 def main(argv=None):
     args = parse_args(argv)
-    print("СИМУЛЯЦИЯ / SYNTHETIC · 127.0.0.1:20777 · "
-          f"{args.seconds} с · {args.hz} циклов/с. НЕ реальные данные PS5.",flush=True)
+    # Windows CI may have a legacy cp1252 console. The sender's log output
+    # must never abort UDP transmission due to non-ASCII characters.
+    print("SIMULATION / SYNTHETIC - 127.0.0.1:20777 - "
+          f"{args.seconds} sec - {args.hz} cycles/sec. NOT real PS5 data.",
+          flush=True)
     try:
         count = send_loop(args)
     except KeyboardInterrupt:
-        print("СИМУЛЯЦИЯ остановлена.",flush=True)
+        print("SIMULATION interrupted.", flush=True)
         return
-    print(f"СИМУЛЯЦИЯ завершена; отправлено {count} синтетических UDP-пакетов.",flush=True)
+    print(f"SIMULATION completed; sent {count} synthetic UDP packets.", flush=True)
 
 
 if __name__=="__main__":
