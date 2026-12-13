@@ -7,11 +7,12 @@ The isolated preview constructs LiveTelemetryService090 without this sink.
 """
 from live_service_090 import LiveTelemetryService090
 from recording_sink_090 import RecordingSink090
+from replay import Archive
 
 
 class ProductionLive090:
     def __init__(self, *, context, receiver_factory=LiveTelemetryService090,
-                 host="0.0.0.0", port=20777):
+                 host="0.0.0.0", port=20777, completed_only=False):
         if not callable(receiver_factory):
             raise TypeError("Receiver factory must be callable")
         if not callable(getattr(context, "is_recording", None)):
@@ -20,6 +21,7 @@ class ProductionLive090:
         self.receiver_factory=receiver_factory
         self.host=host
         self.port=port
+        self.completed_only=bool(completed_only)
         self.receiver=None
         self.sink=None
         self._closed=False
@@ -30,10 +32,22 @@ class ProductionLive090:
             raise RuntimeError("LIVE already started or closed")
         self._started=True
         try:
+            if self.completed_only:
+                if self.context.is_recording():
+                    raise RuntimeError("Other recorder is active")
+                pending = self.context.store.recording_dir(
+                    self.context.identity.profile_id, create=True) / ".pending"
+                archive = Archive(pending)
+            else:
+                archive = self.context.archive
             self.sink=RecordingSink090(
                 store=self.context.store,
                 identity=self.context.identity,
-                archive=self.context.archive)
+                archive=archive,
+                completed_only=self.completed_only)
+            if self.completed_only:
+                self.context.set_recording_probe(
+                    lambda: self.sink.is_recording)
             # Callback runs on receiver's single writer thread AFTER the
             # packet has updated LiveAccumulator090. The deep-copy snapshot
             # is the same verified model used by visible LIVE screens.
@@ -54,6 +68,8 @@ class ProductionLive090:
                 self.receiver.close()
             if self.sink is not None:
                 self.sink.close()
+            if self.completed_only:
+                self.context.set_recording_probe(None)
             raise
 
     def latest(self):
@@ -77,5 +93,7 @@ class ProductionLive090:
         if self.sink is not None:
             self.sink.close()
         self._closed=True
+        if self.completed_only:
+            self.context.set_recording_probe(None)
 
     close=stop
