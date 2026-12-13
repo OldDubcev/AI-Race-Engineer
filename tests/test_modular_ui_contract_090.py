@@ -32,8 +32,9 @@ class ModularUISpecTests(unittest.TestCase):
 
     def test_panel_registry_is_unique_and_has_valid_sections(self):
         self.assertTrue(validate_registry())
-        self.assertTrue({"overview", "pace", "compare", "replay"} <=
+        self.assertTrue({"overview", "pace", "replay"} <=
                         {key for key, _ in SECTIONS})
+        self.assertNotIn("compare", {key for key, _ in SECTIONS})
         self.assertEqual(len(PANELS), len({panel.key for panel in PANELS}))
 
     def test_panel_spec_is_immutable(self):
@@ -55,7 +56,8 @@ class ModularUISpecTests(unittest.TestCase):
         enabled = panels_for("overview", ("measured-laps",))
         self.assertEqual([p.key for p in enabled], ["pace-trend"])
         both = panels_for("overview", ("measured-laps", "two-completed-laps"))
-        self.assertEqual([p.key for p in both], ["pace-trend", "two-lap-compare"])
+        self.assertEqual([p.key for p in both], ["pace-trend"])
+        self.assertNotIn("two-lap-compare", [p.key for p in PANELS])
         self.assertNotIn("tyre-trend", [p.key for p in enabled])
 
     def test_invalid_component_registration_is_rejected(self):
