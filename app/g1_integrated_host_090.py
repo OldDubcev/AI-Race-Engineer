@@ -43,6 +43,7 @@ class G1IntegratedHost090:
         self.context = None
         self.actions = None
         self.live = None
+        self._live_status_after = None
         try:
             self.shell = AppShell090(
                 root, version=app_version + " · G1 ИНТЕГРАЦИЯ")
@@ -102,11 +103,39 @@ class G1IntegratedHost090:
             raise
         self.live = live
         self.screens.service = live
-        self.shell.set_source_status("LIVE · F1 25 · UDP " + str(port))
+        self.shell.set_source_status("LIVE · ожидание F1 25 · UDP " + str(port))
+        self._poll_live_status()
         return live
+
+    def _poll_live_status(self):
+        """Reflect verified LIVE/NO SIGNAL/WRITE ERROR, never stale green."""
+        self._live_status_after = None
+        if self._closed or self.live is None:
+            return
+        try:
+            if self.live.error:
+                label = "ОШИБКА LIVE / ЗАПИСИ · приём остановлен"
+            else:
+                snap = self.live.latest()
+                if snap.status == "LIVE":
+                    label = ("LIVE · F1 25 · "
+                             + f"{snap.packet_rate:.0f} пак/с")
+                elif snap.status == "СИГНАЛ ПОТЕРЯН":
+                    label = "LIVE · СИГНАЛ ПОТЕРЯН"
+                else:
+                    label = "LIVE · ОЖИДАНИЕ UDP"
+            self.shell.set_source_status(label)
+        except (RuntimeError, ValueError):
+            self.shell.set_source_status("LIVE · источник недоступен")
+        if not self._closed and self.live is not None:
+            self._live_status_after = self.root.after(
+                500, self._poll_live_status)
 
     def stop_live(self):
         """Join writer before clearing LIVE; never close SQLite from Tk."""
+        if self._live_status_after is not None:
+            self.root.after_cancel(self._live_status_after)
+            self._live_status_after = None
         if self.live is not None:
             self.live.stop()
             self.live = None
@@ -140,6 +169,9 @@ class G1IntegratedHost090:
         if self._closed:
             return
         self._closed = True
+        if self._live_status_after is not None:
+            self.root.after_cancel(self._live_status_after)
+            self._live_status_after = None
         errors = []
         # Timers/workers first, Archive last. Keep operation idempotent.
         for item in (self.screens, self.replay, self.live, self.service, self.context):
