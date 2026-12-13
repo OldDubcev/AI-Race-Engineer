@@ -147,7 +147,11 @@ class G2ResilienceTests(unittest.TestCase):
                 self.assertTrue(eventually(lambda:live.error is not None))
                 self.assertIn("disk full",live.error)
                 self.assertEqual(self.store.sessions(self.pilot.profile_id),[])
-                self.assertTrue(live.receiver._stop.is_set())
+                # sink.failure is published by the writer before the UDP
+                # receiver finally sets its stop event. Windows may switch
+                # between these two operations; wait for final termination.
+                self.assertTrue(eventually(
+                    lambda:live.receiver._stop.is_set(),timeout=3))
             finally:
                 live.stop()
         self.assertIsNone(self.context.archive.db)
