@@ -1,3 +1,9 @@
+## G3-C4 clean branch seam safety (14.12.2026)
+
+Clean Replay does **not** treat the concatenation of original RAW branches after a Flashback as a genuine continuous telemetry stream. On a gap in retained original SQLite row-ID sequence, it resets the state accumulator and Aero transition tracker before ingesting the first replacement branch packet; consequently no false Corner↔Straight event or cross-branch stale metrics are fabricated. Added dedicated small-gap FLBK synthetic regression. Real private Interlagos 2026 read-only scan found 18 observed Aero edges in the cleaned stream, but real Windows pilot UX remains unaccepted. No schema writes or production changes.
+
+---
+
 ## G3-C4 real PS5 Interlagos seek-density regression (14.12.2026)
 
 Read-only scan of the real completed owner-provided F1 25 SQLite: 141,521 original RAW packets; two verified FLBK events; 139,596 retained clean packet refs; 1,923 references discarded from abandoned/transition history; **18 observed Active Aero Corner↔Straight changes in retained branch**. No unexpected game-clock rewinds; original file SHA-256 unchanged. Important real-world finding: maximum **2,454 retained packets within a 2-second game-time window** (early race), exceeding the old `CleanReplayTransport090._seek` strict 2,048-packet reconstruction ceiling. Fixed dev-only to read **the most recent 2,048 verified packets**, report `seek_partial=True` and leave any absent fields unknown instead of throwing a false archive failure. Added a 2,300-frame synthetic dense seek regression. This is a conservative bounded **QA** behavior, not a fully validated clean replay player or G3 PASS. Historical v0.8.4 files remain unchanged.

@@ -155,6 +155,26 @@ class CleanReplayTransportTests(unittest.TestCase):
         restored = self.result()
         self.assertEqual(restored["car"].get("gear"), 6)
 
+    def test_removed_branch_seam_does_not_invent_aero_transition(self):
+        # Two adjacent retained game-time observations can be separated
+        # by discarded RAW frames; crossing that seam is not a switch.
+        self.store([
+            data_packet(1, aero=0),
+            data_packet(2, aero=1),  # discarded after rewind to 1.5
+            flashback(2, 1.5),
+            data_packet(1.5, aero=1),  # first NEW branch: baseline only
+            data_packet(2, aero=1),
+            data_packet(3, aero=0),    # measured switch in current branch
+        ])
+        self.transport.start()
+        self.result()
+        self.transport.clock.playing = True
+        self.transport.tick(2)
+        result = self.result()
+        self.assertEqual(len(result["aero_transitions"]), 1)
+        self.assertEqual(result["aero_transitions"][0].previous_mode, "straight")
+        self.assertEqual(result["aero_transitions"][0].current_mode, "corner")
+
     def test_denies_foreign_or_revoked_archive_access(self):
         self.store([data_packet(1), data_packet(2)])
         self.allowed = False

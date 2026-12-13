@@ -29,6 +29,7 @@ class CleanReplayTransport090:
         self.first = 0.0
         self.index = 0
         self.last = None
+        self.previous_sequence = None
         self.acc = LiveAccumulator090(stale_seconds=2.0, field_ttl=3.0)
         self.aero = None
         self.aero_tracker = AeroTransitionTracker090()
@@ -64,6 +65,7 @@ class CleanReplayTransport090:
         self.aero = None
         self.aero_tracker.reset()
         self.last = None
+        self.previous_sequence = None
         self.seek_partial = False
 
     def _frames(self, start, end):
@@ -78,6 +80,16 @@ class CleanReplayTransport090:
         return frames
 
     def _ingest(self, frame):
+        # The clean index intentionally joins two disjoint original RAW
+        # branches around each FLBK. That seam is NOT a driver button
+        # action and must never generate a fake Active Aero edge or
+        # carry cached data across an abandoned chronology.
+        if (self.previous_sequence is not None
+                and frame.sequence != self.previous_sequence + 1):
+            self.acc.invalidate()
+            self.aero = None
+            self.aero_tracker.reset()
+        self.previous_sequence = frame.sequence
         sample = decode_active_aero_2026(
             frame.packet, capture_seconds=frame.capture_seconds)
         transition = None
