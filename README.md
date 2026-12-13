@@ -1,3 +1,9 @@
+## G2 QA CI WM_CLOSE correct window target (13.12.2026)
+
+Recording success notifications create a non-modal Tk Toplevel; prior Windows smoke used the first visible top-level window and could accidentally close the notification, then time out waiting for the actual app (G2 QA run #49161049571). `.github/workflows/are-090-g2-qa.yml` now matches the running app window title `ARE v0.9.0-dev` before sending WM_CLOSE. This fixes the test harness target, **not an assertion that the G2 app itself previously froze**. Existing smoke still must verify clean shutdown and replay integrity. Only one job suite per final commit; no main release change.
+
+---
+
 ## G2 completion policy for practice, qualifying, sprint qualifying (13.12.2026)
 
 **Official protocol:** F1 25/2026 Session packet ID 1 provides `m_sessionType`, `m_sessionTimeLeft` and `m_sessionDuration`; Event ID 3 `SEND` means session ended, `CHQF` means checkered flag; packet ID 8 FinalClassification is defined for race, and `RCWN` means Race Winner. No official guarantee that SEND appears on every platform/run; do not infer completion from UDP silence or a new UID.
