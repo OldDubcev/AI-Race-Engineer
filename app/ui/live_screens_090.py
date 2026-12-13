@@ -18,7 +18,7 @@ MUTED = PALETTE["muted"]
 
 
 class RaceControl090(tk.Frame):
-    """Live Race Control with a car-centric telemetry composition.
+    """LIVE driver dashboard with a car-centric telemetry composition.
 
     The vector car is a portable interim fallback for the approved photoreal
     asset, while live numbers are actual widgets (not flattened screenshots).
@@ -39,7 +39,7 @@ class RaceControl090(tk.Frame):
 
     def __init__(self, master):
         super().__init__(master, bg=BG)
-        tk.Label(self, text="RACE CONTROL  /  ПАНЕЛЬ ПИЛОТА",
+        tk.Label(self, text="LIVE  /  ПАНЕЛЬ ПИЛОТА",
                  fg=FG, bg=BG, font=("Segoe UI", 18, "bold"),
                  anchor="w").pack(fill="x", pady=(5, 12))
         self.state = tk.Label(self, text="Ожидание UDP", fg=MUTED, bg=BG,
