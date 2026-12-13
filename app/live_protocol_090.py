@@ -26,7 +26,7 @@ def is_recordable_event_packet(packet):
     dashboard fields or a fabricated LIVE snapshot.
     """
     if (not isinstance(packet, bytes) or not 33 <= len(packet) <= 256
-            or packet[:2] != b"\\xea\\x07" or packet[5] != 1
+            or packet[:2] != b"\xea\x07" or packet[5] != 1
             or packet[6] != 3 or packet[27] >= 24
             or not any(packet[7:15])):
         return False
