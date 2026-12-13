@@ -24,6 +24,17 @@
 
 ---
 
+### G1 integrated-shell QA checkpoint (13.12.2026)
+
+- **Code:** `app/g1_integrated_host_090.py::G1IntegratedHost090` теперь владеет **одним реальным Tk runtime**, объединяя новый `AppShell090` + старый `profiles.ProfileStore` + `replay.Archive` (через `ProductionContext090`) + `OwnedReplayHost090` + `ui.onboarding.choose_profile` + `ui.bug_report.show_report_dialog`. В этом безопасном G1 режиме `LiveTelemetryService090` **создан, но намеренно НЕ запущен**: UDP-сокет отсутствует, синтетической телеметрии нет, личные данные не открываются.
+- **Proof of Windows UI behavior:** `tests/test_090_g1_integrated_host.py` проверяет настоящую Tk-оболочку и постоянный реестр в `TemporaryDirectory`: обе реальные команды, переключение двух пилотов, смену имени/инженера без изменения UUID, блокировку переключения при открытом оригинальном `Archive.db`, инстанцирование Replay browser и последовательное закрытие контроллера и таймеров.
+- **Pre-dialog protection:** `LegacyActionsPort090` инвалидирует Replay worker **до** открытия nested Tk выбора профилей, т.е. до возможной записи нового active_profile из старого `ui.onboarding.choose_profile`. После диалога дополнительно сверяет recorder и реестр. Тот же UUID с изменёнными данными теперь корректно обновляет `ProductionContext090.identity` без переоткрытия Archive.
+- **Manual developer sandbox:** `python ci/g1_integration_090.py --sandbox` создаёт два временных профиля в OS temp, использует реальные старые callbacks, всё уничтожает при выходе и не публикуется как production EXE.
+- **Verified CI:** [Windows/Linux unit #49134229036](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49134229036) **SUCCESS — 482 tests** для каждой платформы (51 skipped на Linux); [Windows Preview #49134229049](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49134229049) **SUCCESS**. GUI интеграция проверена Windows unit, но приёмка полноценной установленной программы пока отсутствует.
+- **Decision:** **G1 PARTIAL — NO RELEASE**: пока runtime является тестируемым integrator, а не новым подписанным production entrypoint с полным набором функций v0.8.4. Для PASS остаётся объединить настоящий LIVE recorder (G2), полный Replay/strategy/feedback/launcher (G3/G5), проверить реальные старые Data и UX вручную. Нельзя считать песочницу равной v0.9.0 и обходить #82.
+
+---
+
 ## 1. Два разных runtime — причина регрессии
 
 | | Производственное приложение `v0.8.4` | Изолированный `0.9-dev Preview` |
