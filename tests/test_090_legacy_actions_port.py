@@ -45,10 +45,10 @@ class LegacyActionsPortTests(unittest.TestCase):
         self.port.mount(self.shell)
 
     def test_adapter_mounts_actual_callbacks_not_stubs(self):
-        self.assertIs(self.shell.actions["on_change_profile"],
-                      self.port.change_profile)
-        self.assertIs(self.shell.actions["on_report_bug"],
-                      self.port.report_bug)
+        self.assertEqual(self.shell.actions["on_change_profile"],
+                         self.port.change_profile)
+        self.assertEqual(self.shell.actions["on_report_bug"],
+                         self.port.report_bug)
         self.assertEqual(self.shell.actions["pilot"], "Пилот А")
         with self.assertRaises(RuntimeError):
             self.port.mount(FakeShell())
