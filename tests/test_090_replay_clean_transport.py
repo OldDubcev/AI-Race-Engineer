@@ -137,6 +137,24 @@ class CleanReplayTransportTests(unittest.TestCase):
         after = self.result()
         self.assertEqual(after["aero_transitions"], ())
 
+    def test_dense_replay_seek_uses_bounded_recent_context(self):
+        # Real PS5 F1 25 files can exceed 2048 packets in 2 game seconds.
+        # Such a seek must remain usable without fabricating old data.
+        self.store([data_packet(0, gear=3)] +
+                   [data_packet(1.0 + i / 2000, gear=4)
+                    for i in range(2300)] +
+                   [data_packet(2.5, gear=6)])
+        self.transport.start()
+        self.result()
+        self.assertTrue(self.transport.seek(1.9))
+        restored = self.result()
+        self.assertTrue(restored["seek_partial"])
+        self.assertLessEqual(restored["position"], 1.9)
+        self.assertEqual(restored["car"].get("gear"), 4)
+        self.assertTrue(self.transport.seek(2.5))
+        restored = self.result()
+        self.assertEqual(restored["car"].get("gear"), 6)
+
     def test_denies_foreign_or_revoked_archive_access(self):
         self.store([data_packet(1), data_packet(2)])
         self.allowed = False

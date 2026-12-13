@@ -32,6 +32,7 @@ class CleanReplayTransport090:
         self.acc = LiveAccumulator090(stale_seconds=2.0, field_ttl=3.0)
         self.aero = None
         self.aero_tracker = AeroTransitionTracker090()
+        self.seek_partial = False
 
     def _submit(self, task, *args):
         if self.closed:
@@ -63,6 +64,7 @@ class CleanReplayTransport090:
         self.aero = None
         self.aero_tracker.reset()
         self.last = None
+        self.seek_partial = False
 
     def _frames(self, start, end):
         selected = self.refs[start:end]
@@ -98,6 +100,7 @@ class CleanReplayTransport090:
         return {"position": seconds, "frame": self.last, "car": car,
                 "aero": aero, "aero_transitions": tuple(transitions),
                 "consumed": consumed, "mode": "clean",
+                "seek_partial": self.seek_partial,
                 "end": self.index >= len(self.refs) and
                 seconds >= self.duration_seconds}
 
@@ -106,8 +109,12 @@ class CleanReplayTransport090:
         at = self.first + seconds
         stop = bisect_right(self.times, at)
         start = bisect_left(self.times, at - 2)
-        if stop - start > 2048:
-            raise ReplayTimelineError090("Seek reconstruction window too dense")
+        # Large real race UDP bursts can exceed 2,048 packets per 2-second
+        # seek window. Keep the LAST 2,048 verified packets rather than
+        # fail or read an unbounded interval. Missing earlier fields are
+        # naturally absent, and the UI discloses the truncated history.
+        self.seek_partial = stop - start > 2048
+        start = max(start, stop - 2048)
         for i in range(start, stop, 256):
             for frame in self._frames(i, min(i + 256, stop)):
                 self._ingest(frame)
