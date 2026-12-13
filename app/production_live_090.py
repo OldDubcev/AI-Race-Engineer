@@ -36,7 +36,8 @@ class ProductionLive090:
                 archive=self.context.archive)
             self.receiver=self.receiver_factory(
                 host=self.host,port=self.port,
-                on_valid_packet=self.sink.accept)
+                on_valid_packet=self.sink.accept,
+                on_receiver_stopped=self.sink.close)
             self.receiver.start()
         except BaseException:
             # If shutdown cannot join a worker, never close its SQLite
