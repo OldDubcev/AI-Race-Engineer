@@ -1,3 +1,9 @@
+### G2 Windows CI incident (13.12.2026) — исправлено, повторная проверка
+
+Первый пакет G2 был **успешен на Linux и Preview**, но полный Windows CI [run #49132232215](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49132232215) выявил **1 ERROR из 476 тестов**: `test_real_loopback_worker_records_and_closes_sqlite_same_thread` завершался `PermissionError [WinError 32]` при удалении временного SQLite-файла. Причина — сам **тестовый инспектор** `with sqlite3.connect(path) as db` использовал transaction context manager, который делает commit/rollback, но **не закрывает соединение**. Windows удерживает дескриптор файла, пока объект жив. В тесте заменено на `with contextlib.closing(sqlite3.connect(path)) as db` с гарантированным закрытием до cleanup. Это не ошибка PS5/UDP и не свидетельство потери данных пользователя; тем не менее Windows gate не будет признан PASS до успешного повторного запуска. Preview успешен, опубликованные компоненты не менялись.
+
+---
+
 ## ARE 0.9.0 — G2 в разработке: один UDP-поток, запись через старый Archive (13.12.2026)
 
 **G2 PARTIAL, не production release.** Добавлен `app/recording_sink_090.py::RecordingSink090`: принимает только валидированные пакеты F1 25/2026, использует **оригинальные** `profiles.ProfileStore.register_recording` и `replay.Archive.add`, проверяет владельца при каждой новой записи, не дублирует строки сессий, запрещает запись из разных потоков, останавливает поток на ошибке регистрации. `app/production_live_090.py::ProductionLive090` объединяет данный recorder с **одним** `LiveTelemetryService090` (второго UDP-сокета нет). Сборка `ci/preview_live_090.py` остаётся read-only — callback записи не подключается.
