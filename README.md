@@ -1,3 +1,15 @@
+## G3/G4/v1.0: Active Aero 2026 / DRS 2025 (14.12.2026)
+
+**User-approved telemetry requirement:** track *actual* enabling/disabling and mode transitions of Active Aero in the 2026 Season Pack, versus classic DRS for 2025-era sessions. [G3 #87](https://github.com/OldDubcev/AI-Race-Engineer/issues/87), [v1.0 LIVE engineer #86](https://github.com/OldDubcev/AI-Race-Engineer/issues/86), [Analytics #85](https://github.com/OldDubcev/AI-Race-Engineer/issues/85).
+
+New isolated pure model `app/aero_telemetry_090.py` decodes player-car 2026 **Car Telemetry 2 packet ID 16** (269 bytes, 24 × 10-byte records): game-reported Corner/Straight mode, availability, activation distance, and **regulations2026Applicable** guard. No inference from mere presence of active aero zones or UDP format. `AeroTransitionTracker090` emits only measured Corner→Straight and Straight→Corner edges with capture offsets; resets on seek, UID/profile changes, dropped signal or untrusted long gaps. Source-generic model can be reused by LIVE engine and read-only G3 Replay without extra UDP or SQLite writes. It does **not** yet activate any LIVE/UI integration, persist derived events, decode 2025-format DRS or implement engineer recommendations; those require explicit design, real F1 25 QA and tests. Full RAW packet 16 is already archived by G2. 2025 DRS remains separate; never label a 2026-mode state as DRS.
+
+Verified against published F1 25 2026 Season Pack official C++ struct (reproduced in external maintained spec mirrors), not guessed packet offsets: `CarTelemetry2Data` fields 0: mode, 1: available, 2–3: distance, 4–5: overtake flags, 6–7: overtake distance, 8: 2026 regulations applicable, 9: wrong way; header 29 bytes. EA September patch: Straight Mode and DRS activity depends on >90% throttle, so telemetry transitions must never be treated as player button presses without a separately verified button input source.
+
+This is a dev-only G3 subfeature; don't mark G3 closed or publish v0.9.0. No signed v0.8.4 files changed. New synthetic tests and final CI required.
+
+---
+
 ## G3-C1: authentic measured car metrics in RAW Replay (14.12.2026)
 
 The Replay QA transport now reuses the validated F1 25 `LiveAccumulator090` and `project_live` within the single Replay worker, on a **virtual clock measured from original packet capture offsets**. Incoming original RAW packets drive speed, RPM, gear, lap, fuel, ERS, throttle and brake cards; only valid, fresh, explicitly decoded fields are shown. Seek revokes prior context and immediately clears car cards; session UID changes also reset the accumulator. UI uses accepted ARE palette and compact four-column panel arrangement, not a second application. Control artwork is still a technical prototype and requires approved original assets before G3 visual PASS. Raw timeline is NOT Flashback-cleaned yet, so racing analysis/trainer must never interpret it as clean race chronology. No changes to stable v0.8.4 files. G3-C Flashback and game-time verification remain blocking. Synthetic regression added to transport tests; final CI and actual Windows UX confirmation required.
