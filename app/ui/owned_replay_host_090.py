@@ -10,8 +10,11 @@ Legacy archives intentionally remain outside this first browser stage;
 they require separate explicitly-owned, bounded async enumeration.
 """
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog
+
+from ui.replay_import_090 import register_existing_qa_recording_090
 
 from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
@@ -37,6 +40,10 @@ class OwnedReplayHost090:
         self._is_recording_active = is_recording_active
         self._paths = ()
         self._player_choice = None
+        self._import_executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="ARE-G3-import")
+        self._import_future = None
+        self._import_epoch = 0
         self.guard = ReplayAccessGuard(
             store, is_recording_active=is_recording_active)
         self.controller = controller or ReplayOverviewController(shell, self.guard)
@@ -153,6 +160,61 @@ class OwnedReplayHost090:
                    command=lambda: play_selected(True),
                    state="normal" if choices else "disabled").pack(
                        anchor="w", pady=(8, 0))
+        status = tk.Label(
+            frame, text="",
+            bg=PALETTE["canvas"], fg=PALETTE["muted"],
+            anchor="w", justify="left")
+        status.pack(fill="x", pady=(12, 4))
+        import_button = ttk.Button(
+            frame, text="Подключить существующий SQLite (G3 QA)")
+        import_button.pack(anchor="w", pady=(4, 0))
+
+        def poll_import(epoch, future):
+            if self._closed or epoch != self._import_epoch:
+                return
+            if not frame.winfo_exists():
+                return
+            if not future.done():
+                frame.after(150, lambda: poll_import(epoch, future))
+                return
+            import_button.configure(state="normal")
+            try:
+                future.result()
+            except Exception as exc:
+                status.configure(text=str(exc), fg=PALETTE["error"])
+                return
+            status.configure(text="Запись подключена к текущему QA-профилю",
+                             fg=PALETTE["success"])
+            self._player_choice = None
+            self.shell.select("replay")
+
+        def choose_existing():
+            if self._closed or (self._import_future is not None
+                                    and not self._import_future.done()):
+                return
+            active = self.store.active()
+            if active is None:
+                status.configure(text="Сначала выберите профиль")
+                return
+            directory = self.store.recording_dir(active.profile_id, create=False)
+            selected = filedialog.askopenfilename(
+                parent=frame.winfo_toplevel(), initialdir=str(directory),
+                title="Выберите SQLite в recordings этого QA-профиля",
+                filetypes=(("AI Race Engineer SQLite", "*.sqlite"),))
+            if not selected:
+                return
+            status.configure(text="Проверяю SQLite в фоне…",
+                             fg=PALETTE["muted"])
+            import_button.configure(state="disabled")
+            self._import_epoch += 1
+            epoch = self._import_epoch
+            self._import_future = self._import_executor.submit(
+                register_existing_qa_recording_090, self.store,
+                active.profile_id, Path(selected),
+                is_recording_active=self._is_recording_active)
+            frame.after(150, lambda: poll_import(epoch, self._import_future))
+
+        import_button.configure(command=choose_existing)
         return frame
 
     def _back_to_browser(self):
@@ -164,6 +226,7 @@ class OwnedReplayHost090:
         """MUST run before the host calls ProfileStore.choose()/deletes a profile."""
         if self._closed:
             return
+        self._import_epoch += 1
         self.controller.invalidate()
         self._paths = ()
         self._player_choice = None
@@ -172,7 +235,9 @@ class OwnedReplayHost090:
         if self._closed:
             return
         self._closed = True
+        self._import_epoch += 1
         self._paths = ()
         self._player_choice = None
+        self._import_executor.shutdown(wait=False, cancel_futures=True)
         self.controller.close()
         self.shell.unregister_screen("replay")
