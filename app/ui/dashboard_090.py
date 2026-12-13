@@ -1,14 +1,10 @@
 """ARE 0.9 Race Control — approved visual composition, verified data only.
 
-Seven modular panels, premium flat navy/graphite UI. This renderer is a pure
+Five modular panels, premium flat navy/graphite UI. This renderer is a pure
 Tk view of an already checked Replay view-model: never accesses ProfileStore,
 SQLite, sockets, user Data/, or invents racing values from the concept image.
 """
 import tkinter as tk
-from tkinter import ttk
-
-from ui.lap_pair_selection_090 import options as measured_lap_options, compare as compare_measured_laps
-
 from ui.design_system import PALETTE
 from ui.overview_presentation_090 import build_chart_geometry, read_overview
 
@@ -51,7 +47,7 @@ def _empty(parent, message, *, top=10):
 
 
 class RaceDashboard090(tk.Frame):
-    """Approved seven-card grid, with truthful Replay-only presentation."""
+    """Approved five-card overview, with truthful Replay-only presentation."""
 
     def __init__(self, master, model=None, *, demo=False):
         super().__init__(master, bg=BG)
@@ -60,15 +56,16 @@ class RaceDashboard090(tk.Frame):
         self._build()
 
     def _build(self):
-        for row, weight, minimum in ((0, 5, 226), (1, 3, 158), (2, 2, 128)):
+        # The Overview is Replay analysis, NEVER the LIVE RACE car screen.
+        # The old placeholder lap A/B and "Telemetry (comparison)" cards
+        # are not a real analytical feature and must not be visible.
+        for row, weight, minimum in ((0, 5, 226), (1, 2, 158)):
             self.rowconfigure(row, weight=weight, minsize=minimum)
         for column in range(12):
             self.columnconfigure(column, weight=1, uniform="dashboard")
 
         self.pace = _Card(self, "Темп по кругам", subtitle="Время круга, мин:сек")
         self.session = _Card(self, "Текущая сессия")
-        self.compare = _Card(self, "Сравнение кругов")
-        self.telemetry = _Card(self, "Телеметрия (сравнение)")
         self.debrief = _Card(self, "Разбор гонки")
         self.tyres = _Card(self, "Шины — тренд")
         self.summary = _Card(self, "Сводка телеметрии")
@@ -77,21 +74,15 @@ class RaceDashboard090(tk.Frame):
                        padx=(0, 6), pady=(0, 11))
         self.session.grid(row=0, column=8, columnspan=4, sticky="nsew",
                           padx=(6, 0), pady=(0, 11))
-        self.compare.grid(row=1, column=0, columnspan=7, sticky="nsew",
-                          padx=(0, 6), pady=(0, 11))
-        self.telemetry.grid(row=1, column=7, columnspan=5, sticky="nsew",
-                            padx=(6, 0), pady=(0, 11))
-        self.debrief.grid(row=2, column=0, columnspan=4, sticky="nsew",
+        self.debrief.grid(row=1, column=0, columnspan=4, sticky="nsew",
                           padx=(0, 6))
-        self.tyres.grid(row=2, column=4, columnspan=4, sticky="nsew",
+        self.tyres.grid(row=1, column=4, columnspan=4, sticky="nsew",
                         padx=(6, 6))
-        self.summary.grid(row=2, column=8, columnspan=4, sticky="nsew",
+        self.summary.grid(row=1, column=8, columnspan=4, sticky="nsew",
                           padx=(6, 0))
 
         self._pace()
         self._session()
-        self._comparison()
-        self._telemetry()
         self._compact(self.debrief, "Разбор по фактам станет доступен\n"
                       "после проверки записи гонки.")
         self._compact(self.tyres, "Нет подтверждённых данных\n"
@@ -207,119 +198,6 @@ class RaceDashboard090(tk.Frame):
             _label(row, left, size=10, fg=MUTED).pack(side="left")
             _label(row, right, size=10, anchor="e").pack(side="right")
             tk.Frame(self.session.body, height=1, bg=GRID).pack(fill="x")
-
-    def _comparison(self):
-        # A supplied comparison remains a verified static result, as used
-        # by earlier Replay integrations and the explicitly synthetic demo.
-        if self.prepared.get("comparison"):
-            text = self.prepared["comparison"]
-            _label(self.compare.body,
-                   "ДЕМО · СИНТЕТИЧЕСКИЕ КРУГИ" if self.preview_demo
-                   else "ИЗМЕРЕННАЯ ДЕЛЬТА КРУГОВ",
-                   fg=MUTED, size=9, bold=True, anchor="w").pack(fill="x")
-            _label(self.compare.body, text, size=18, bold=True,
-                   fg=ACCENT, anchor="w", justify="left",
-                   wraplength=500).pack(fill="x", pady=(9, 8))
-            _label(self.compare.body,
-                   "Время круга из одной очищенной записи Replay.\\n"
-                   "Данные по секторам пока недоступны.", size=9,
-                   fg=MUTED, justify="left", anchor="w").pack(fill="x")
-            return
-
-        measured = measured_lap_options(self.prepared)
-        if len(measured) >= 2 and not self.preview_demo:
-            # Purely in-memory, never performs another Replay load or hits
-            # ProfileStore/SQLite on Tk's event thread. Only the already
-            # verified current recording contributes options.
-            choices = tuple(
-                f"Круг {number} · {number_ms // 60000}:"
-                f"{(number_ms % 60000) // 1000:02d}."
-                f"{number_ms % 1000:03d}"
-                for number, number_ms in measured
-            )
-            group = tk.Frame(self.compare.body, bg=SURFACE)
-            group.pack(fill="x", pady=(3, 5))
-            selectors = []
-            for title in ("Круг A", "Круг B"):
-                block = tk.Frame(group, bg=SURFACE)
-                block.pack(side="left", fill="x", expand=True, padx=(0, 10))
-                _label(block, title, size=9, fg=MUTED,
-                       anchor="w").pack(fill="x", pady=(0, 3))
-                selector = ttk.Combobox(block, values=choices,
-                                        state="readonly", width=22)
-                selector.pack(fill="x")
-                selectors.append(selector)
-            self.lap_selectors = tuple(selectors)
-            result = _label(
-                self.compare.body, "Выберите два разных измеренных круга Replay",
-                size=10, fg=MUTED, anchor="w", justify="left",
-                wraplength=490)
-            result.pack(fill="x", pady=(7, 4))
-            self.lap_comparison_result = result
-
-            def update_result(_event=None):
-                a, b = (selector.current() for selector in selectors)
-                if a < 0 or b < 0:
-                    result.configure(
-                        text="Выберите два разных измеренных круга Replay",
-                        fg=MUTED)
-                    return
-                try:
-                    decision = compare_measured_laps(
-                        self.prepared, measured[a][0], measured[b][0])
-                except ValueError:
-                    result.configure(
-                        text="Выберите два разных измеренных круга", fg=MUTED)
-                    return
-                result.configure(text=decision["text"], fg=ACCENT)
-
-            for selector in selectors:
-                selector.bind("<<ComboboxSelected>>", update_result)
-            _label(self.compare.body,
-                   "Измеренные времена из одной записи · "
-                   "без секторной телеметрии",
-                   size=9, fg=MUTED, anchor="w").pack(fill="x")
-            return
-
-        group = tk.Frame(self.compare.body, bg=SURFACE)
-        group.pack(fill="x", pady=(4, 8))
-        for title in ("Круг A", "Круг B"):
-            block = tk.Frame(group, bg=PALETTE["surface_raised"],
-                             highlightthickness=1,
-                             highlightbackground=BORDER)
-            block.pack(side="left", fill="x", expand=True, padx=(0, 10))
-            _label(block, title, size=9, fg=MUTED,
-                   bg=PALETTE["surface_raised"]).pack(
-                       anchor="w", padx=12, pady=(8, 0))
-            _label(block, "Не выбран", size=11,
-                   bg=PALETTE["surface_raised"]).pack(
-                       anchor="w", padx=12, pady=(2, 8))
-        _label(self.compare.body,
-               "Недостаточно двух подтверждённых кругов Replay",
-               fg=MUTED, size=9, anchor="w", wraplength=475).pack(fill="x")
-
-    def _telemetry(self):
-        # Visual channel selector heading only: no pretend live controls.
-        top = tk.Frame(self.telemetry.body, bg=SURFACE)
-        top.pack(fill="x", pady=(0, 5))
-        for name in ("Скорость", "Газ", "Тормоз", "Передача"):
-            _label(top, name, size=9, fg=MUTED, bg=PALETTE["surface_raised"],
-                   padx=7, pady=4).pack(side="left", padx=(0, 5))
-        chart = tk.Canvas(self.telemetry.body, bg=SURFACE, bd=0,
-                          highlightthickness=0, height=83)
-        chart.pack(fill="both", expand=True)
-        def redraw(event):
-            if event.widget is not chart:
-                return
-            chart.delete("all")
-            w, h = max(80, event.width), max(60, event.height)
-            for n in range(1, 4):
-                y = n*h/4
-                chart.create_line(5, y, w-5, y, fill=GRID)
-            chart.create_text(w/2, h/2,
-                              text="Нет подтверждённых каналов телеметрии",
-                              fill=MUTED, font=("Segoe UI", 9))
-        chart.bind("<Configure>", redraw)
 
     @staticmethod
     def _compact(card, text):
