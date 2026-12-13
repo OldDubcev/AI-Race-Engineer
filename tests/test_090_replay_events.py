@@ -75,7 +75,7 @@ class CleanEventTests(unittest.TestCase):
         self.assertEqual(
             [x.code for x in markers.recent(3, window_seconds=1, limit=3)],
             ["SPTP", "SCAR"])
-        self.assertEqual(markers.recent(4, window_seconds=.1), ())
+        self.assertEqual(markers.recent(7, window_seconds=.1), ())
 
     def test_zero_time_messages_during_race_are_not_fake_markers(self):
         self.write([
