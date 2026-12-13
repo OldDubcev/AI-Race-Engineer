@@ -8,6 +8,7 @@ from tkinter import ttk
 from time import monotonic
 
 from ui.design_system import PALETTE
+from ui.assets_090 import asset_file
 from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
 
@@ -52,8 +53,25 @@ class ReplayPlayerPanel090(tk.Frame):
         self.scale.bind("<ButtonRelease-1>", self._drag_end)
         buttons = tk.Frame(self, bg=PALETTE["canvas"])
         buttons.pack(fill="x", pady=(4, 12))
-        self.play_button = ttk.Button(buttons, text="▶ Пуск", command=self._toggle,
-                                      state="disabled")
+        # Original external PNG asset, cropped once on Tk initialization.
+        # No Canvas drawing / runtime generation. PhotoImage references
+        # stay alive as long as this Replay panel exists.
+        self._control_atlas = tk.PhotoImage(
+            master=self, file=str(asset_file("replay_controls")))
+        self._control_images = {}
+        for name, x in (("play", 0), ("pause", 48)):
+            img = tk.PhotoImage(master=self, width=48, height=48)
+            self.tk.call(str(img), "copy", str(self._control_atlas),
+                         "-from", x, 0, x + 48, 48, "-to", 0, 0)
+            self._control_images[name] = img
+        self.play_button = tk.Button(
+            buttons, text=" Пуск", image=self._control_images["play"],
+            compound="left", command=self._toggle, state="disabled",
+            bg=PALETTE["canvas"], fg=PALETTE["text"],
+            activebackground=PALETTE["surface_raised"],
+            activeforeground=PALETTE["text"], relief="flat",
+            bd=0, highlightthickness=0, cursor="hand2",
+            font=("Segoe UI", 11, "bold"))
         self.play_button.pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="◀ К списку", command=on_back).pack(side="left")
         tk.Label(buttons, text="Скорость:", bg=PALETTE["canvas"],
@@ -132,7 +150,7 @@ class ReplayPlayerPanel090(tk.Frame):
             return
         self._seeking = False
         self.transport.seek(float(self.scale.get()))
-        self.play_button.configure(text="▶ Пуск")
+        self.play_button.configure(image=self._control_images["play"], text=" Пуск")
         self.event.configure(text="Поиск кадра…")
 
     def _change_speed(self, _event):
@@ -145,7 +163,9 @@ class ReplayPlayerPanel090(tk.Frame):
         self.transport.clock.playing = not self.transport.clock.playing
         self._last_tick = monotonic()
         self.play_button.configure(
-            text="Ⅱ Пауза" if self.transport.clock.playing else "▶ Пуск")
+            image=self._control_images["pause"] if self.transport.clock.playing
+                  else self._control_images["play"],
+            text=" Пауза" if self.transport.clock.playing else " Пуск")
 
     def _schedule(self):
         if not self._closed:

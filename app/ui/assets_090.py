@@ -19,6 +19,7 @@ _NAMES = {
     "debrief": "icons/debrief.png",
     "tyres": "icons/tyres.png",
     "replay": "icons/replay.png",
+    "replay_controls": "replay/controls-atlas-48.png",
     "profiles": "icons/profiles.png",
 }
 

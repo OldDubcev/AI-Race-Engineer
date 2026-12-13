@@ -1,3 +1,9 @@
+## G3 UI asset-first: original PNG Replay transport controls (14.12.2026)
+
+The Replay dev panel now loads a **versioned external original PNG asset** `assets/replay/controls-atlas-48.png` (3x2 grid of 48px controls: Play, Pause, Previous, Next, Replay, Verified Time). Play/Pause is integrated as a real image-backed, keyboard-clickable Tk button with theme-aligned text and dark background, not a Canvas drawing. Cropping occurs once through native PhotoImage from packaged PNG; no runtime art generation or remote asset fetching. Existing owner/profile/RAW/clean navigation remains untouched. The other four icons are staged but not wired to controls. Added the asset to `ui.assets_090` lookup, which follows existing PyInstaller `--add-data assets` manifest. **Visual QA still required on actual Windows and DPI 100/125/150%; this is not visual PASS.** All source images are original; no font files bundled. G3 gate remains open; signed v0.8.4 unchanged.
+
+---
+
 ## G3-C4 clean branch seam safety (14.12.2026)
 
 Clean Replay does **not** treat the concatenation of original RAW branches after a Flashback as a genuine continuous telemetry stream. On a gap in retained original SQLite row-ID sequence, it resets the state accumulator and Aero transition tracker before ingesting the first replacement branch packet; consequently no false Corner↔Straight event or cross-branch stale metrics are fabricated. Added dedicated small-gap FLBK synthetic regression. Real private Interlagos 2026 read-only scan found 18 observed Aero edges in the cleaned stream, but real Windows pilot UX remains unaccepted. No schema writes or production changes.
