@@ -52,6 +52,7 @@ class CarSchematic090(tk.Canvas):
                          highlightbackground=BORDER)
         self.car = {}
         self.focused_wheel = None
+        self.on_selection = None
         self._hit_regions = {}
         self._car_asset = None
         self._car_photo = None
@@ -98,6 +99,8 @@ class CarSchematic090(tk.Canvas):
         for label, (left, top, right, bottom) in self._hit_regions.items():
             if left <= event.x <= right and top <= event.y <= bottom:
                 self.select_wheel(label)
+                if callable(self.on_selection):
+                    self.on_selection(label)
                 break
 
     def select_wheel(self, label):
