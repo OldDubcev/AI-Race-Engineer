@@ -7,6 +7,8 @@ profile selection or fake game-time telemetry is created by this module.
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090
+from live_protocol_090 import LiveAccumulator090
+from live_presenters_090 import project_live
 
 
 class ReplayTransport090:
@@ -21,6 +23,7 @@ class ReplayTransport090:
         self.duration_seconds = 0.0
         self.packet_count = 0
         self._last_frame = None
+        self._accumulator = LiveAccumulator090(stale_seconds=2.0, field_ttl=3.0)
 
     def _open(self):
         self._cursor.open()
@@ -43,7 +46,8 @@ class ReplayTransport090:
         self._cursor.seek(seconds)
         self._pending_frames = []
         self._last_frame = None
-        return {"position": seconds, "frame": None}
+        self._accumulator.invalidate()
+        return {"position": seconds, "frame": None, "car": {}}
 
     def seek(self, seconds):
         if self._future is not None and not self._future.done():
@@ -77,14 +81,24 @@ class ReplayTransport090:
                     self._pending_frames = list(rows[index:])
                     self._last_frame = last
                     return {"position": to_seconds, "frame": last,
-                            "consumed": consumed, "end": False}
+                            "consumed": consumed, "end": False,
+                            "car": self._car_at(to_seconds)}
+                self._accumulator.ingest(frame.packet, now=frame.capture_seconds)
                 last = frame
                 consumed += 1
         self._last_frame = last
         return {"position": to_seconds, "frame": last,
                 "consumed": consumed, "end": eof or (
                     to_seconds >= self.duration_seconds
-                    and not self._pending_frames)}
+                    and not self._pending_frames),
+                "car": self._car_at(to_seconds)}
+
+    def _car_at(self, seconds):
+        # The LIVE accumulator's virtual monotonic clock is driven only by
+        # capture offsets. It resets on seek/session UID, and TTL prevents
+        # displaying old data as current. This is measured RAW, not an
+        # FLBK-cleaned or game-clock reconstruction.
+        return project_live(self._accumulator.snapshot(now=seconds))["car"]
 
     def tick(self, dt):
         if not self.clock.playing:
