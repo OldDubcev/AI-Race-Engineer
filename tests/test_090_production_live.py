@@ -16,7 +16,9 @@ from simulate_f1_udp_090 import make_packets
 
 
 class FakeService:
-    def __init__(self, *, host, port, on_valid_packet):
+    def __init__(self, *, host, port, on_valid_packet,
+                 on_receiver_stopped=None):
+        self.on_receiver_stopped=on_receiver_stopped
         self.host=host
         self.port=port
         self.record=on_valid_packet
@@ -26,6 +28,8 @@ class FakeService:
     def start(self):
         self.started=True
     def close(self):
+        if not self.closed and self.on_receiver_stopped is not None:
+            self.on_receiver_stopped()
         self.closed=True
     def latest(self):
         return "real-live-snapshot"
