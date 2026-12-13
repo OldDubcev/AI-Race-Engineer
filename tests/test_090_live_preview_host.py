@@ -141,6 +141,9 @@ class LiveHostTkTests(unittest.TestCase):
         svc=FakeService()
         host=live.LivePreviewHost090(self.root,service=svc)
         self.assertIn("live_race",host.shell._nav_buttons)
+        self.assertIn("overview",host.shell._nav_buttons)
+        self.assertEqual(list(host.shell._nav_buttons)[:2],
+                         ["live_race","overview"])
         self.assertIn("peloton",host.shell._nav_buttons)
         self.assertEqual(host.shell.current_section,"live_race")
         host.shell.select("peloton")
