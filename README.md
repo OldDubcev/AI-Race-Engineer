@@ -1,3 +1,13 @@
+## ARE 0.9.0 — реструктуризация архитектуры и PR / полная функциональная преемственность (13.12.2026)
+
+**Важный продуктовый принцип:** v0.9.0 является развитием production v0.8.4, а не новым приложением, не новым ProfileStore, не отдельным UDP-просмотрщиком. Инвентаризация реального тега `v0.8.4`, `app/race.py`, ProfileStore, Replay/Archive, Strategy, Feedback и Launcher с обязательными проверками описана в [архитектурной матрице P01–P16](docs/ARE_090_ARCHITECTURE_PARITY_REVIEW.md). [Issue #82](https://github.com/OldDubcev/AI-Race-Engineer/issues/82) — P0 release blocker до полной производственной интеграции и приёмки.
+
+**PR housekeeping:** проведена ревизия 25 открытых PR и ancestry-проверка. **18 доказанно включённых в наследуемую ветку stacked-черновиков закрыты как ARCHIVED, без merge и без удаления веток или коммитов**. Остаются 7 PR, сгруппированные в [реестре PR](docs/ARE_090_PR_PORTFOLIO.md). Канонические gate: [#67](https://github.com/OldDubcev/AI-Race-Engineer/pull/67) — draft production integration → main, **заблокирован**; [#81](https://github.com/OldDubcev/AI-Race-Engineer/pull/81) — текущая изолированная dev UI/LIVE ветка, **не весь продукт**. Не считать изолированный Preview релизом, не публиковать 0.9.0 до восстановленной функциональности.
+
+**Первый реальный интеграционный код:** `AppShell090.install_production_actions()` — действия профиля и баг-репорта только при предоставлении живых callbacks; `ui/legacy_actions_port_090.py` повторно использует **существующие** `choose_profile`, `show_report_dialog` и переданный production ProfileStore, с запретом смены во время записи и rollback active preference при ошибке host context-reset. Присутствуют новые тесты ports/toolbar. **Это PARTIAL G1, не полная интеграция:** полноценный production host со всеми Replay/recording/strategy/launcher обязан быть внедрён и проверен отдельно. Пользователь продолжает тестировать текущую EXE; **новую EXE пока не предоставлять**. Опубликованная v0.8.4 и пользовательская Data/ не затронуты.
+
+---
+
 ## ARE v0.9.0 — mandatory v0.8.4 feature-parity gate (13.12.2026)
 
 **Найден функциональный пробел между техническим 0.9 Preview и production 0.8.4:** верхние действия **«Сменить профиль»** и **«Сообщить об ошибке»** отсутствуют в текущем новом shell; ссылка «Профиль» сама по себе не доказывает работающего переключения пользователей. Отдельный `ci/preview_live_090.py` намеренно не подключает ProfileStore, сохранение сессий или Replay — он нужен только для изолированных UI/UDP-тестов и не является всей v0.9.0. Полноценный релиз без функциональной совместимости с v0.8.4 **запрещён**.
