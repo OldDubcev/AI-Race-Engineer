@@ -1,0 +1,65 @@
+"""Regression gates for double-click Windows G2 QA, no user Data side effects."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[1]
+SCRIPT=ROOT/"ci"/"g2_qa_app_090.py"
+
+
+class G2QABundleTests(unittest.TestCase):
+    def test_isolated_qa_root_is_not_installed_data(self):
+        with tempfile.TemporaryDirectory() as home:
+            sys.path.insert(0,str(ROOT/"ci"))
+            from g2_qa_app_090 import qa_root
+            base=Path(home)
+            qa=qa_root(base)
+            self.assertEqual(qa,base/"AI Race Engineer G2 QA"/"AI Race Engineer"/"Data")
+            self.assertNotEqual(qa,base/"AI Race Engineer"/"Data")
+            self.assertFalse(qa.exists())
+
+    def test_healthcheck_never_creates_any_user_storage(self):
+        with tempfile.TemporaryDirectory() as home:
+            root=Path(home)/"local"
+            env=os.environ.copy()
+            env["LOCALAPPDATA"]=str(root)
+            result=subprocess.run(
+                [sys.executable,str(SCRIPT),"--healthcheck"],
+                cwd=ROOT,env=env,capture_output=True,text=True,timeout=20)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertIn("ARE_G2_QA_HEALTHCHECK_OK",result.stdout)
+            self.assertFalse(root.exists())
+
+    def test_ci_auto_profile_refused_outside_github_actions(self):
+        with tempfile.TemporaryDirectory() as home:
+            root=Path(home)/"local"
+            env=os.environ.copy()
+            env.pop("GITHUB_ACTIONS",None)
+            env["LOCALAPPDATA"]=str(root)
+            result=subprocess.run(
+                [sys.executable,str(SCRIPT),"--ci-smoke"],
+                cwd=ROOT,env=env,capture_output=True,text=True,timeout=20)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("available only in GitHub Actions",result.stderr)
+            self.assertFalse(root.exists())
+
+    def test_build_command_requires_windows_and_does_not_modify_release(self):
+        sys.path.insert(0,str(ROOT/"ci"))
+        import build_windows_g2_qa_090 as build
+        from unittest.mock import patch
+        with patch.object(build.os,"name","posix"):
+            with self.assertRaises(RuntimeError):
+                build.command()
+        buildsource=(ROOT/"ci"/"build_windows_g2_qa_090.py").read_text(
+            encoding="utf-8")
+        self.assertIn("--onedir",buildsource)
+        self.assertIn("--windowed",buildsource)
+        self.assertNotIn("ARE_RELEASE_SIGNING_KEY",buildsource)
+        self.assertNotIn("build_release",buildsource)
+
+
+if __name__=="__main__":
+    unittest.main()
