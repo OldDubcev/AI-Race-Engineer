@@ -14,7 +14,7 @@ class ReplayTransport090:
         self._cursor = ReplayPacketCursor090(path, profile_id=profile_id,
                                              authorize=authorize)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ARE-G3-transport")
-        self._pending_frame = None
+        self._pending_frames = []
         self._future = None
         self._closed = False
         self.clock = ReplayPlaybackClock090()
@@ -41,43 +41,50 @@ class ReplayTransport090:
 
     def _seek(self, seconds):
         self._cursor.seek(seconds)
-        self._pending_frame = None
+        self._pending_frames = []
         self._last_frame = None
         return {"position": seconds, "frame": None}
 
     def seek(self, seconds):
+        if self._future is not None and not self._future.done():
+            return False
         self.clock.playing = False
-        self.clock.seek(seconds)
-        return self._submit(self._seek, seconds)
+        accepted = self._submit(self._seek, seconds)
+        if accepted:
+            self.clock.seek(seconds)
+        return accepted
 
     def _step(self, to_seconds):
-        # Seek/order is defined by source capture time, not F1 session clock.
+        # Non-destructive 256-frame lookahead: when a batch crosses the
+        # requested instant, retain ALL future packets for the next tick.
+        # This is essential for dense F1 UDP streams and duplicate timestamps.
         last = self._last_frame
-        batch_count = 0
         consumed = 0
-        while batch_count < 4:
-            if self._pending_frame is not None:
-                rows = (self._pending_frame,)
-                self._pending_frame = None
+        fetched = 0
+        eof = False
+        while fetched < 4:
+            if self._pending_frames:
+                rows = self._pending_frames
+                self._pending_frames = []
             else:
                 rows = self._cursor.next_batch(256)
-                batch_count += 1
+                fetched += 1
             if not rows:
+                eof = True
                 break
             for index, frame in enumerate(rows):
                 if frame.capture_seconds > to_seconds:
-                    # Preserve the first future frame, not the entire batch.
-                    # Remaining frames require a fresh cursor read, so rewind
-                    # to this frame without scanning the full recording.
-                    self._cursor.seek(frame.capture_seconds)
-                    self._pending_frame = None
+                    self._pending_frames = list(rows[index:])
+                    self._last_frame = last
                     return {"position": to_seconds, "frame": last,
                             "consumed": consumed, "end": False}
                 last = frame
                 consumed += 1
         self._last_frame = last
         return {"position": to_seconds, "frame": last,
-                "consumed": consumed, "end": to_seconds >= self.duration_seconds}
+                "consumed": consumed, "end": eof or (
+                    to_seconds >= self.duration_seconds
+                    and not self._pending_frames)}
 
     def tick(self, dt):
         if not self.clock.playing:

@@ -1,3 +1,9 @@
+## G3-B RAW lookahead / concurrency regression tests (14.12.2026)
+
+`ReplayTransport090` retains **all future frames in a bounded batch buffer** when playback time bisects a SQLite packet batch. This avoids dropping packets or duplicate reads from re-seeking by timestamps with multiple packets at the same instant, and preserves deterministic streaming for future live analytics. Seek does not update virtual time when its worker is already busy. Added isolated synthetic tests for duplicate timestamps, incremental playback, seek and active-profile access revocation. G3-B still represents capture-offset RAW packet-ID transport, **not clean Flashback timeline or game-accurate lap UI**. No real user recordings are embedded in tests; no new DB schema and no stable 0.8.4 file modifications.
+
+---
+
 ## G3-B first QA Replay transport screen (14.12.2026)
 
 Dev-only G3-B includes a new integrated `▶ Проиграть RAW (G3 QA)` action under owned Replay library selection. It opens a Tk transport panel with play/pause, capture-timeline seek, selectable 0.5×/1×/2×/4× rate, position/duration, packet count and honest last observed packet ID. Single-thread executor owns all SQLite read-only cursor calls; Tk thread only polls futures. Existing `Открыть Replay` (clean measured overview) stays unchanged. Profile-scoped ReplayAccessGuard is applied on every underlying cursor operation; switching owner invalidates the screen. No second UDP socket, no raw DB write or migrations. **NOT game-lap replay or Flashback-cleaned** yet: packet ID preview only, time is recording/capture time and may differ from game clock. Full visual pilot telemetry, Flashback cleaning and markers belong to G3-C. Actual Windows/UI acceptance still pending; CI pass is required before distribution. See [G3 #87](https://github.com/OldDubcev/AI-Race-Engineer/issues/87).
