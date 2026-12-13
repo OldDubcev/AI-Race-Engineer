@@ -8,10 +8,9 @@ from dataclasses import dataclass
 
 KNOWN_STATES = frozenset({"ready", "loading", "unavailable", "error"})
 SECTIONS = (
-    ("overview", "Обзор"),
+    ("overview", "LIVE"),
     ("peloton", "Пелотон"),
     ("pace", "Темп"),
-    ("compare", "Сравнение кругов"),
     ("debrief", "Разбор гонки"),
     ("tyres", "Шины"),
     ("replay", "Replay"),
@@ -33,7 +32,6 @@ class PanelSpec:
 PANELS = (
     PanelSpec("pace-trend", "Темп по кругам", "overview", 10, "pace-trend", ("measured-laps",)),
     PanelSpec("current-session", "Текущая сессия", "overview", 20, "session-card", ("verified-session",)),
-    PanelSpec("two-lap-compare", "Сравнение кругов", "overview", 30, "lap-compare", ("measured-laps", "two-completed-laps")),
     PanelSpec("tyre-trend", "Шины — тренд", "overview", 40, "tyre-trend", ("verified-tyres",)),
     PanelSpec("post-race", "Разбор гонки", "debrief", 10, "post-race", ("completed-session",)),
     PanelSpec("replay", "Записи Replay", "replay", 10, "replay-browser"),
