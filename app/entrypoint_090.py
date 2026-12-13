@@ -1,0 +1,86 @@
+"""ARE v0.9 production entrypoint foundation — G1 offline acceptance.
+
+This is the future single top-level app entrypoint, NOT the published 0.9
+release. G1-only invocation explicitly requires a disposable --data-root;
+it does not import storage or create any user files before validation.
+LIVE+recording, full Replay and signed distribution are later G2–G5 gates.
+Never use the independent UDP Preview as the production entrypoint.
+"""
+import argparse
+import os
+from pathlib import Path
+import sys
+import tkinter as tk
+from tkinter import messagebox
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="ARE 0.9 G1 production-host acceptance")
+    parser.add_argument("--g1-acceptance", action="store_true",
+                        help="Explicit G1 offline acceptance mode, NOT a release")
+    parser.add_argument("--data-root", type=Path,
+                        help="Explicit existing QA directory, never default user Data")
+    args = parser.parse_args(argv)
+    if not args.g1_acceptance or args.data_root is None:
+        parser.error("G1 requires --g1-acceptance and --data-root")
+    if not args.data_root.is_dir() or args.data_root.is_symlink():
+        parser.error("--data-root must be an existing safe QA directory")
+    folder = args.data_root.resolve(strict=True)
+    # Deliberately disallow the live installed user directory. The dedicated
+    # QA CLI must not be used to mutate production ProfileStore.
+    installed = Path(
+        os.environ.get("LOCALAPPDATA", str(Path.home()))
+    ).resolve() / "AI Race Engineer" / "Data"
+    if folder == installed or folder == installed.parent:
+        parser.error("G1 acceptance cannot open installed user Data")
+    return args
+
+
+def run(argv=None, *, root_factory=tk.Tk):
+    """One Tk owner, one ProfileStore, one host; no UDP listener in G1."""
+    args = parse_args(argv)
+    from profiles import ProfileStore, ProfileError
+    from ui.onboarding import choose_profile
+    from g1_integrated_host_090 import G1IntegratedHost090
+
+    root = root_factory()
+    root.withdraw()
+    root.title("ARE v0.9.0-dev · G1 ACCEPTANCE · NO LIVE")
+    root.geometry("1400x850")
+    host = None
+    terminated = False
+
+    def stop():
+        nonlocal terminated
+        if terminated:
+            return
+        terminated = True
+        try:
+            if host is not None:
+                host.close()
+        finally:
+            try:
+                root.destroy()
+            except tk.TclError:
+                pass
+
+    try:
+        try:
+            store = ProfileStore(args.data_root)
+            identity = choose_profile(root, store, initial=True)
+        except (ProfileError, OSError) as exc:
+            messagebox.showerror("Профили", "Открыть профиль нельзя.\n" + str(exc))
+            return 1
+        if identity is None:
+            return 0
+        host = G1IntegratedHost090(root, store=store, identity=identity)
+        root.protocol("WM_DELETE_WINDOW", stop)
+        root.deiconify()
+        root.mainloop()
+        return 0
+    finally:
+        stop()
+
+
+if __name__ == "__main__":
+    sys.exit(run())
