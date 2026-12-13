@@ -105,7 +105,10 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
             return 1
         if identity is None:
             return 0
-        host = G1IntegratedHost090(root, store=store, identity=identity)
+        host = G1IntegratedHost090(
+            root, store=store, identity=identity,
+            shell_label="G2 QA · НЕ РЕЛИЗ" if qa_controls
+                        else "G1 ИНТЕГРАЦИЯ")
         root.protocol("WM_DELETE_WINDOW", stop)
         if qa_controls:
             import tkinter.ttk as ttk
