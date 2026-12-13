@@ -69,8 +69,17 @@ class ProductionContext090:
             return
         try:
             self._before_replay_change()
+            # Host callbacks may re-enter Tk / the session dispatcher and
+            # begin recording. Recheck ownership after each stage. Never
+            # close an archive once its SQLite writer became active.
+            if self.is_recording():
+                raise RuntimeError("Recording started during Replay reset")
             self._reset_live()
+            if self.is_recording():
+                raise RuntimeError("Recording started during LIVE reset")
             self._reset_analysis()
+            if self.is_recording():
+                raise RuntimeError("Recording started during analysis reset")
             # Do not let the next pilot inherit even an idle Archive/session.
             self.archive.close()
             next_archive = Archive(self.store.recording_dir(
