@@ -32,7 +32,7 @@ class VisualPassTwoTests(unittest.TestCase):
 
     def test_sidebar_uses_vector_icon_for_each_approved_screen(self):
         shell = AppShell090(self.root)
-        self.assertEqual(len(shell._nav_icons), 6)
+        self.assertEqual(len(shell._nav_icons), 7)
         self.assertEqual(set(shell._nav_icons), set(shell._nav_buttons))
         self.assertTrue(all(icon.image_ref is not None
                             and icon.image_ref.width() == 24
@@ -52,11 +52,13 @@ class VisualPassTwoTests(unittest.TestCase):
         self.assertEqual(shell.footer.cget("text"),
                          "REPLAY · загрузка проверенной записи…")
 
-    def test_empty_screenshot_has_seven_cards_and_no_fabricated_numbers(self):
+    def test_empty_overview_has_five_cards_and_no_fabricated_numbers(self):
         screen = RaceDashboard090(self.root)
-        self.assertEqual(len((screen.pace, screen.session, screen.compare,
-                              screen.telemetry, screen.debrief, screen.tyres,
-                              screen.summary)), 7)
+        self.assertEqual(len((screen.pace, screen.session,
+                              screen.debrief, screen.tyres,
+                              screen.summary)), 5)
+        self.assertFalse(hasattr(screen, "compare"))
+        self.assertFalse(hasattr(screen, "telemetry"))
         screen._draw_pace(SimpleNamespace(widget=screen.chart, width=740, height=180))
         chart_strings = [screen.chart.itemcget(item, "text")
                          for item in screen.chart.find_all()
@@ -108,7 +110,7 @@ class VisualPassTwoTests(unittest.TestCase):
         self.assertEqual(regular_board.prepared["status"], "unavailable")
 
     def test_every_nav_icon_is_a_versioned_png_asset(self):
-        for key in ("overview", "pace", "compare", "debrief",
+        for key in ("overview", "pace", "debrief",
                     "tyres", "replay", "profiles"):
             with self.subTest(key=key):
                 path = asset_file(key)
