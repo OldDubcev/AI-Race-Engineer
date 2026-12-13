@@ -1,3 +1,11 @@
+## ARE v0.9.0 — mandatory v0.8.4 feature-parity gate (13.12.2026)
+
+**Найден функциональный пробел между техническим 0.9 Preview и production 0.8.4:** верхние действия **«Сменить профиль»** и **«Сообщить об ошибке»** отсутствуют в текущем новом shell; ссылка «Профиль» сама по себе не доказывает работающего переключения пользователей. Отдельный `ci/preview_live_090.py` намеренно не подключает ProfileStore, сохранение сессий или Replay — он нужен только для изолированных UI/UDP-тестов и не является всей v0.9.0. Полноценный релиз без функциональной совместимости с v0.8.4 **запрещён**.
+
+**Обязательные работы:** [Issue #82](https://github.com/OldDubcev/AI-Race-Engineer/issues/82) — аудит всех функций v0.8.4 (профили и их переключение, отправка ошибки, UDP LIVE, запись, Replay, аналитика, сохранение данных, лаунчер/обновление), рабочие кнопки и интеграция с production-сервисами, тесты миграции и Windows-приёмка. Пользователь продолжает собирать замечания к действующему Preview, **новую EXE-сборку пока не отправлять**; параллельно учитывать UI-дефекты несбалансированных метрик Race Control и регресс дизайна пелотона. Не путать успешные 434 теста изолированного Preview с проверкой полного приложения.
+
+---
+
 ## ARE 0.9.0 — drag-resize responsive car/HUD, phase 2 (13.12.2026)
 
 **User feedback:** Windows Preview window drag is much smoother and closes without errors, but during fast resize the central car/HUD remained at the old scale/position because full Pillow resampling was intentionally deferred for 140 ms. The user requests artwork that follows resizing continuously.
