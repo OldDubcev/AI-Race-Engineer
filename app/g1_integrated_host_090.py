@@ -168,18 +168,20 @@ class G1IntegratedHost090:
     def close(self):
         if self._closed:
             return
-        self._closed = True
         if self._live_status_after is not None:
             self.root.after_cancel(self._live_status_after)
             self._live_status_after = None
-        errors = []
-        # Timers/workers first, Archive last. Keep operation idempotent.
-        for item in (self.screens, self.replay, self.live, self.service, self.context):
-            if item is not None:
-                try:
-                    item.close()
-                except Exception as exc:
-                    errors.append(exc)
-        if errors:
-            raise RuntimeError(
-                "G1 host could not release all resources") from errors[0]
+        # The receiver owns the SQLite writer. A failed join MUST abort
+        # shutdown before ProductionContext can close its Archive from Tk.
+        # Do not mark _closed on failure: permit a safe shutdown retry.
+        if self.screens is not None:
+            self.screens.close()
+        if self.live is not None:
+            self.live.close()
+        if self.replay is not None:
+            self.replay.close()
+        if self.service is not None:
+            self.service.close()
+        if self.context is not None:
+            self.context.close()
+        self._closed = True
