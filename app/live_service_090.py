@@ -16,11 +16,15 @@ class LiveTelemetryService090:
     _ownership_lock = threading.Lock()
     _owner = None
 
-    def __init__(self, *, host="0.0.0.0", port=20777, socket_factory=None):
+    def __init__(self, *, host="0.0.0.0", port=20777, socket_factory=None,
+                 on_valid_packet=None):
         if not isinstance(host, str) or not host:
             raise ValueError("Invalid bind host")
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Invalid UDP port")
+        if on_valid_packet is not None and not callable(on_valid_packet):
+            raise TypeError("on_valid_packet must be a callable")
+        self.on_valid_packet = on_valid_packet
         self.host, self.port = host, port
         self._factory = socket_factory or (
             lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
@@ -67,8 +71,21 @@ class LiveTelemetryService090:
                 if not self._stop.is_set():
                     self._error = str(exc)
                 break
-            with self._state_lock:
-                self._accumulator.ingest(packet, time.monotonic())
+            # Only validated packets reach the optional production writer;
+            # SQLite is owned solely by this UDP worker thread. Preview has
+            # no writer and remains completely read-only.
+            try:
+                with self._state_lock:
+                    accepted = self._accumulator.ingest(
+                        packet, time.monotonic())
+                if accepted and self.on_valid_packet is not None:
+                    self.on_valid_packet(packet, time.monotonic())
+            except Exception as exc:
+                # A profile/SQLite ownership failure MUST stop packet intake.
+                # Never continue silently as if a session were recorded.
+                self._error = f"Recording/telemetry failure: {exc}"
+                self._stop.set()
+                break
 
     def latest(self):
         """Deep-copy current bounded snapshot; safe on Tk thread."""
