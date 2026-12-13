@@ -73,6 +73,24 @@ class LiveCompositionTests(unittest.TestCase):
         self.assertTrue(live._closed)
         self.assertIsNone(self.context.archive.db)
 
+    def test_failed_receiver_join_never_closes_active_writer(self):
+        class Stubborn(FakeService):
+            def close(self):
+                raise RuntimeError("worker still alive")
+        live=ProductionLive090(context=self.context,
+                               receiver_factory=Stubborn)
+        live.start()
+        self.assertTrue(live.receiver.record(make_packets(1)[0],
+                                             time.monotonic()))
+        with self.assertRaisesRegex(RuntimeError,"worker still alive"):
+            live.stop()
+        self.assertTrue(self.context.is_recording())
+        self.assertFalse(live._closed)
+        # Cleanup simulates the worker finally terminating.
+        live.receiver.close=lambda:None
+        live.stop()
+        self.assertFalse(self.context.is_recording())
+
     def test_bad_owner_cannot_start(self):
         other=self.store.create("Other","Other engineer")
         self.store.choose(other.profile_id)
