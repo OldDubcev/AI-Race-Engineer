@@ -53,7 +53,7 @@ def parse_args(argv=None):
     return args
 
 
-def run(argv=None, *, root_factory=tk.Tk):
+def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=False):
     """One Tk owner, one ProfileStore, one host; no UDP listener in G1."""
     args = parse_args(argv)
     # Legacy storage.py eagerly creates ROOT/recordings on import. Route ALL
@@ -75,20 +75,27 @@ def run(argv=None, *, root_factory=tk.Tk):
         nonlocal terminated
         if terminated:
             return
+        # A failed worker join MUST NOT destroy Tk and orphan the
+        # active SQLite writer. Keep the window alive to retry closing.
+        if host is not None:
+            host.close()
         terminated = True
         try:
-            if host is not None:
-                host.close()
-        finally:
-            try:
-                root.destroy()
-            except tk.TclError:
-                pass
+            root.destroy()
+        except tk.TclError:
+            pass
 
     try:
         try:
             store = ProfileStore(args.data_root)
-            identity = choose_profile(root, store, initial=True)
+            if qa_auto_profile:
+                # Only the CI smoke wrapper requests this: no unattended
+                # creation of user-visible profiles in normal QA launches.
+                identities = store.list_profiles()
+                identity = store.choose(identities[0].profile_id) if identities else (
+                    store.create("G2 CI QA PILOT", "G2 CI QA ENGINEER"))
+            else:
+                identity = choose_profile(root, store, initial=True)
         except (ProfileError, OSError) as exc:
             messagebox.showerror("Профили", "Открыть профиль нельзя.\n" + str(exc))
             return 1
@@ -96,6 +103,39 @@ def run(argv=None, *, root_factory=tk.Tk):
             return 0
         host = G1IntegratedHost090(root, store=store, identity=identity)
         root.protocol("WM_DELETE_WINDOW", stop)
+        if qa_controls:
+            import tkinter.ttk as ttk
+            import subprocess
+            from pathlib import Path as _Path
+            toolbar = tk.Frame(host.shell.topbar, bg="#17243a")
+            toolbar.pack(side="right", padx=(6, 14))
+            def halt():
+                try:
+                    host.stop_live()
+                    status.configure(text="Запись сохранена. Можно открыть Replay.")
+                except Exception as exc:
+                    messagebox.showerror("G2 QA / завершение", str(exc), parent=root)
+            def resume():
+                try:
+                    host.start_live(host=args.bind, port=args.port)
+                    status.configure(text="Приём UDP активен, ожидаем PS5")
+                except Exception as exc:
+                    messagebox.showerror("G2 QA / UDP", str(exc), parent=root)
+            def reveal():
+                folder = _Path(args.data_root)
+                if sys.platform == "win32":
+                    os.startfile(str(folder))
+                else:
+                    status.configure(text=str(folder))
+            ttk.Button(toolbar, text="Завершить запись", command=halt).pack(
+                side="left", padx=3)
+            ttk.Button(toolbar, text="Возобновить LIVE", command=resume).pack(
+                side="left", padx=3)
+            ttk.Button(toolbar, text="Папка QA-записей", command=reveal).pack(
+                side="left", padx=3)
+            status = tk.Label(toolbar, text="G2 QA · отдельная тестовая база",
+                              fg="#f0c77a", bg="#17243a")
+            status.pack(side="left", padx=6)
         if args.g2_live:
             # One receiver/Archive writer under the same authoritative G1
             # context. Explicit opt-in; G1 starts offline by default.
