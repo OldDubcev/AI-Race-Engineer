@@ -31,7 +31,7 @@ class MeasuredOverviewRendererTests(unittest.TestCase):
             with self.subTest(value=invalid):
                 self.assertEqual(format_lap_ms(invalid), "—")
 
-    def test_real_model_produces_bounded_chart_and_compare_card(self):
+    def test_real_model_produces_bounded_pace_chart_without_comparison_card(self):
         model = build_overview(self.rows, selected_laps=(1, 2))
         result = read_overview(model)
         self.assertEqual(result["status"], "ready")
@@ -39,8 +39,7 @@ class MeasuredOverviewRendererTests(unittest.TestCase):
         self.assertEqual(result["count"], 3)
         self.assertEqual(len(result["chart"]["points"]), 3)
         self.assertEqual(len(result["chart"]["segments"]), 1)
-        self.assertIn("1.500 с", result["comparison"])
-        self.assertIn("второй быстрее", result["comparison"])
+        self.assertIsNone(result["comparison"])
 
     def test_no_data_must_not_draw_zero_pace(self):
         result = read_overview(build_overview([row(0, 1)]))
