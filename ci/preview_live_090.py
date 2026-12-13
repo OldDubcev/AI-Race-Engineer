@@ -30,8 +30,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.simulation and args.bind != "127.0.0.1":
         parser.error("--simulation requires --bind 127.0.0.1 (loopback only)")
-    if not args.listen:
-        parser.error("LIVE UDP only starts with explicit --listen")
+    if args.simulation and not args.listen:
+        parser.error("--simulation requires explicit --listen")
     return args
 
 
@@ -52,17 +52,21 @@ class LivePreviewHost090:
             self.shell, self.service, simulation=self.simulation)
         self._closed = False
         self._started = False
+        self._listening = False
         self._status_after = None
         self.shell.set_source_status(
             "СИМУЛЯЦИЯ · ожидание тестового UDP"
             if self.simulation else "LIVE · ожидаем подключение UDP")
         self.shell.select("race_control")
 
-    def start(self):
+    def start(self, *, listen=True):
         if self._closed or self._started:
             raise RuntimeError("LIVE preview already started/closed")
-        # No timer, UI source activation, or misleading LIVE status if bind fails.
-        self.service.start()
+        # Double-click starts a read-only dashboard. Binding UDP is ONLY
+        # permitted after the user explicitly passes --listen.
+        if listen:
+            self.service.start()
+        self._listening = bool(listen)
         self._started = True
         self.screens.start()
         self._update_status()
@@ -72,6 +76,9 @@ class LivePreviewHost090:
         if self._closed:
             return
         try:
+            if not self._listening:
+                self.shell.set_source_status("ПРОСМОТР · UDP отключён · используйте --listen для подключения")
+                return
             if self.service.error:
                 label = "LIVE · ошибка UDP-приёмника"
             else:
@@ -107,7 +114,8 @@ def main(argv=None):
     args = parse_args(argv)
     root = tk.Tk()
     root.title("AI Race Engineer · 0.9.0-dev · " +
-               ("СИМУЛЯЦИЯ UDP" if args.simulation else "LIVE ПРОВЕРКА"))
+               ("СИМУЛЯЦИЯ UDP" if args.simulation else
+                "LIVE ПРОВЕРКА" if args.listen else "ПРОСМОТР"))
     root.geometry("1400x850")
     root.minsize(940, 640)
     service = LiveTelemetryService090(host=args.bind, port=20777)
@@ -121,7 +129,7 @@ def main(argv=None):
     root.protocol("WM_DELETE_WINDOW", shutdown)
     try:
         try:
-            host.start()
+            host.start(listen=args.listen)
         except OSError as exc:
             host.close()
             raise RuntimeError(
