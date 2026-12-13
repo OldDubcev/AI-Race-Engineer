@@ -6,6 +6,7 @@ on:
       - 'ci/g2_qa_app_090.py'
       - 'ci/build_windows_g2_qa_090.py'
       - 'tests/test_090_g2_qa_bundle.py'
+      - 'tests/test_090_live_race_navigation_regression.py'
       - 'tests/test_090_completed_only.py'
       - 'ci/simulate_g2_finish_090.py'
       - '.github/workflows/are-090-g2-qa.yml'
@@ -32,6 +33,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_090_g2_qa_bundle.py -v
           if ($LASTEXITCODE -ne 0) { throw 'QA bootstrap tests failed' }
+          python -m unittest discover -s tests -p test_090_live_race_navigation_regression.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'P0 LIVE RACE/Обзор separation regression failed' }
           python -m unittest discover -s tests -p test_090_g2_live_recording.py -v
           if ($LASTEXITCODE -ne 0) { throw 'G2 recording regression failed' }
           python -m unittest discover -s tests -p test_090_completed_only.py -v
