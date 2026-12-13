@@ -1,3 +1,15 @@
+## G2 resilience gate — итог автоматической проверки (13.12.2026)
+
+**G2 automatic/integration gate: PASS, hardware gate: PENDING.** На одной тестовой ветке (без изменения `main`/v0.8.4) проверены: LIVE → исходный `ProfileStore` → `Archive.add/Archive.snapshot` → оригинальный `replay.load(clean=False)`, все официальные RAW-типы 2026, сохранение события FLBK, один UDP-приёмник, восстановление после потери сигнала с очисткой устаревших показаний HUD, повторный запуск после занятого UDP-порта, принудительное изменение владельца посреди сессии, отказ регистрации SQLite и несколько последовательных циклов старта/остановки. Все данные тестов размещаются только во временных каталогах.
+
+**Устранён критический дефект shutdown:** `G1IntegratedHost090.close()` больше не вызывает `ProductionContext090.close()` после ошибки ожидания UDP worker (раньше он ловил ошибку и продолжал закрывать SQLite с GUI-потока). Теперь teardown прекращается до Archive и допускает безопасную повторную попытку; Windows Tk regression это проверяет.
+
+**Windows CI обнаружил две гонки нового теста**, которые воспроизводились только из-за порядка исполнения потоков: `sink.failure` был виден до `receiver._stop.set()` и до `LiveAccumulator090.invalidate()`. Тесты теперь ждут фактический конечный статус; промежуточные значения не трактуются как завершённый переход. Последняя проверка исходников: [Windows/Linux full unit #49138509034](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49138509034) — **SUCCESS: Windows 501 tests OK, Linux 501 tests OK (skipped=54)**; [Windows Preview #49138509159](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49138509159) — SUCCESS. Пропущенные Linux-тесты GUI проверены Windows-раннером, а не заменяют его.
+
+**НЕ объявляем G2 hardware PASS:** честная проверка физического подключения Windows 11 ↔ PS5 ↔ F1 25/2026, длительного реального UDP-потока и дальнейшего воспроизведения подлинного архива отсутствует, поэтому G2 остаётся **PARTIAL / awaiting PS5 acceptance** в [issue #84](https://github.com/OldDubcev/AI-Race-Engineer/issues/84). QA-only запуск `app/entrypoint_090.py --g1-acceptance --data-root <QA>/AI Race Engineer/Data --g2-live --bind 0.0.0.0` уже реализован, но не публикуется как готовый пользовательский EXE. G3/G4/G5 и релиз по #82 по-прежнему заблокированы.
+
+---
+
 ## G2 resilience acceptance tests — loopback, fault recovery and writer ownership (13.12.2026)
 
 После интеграции G2 добавлен `tests/test_090_g2_resilience.py` с **реальными локальными UDP-сокетами** и оригинальными `ProfileStore` / `Archive` (в отдельных `TemporaryDirectory`): восстановление LIVE после паузы связи, отсутствие устаревших показаний HUD в статусе «СИГНАЛ ПОТЕРЯН», один владелец архива при возобновлении потока, безопасный отказ при занятом порте и повторный запуск после освобождения, остановка при внешнем изменении активного пилота и ошибке записи SQLite, серия последовательных start/stop без второго приёмника.
