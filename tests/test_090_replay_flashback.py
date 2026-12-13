@@ -50,7 +50,7 @@ class FlashbackCleanerTests(unittest.TestCase):
         self.assertEqual(result.flashback_count, 1)
         self.assertEqual(result.discarded_references, 3)
         self.assertFalse(result.unresolved_flashback)
-        self.assertEqual(result.last_game_seconds, 4.1)
+        self.assertAlmostEqual(result.last_game_seconds, 4.1, places=5)
 
     def test_repeated_flashbacks_cut_previous_replacement(self):
         rows = [frame(1, .1, 1), frame(2, .2, 2), frame(3, .3, 3),
