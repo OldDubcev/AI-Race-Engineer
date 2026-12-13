@@ -174,7 +174,8 @@ class ReplayPlayerPanel090(tk.Frame):
                         self.scale.set(seconds)
                     self.info.configure(
                         text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}"
-                             f" · {self.transport.packet_count:,} пакетов")
+                             f" · {self.transport.packet_count:,} пакетов" +
+                             (" · ограниченная предыстория" if result.get("seek_partial") else ""))
                     self._render_measured(result.get("car", {}))
                     self._render_aero(result.get("aero"), result.get("aero_transitions", ()))
                     frame = result.get("frame")

@@ -141,7 +141,7 @@ class CleanReplayTransportTests(unittest.TestCase):
         # Real PS5 F1 25 files can exceed 2048 packets in 2 game seconds.
         # Such a seek must remain usable without fabricating old data.
         self.store([data_packet(0, gear=3)] +
-                   [data_packet(1.0 + i / 2000, gear=4)
+                   [data_packet(1.0 + i / 4000, gear=4)
                     for i in range(2300)] +
                    [data_packet(2.5, gear=6)])
         self.transport.start()
