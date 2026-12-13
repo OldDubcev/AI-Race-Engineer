@@ -49,24 +49,7 @@ def configure_theme(root):
     style.configure('Ghost.TButton',background=c['surface'],
                     foreground=c['text'],padding=(11,9))
     style.map('Ghost.TButton',background=[('active',c['surface_high'])])
-    # Explicit combobox palette: without it Windows opens the legacy
-    # white OS-themed control in our otherwise dark profile form.
-    style.configure('TCombobox', padding=(9,7),
-                    fieldbackground=c['surface'], foreground=c['text'],
-                    background=c['surface_high'], arrowcolor=c['muted'],
-                    selectbackground=c['surface_high'],
-                    selectforeground=c['text'], borderwidth=0)
-    style.map('TCombobox',
-              fieldbackground=[('readonly',c['surface']),
-                               ('disabled',c['surface'])],
-              foreground=[('readonly',c['text']),
-                          ('disabled',c['muted'])],
-              background=[('readonly',c['surface_high']),
-                          ('active',c['surface_high'])])
-    root.option_add('*TCombobox*Listbox.background',c['surface'])
-    root.option_add('*TCombobox*Listbox.foreground',c['text'])
-    root.option_add('*TCombobox*Listbox.selectBackground','#335d9b')
-    root.option_add('*TCombobox*Listbox.selectForeground','#ffffff')
+    style.configure('TCombobox',padding=(7,5))
     return style
 
 def header(root, version, identity, on_profiles):
