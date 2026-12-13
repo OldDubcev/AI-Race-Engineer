@@ -86,7 +86,8 @@ class RecordingSink090:
                     and snapshot.status == "LIVE"
                     and snapshot.session_uid == uid.hex()
                     and snapshot.player_car_index == player_index
-                    and snapshot.data and self.archive.db is not None):
+                    and all(key in snapshot.data for key in ("speed", "lap"))
+                    and self.archive.db is not None):
                 if self._snapshot_uid != uid:
                     self._snapshot_uid = uid
                     self._last_snapshot = None
