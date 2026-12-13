@@ -59,7 +59,7 @@ class RecordingSink090:
             raise RecordingFailure090("Recorder called from multiple threads")
         decoded = decode_packet(packet)
         if decoded is None:
-            if not is_recordable_event_packet(packet):
+            if not is_recordable_raw_packet(packet):
                 return False
             # Keep raw Event packets for original Flashback / SCAR logic.
             uid, player_index = packet[7:15], packet[27]
