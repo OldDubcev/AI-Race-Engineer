@@ -1,3 +1,15 @@
+## G1 — technical acceptance result (13.12.2026)
+
+**G1 HOST BOUNDARY: TECHNICAL PASS, NOT PRODUCT RELEASE PASS.** Проверен единый **реальный Tk entrypoint** `app/entrypoint_090.py` (в отличие от отдельного Preview `ci/preview_live_090.py`). Он при явном `--g1-acceptance --data-root <QA>/AI Race Engineer/Data` открывает **оригинальный** `ProfileStore` и onboarding, создаёт **один** `G1IntegratedHost090`, включает оригинальные callbacks смены профиля и баг-репортов, `Archive`, ownership-guarded Replay browser, новую оболочку, затем корректно завершает его. Для G1 реальный UDP, сохранение racing snapshots и полный Replay **специально не включены** — это G2/G3, а не повод объявлять их сохранёнными.
+
+**Проверка безопасности:** CLI не импортирует `storage` до выбора однозначно заданной QA Data-папки; отказывает без обоих флагов, при попытке открыть установленную пользовательскую Data, при неверной структуре пути или symlink. После валидации перенаправляет `LOCALAPPDATA` до импорта старых модулей (включая `bug_reports`). Установленная v0.8.4, пользовательские записи и `main` не меняются.
+
+**CI evidence:** [unit Windows/Linux #49135172740](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49135172740): **SUCCESS — 488 тестов OK на Windows, 488 на Linux (52 skipped)**, включая Windows subprocess с реальным `tk.Tk`, входом в один `G1IntegratedHost090` и закрытием, а также отказ открытия пользовательских папок без opt-in. [Preview Windows #49135172758](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49135172758): **SUCCESS**, но не засчитывается как full production compatibility.
+
+**Важная граница PASS:** выполнена только внутренняя архитектурная/функциональная приёмка **G1** (host + originals profile/feedback + lifecycle + QA-root); полноценная installed v0.9.0 и все сценарии v0.8.4 всё ещё **BLOCKED** issue #82 до G2–G5, включая real PS5 UDP, session registration, Replay player/bookmarks/export/import, strategy, signed launcher update/rollback и Windows user acceptance. Дальнейшие пользовательские функции не считать реализованными, если есть только UI Preview.
+
+---
+
 # AI Race Engineer — архитектурная ревизия и гарантия функциональной преемственности v0.8.4 → v0.9.0
 
 **Дата:** 13.12.2026 · **Статус:** AS-IS подтверждён по исходникам `v0.8.4`, TO-BE является проектным решением, **не реализован полностью**.
