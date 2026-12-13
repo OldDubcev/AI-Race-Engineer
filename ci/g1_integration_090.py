@@ -6,6 +6,7 @@ No actual user Data/, socket listener, recording or launcher modification.
 Invoke only with --sandbox to avoid confusion with production.
 """
 import argparse
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -14,8 +15,9 @@ import tkinter as tk
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"app"))
 
-from profiles import ProfileStore
-from g1_integrated_host_090 import G1IntegratedHost090
+# Do NOT import any ARE modules at module import time. Legacy storage.py
+# creates Data/recordings immediately on import, even without ProfileStore.
+# LOCALAPPDATA must first point at the disposable sandbox.
 
 
 def main(argv=None):
@@ -26,7 +28,13 @@ def main(argv=None):
     if not args.sandbox:
         parser.error("G1 only supports --sandbox; production 0.9 is not ready")
     with tempfile.TemporaryDirectory(prefix="ARE-090-G1-SANDBOX-") as home:
-        store=ProfileStore(Path(home)/"Data")
+        # Legacy storage.py eagerly creates directories during import. The
+        # environment override applies to this process only and precedes
+        # all app imports, including the original bug report outbox.
+        os.environ["LOCALAPPDATA"]=home
+        from profiles import ProfileStore
+        from g1_integrated_host_090 import G1IntegratedHost090
+        store=ProfileStore(Path(home)/"AI Race Engineer"/"Data")
         first=store.create("G1 ТЕСТОВЫЙ ПИЛОТ","G1 Инженер")
         store.create("G1 ВТОРОЙ ПИЛОТ","G1 Второй инженер")
         store.choose(first.profile_id)
