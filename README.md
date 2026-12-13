@@ -1,3 +1,9 @@
+### G1 sandbox isolation hotfix (13.12.2026)
+
+В ходе аудита обнаружен **ранее неучтённый побочный эффект production v0.8.4**: `app/storage.py` выполняет `RECORDINGS.mkdir()` **во время импорта**, ещё до явного создания `ProfileStore`. Изначальная `ci/g1_integration_090.py --sandbox` импортировала ProfileStore на верхнем уровне и могла создать `Data/recordings` по реальному `LOCALAPPDATA`, несмотря на временную тестовую SQLite. Исправлено: все legacy-app импорты выполняются **только после** перенаправления процесса `LOCALAPPDATA` на `TemporaryDirectory`; туда же направлена оригинальная очередь bug_reports. Без `--sandbox` инструмент немедленно отказывает, не импортируя legacy modules и не создавая каталоги. Три регрессионных subprocess-теста `tests/test_090_g1_sandbox_isolation.py` проверяют отсутствие пользовательских побочных эффектов, реальный `storage.ROOT`, `registry.sqlite` и `bug_reports.data_folder()` в изолированной временной папке. **Примечание:** намеренно подтверждённая пользователем отправка баг-репорта через GitHub CLI в старом диалоге остаётся отдельной внешней операцией; автоматических отправок нет.
+
+---
+
 ## ARE 0.9.0 — G1: единая реальная Tk оболочка + существующие сервисы, sandbox gate (13.12.2026)
 
 **G1 PARTIAL — QA-интеграция реализована, production release НЕ готов.** Новый `app/g1_integrated_host_090.py::G1IntegratedHost090` впервые в одном реальном Tk-runtime объединяет `AppShell090`, оригинальный `profiles.ProfileStore`, `replay.Archive`, `ui.onboarding.choose_profile`, `ui.bug_report.show_report_dialog` и `OwnedReplayHost090` (чтение только записей своего профиля). Реальные действия заголовка подключаются через `ProductionContext090`; поток UDP **не запускается** и никакие вымышленные значения LIVE не показываются. Повторный запуск второго профиля не создаёт второй SQLite registry.
