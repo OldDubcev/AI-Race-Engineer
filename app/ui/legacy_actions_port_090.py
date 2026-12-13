@@ -14,7 +14,7 @@ from ui.bug_report import show_report_dialog
 
 class LegacyActionsPort090:
     def __init__(self, *, root, store, identity, is_recording,
-                 on_profile_changed, app_version):
+                 on_profile_changed, app_version, before_profile_dialog=None):
         if not callable(is_recording) or not callable(on_profile_changed):
             raise TypeError("Host must supply recorder and context callbacks")
         if not callable(getattr(store, "choose", None)):
@@ -28,6 +28,9 @@ class LegacyActionsPort090:
         self.identity = identity
         self.is_recording = is_recording
         self.on_profile_changed = on_profile_changed
+        if before_profile_dialog is not None and not callable(before_profile_dialog):
+            raise TypeError("Pre-dialog context guard must be callable")
+        self.before_profile_dialog = before_profile_dialog
         self.app_version = app_version
         self.shell = None
 
@@ -55,6 +58,12 @@ class LegacyActionsPort090:
                 "Сначала завершите текущую запись. Владелец начатой "
                 "сессии не меняется.", parent=self.root)
             return False
+        # A modal Tk dialog has its own nested event loop. Invalidate any
+        # active Replay worker/view BEFORE profile selection can persist
+        # a different owner. A cancellation may clear a stale preview but
+        # never mutates profile records or Archive ownership.
+        if self.before_profile_dialog is not None:
+            self.before_profile_dialog()
         previous = self.identity
         chosen = choose_profile(self.root, self.store,
                                 protected_profile_id=previous.profile_id)
@@ -84,16 +93,16 @@ class LegacyActionsPort090:
                 "Во время выбора профиля началась запись. "
                 "Смена отменена; завершите текущую запись.", parent=self.root)
             return False
-        if chosen.profile_id != previous.profile_id:
-            try:
-                # The host must clear stale replay/live/analysis state and
-                # close the previous profile's idle archive before returning.
-                self.on_profile_changed(previous, chosen)
-            except Exception:
-                # Original modal may already have set active_profile. Undo
-                # this preference if context cleanup did not succeed.
+        try:
+            # Even unchanged UUID may have edited pilot/engineer metadata.
+            # The context refreshes its identity without resetting ownership.
+            self.on_profile_changed(previous, chosen)
+        except Exception:
+            # Original modal may already have set active_profile. Undo
+            # this preference if context cleanup did not succeed.
+            if chosen.profile_id != previous.profile_id:
                 self.store.choose(previous.profile_id)
-                raise
+            raise
         self.identity = chosen
         if self.shell is not None:
             self.shell.update_production_identity(
