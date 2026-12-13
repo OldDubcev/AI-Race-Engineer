@@ -42,8 +42,9 @@ class CarTkTests(unittest.TestCase):
         view = CarSchematic090(self.root)
         view.configure(width=800, height=770)
         view.pack()
-        self.root.update_idletasks()
-        # The screen may be withdrawn; explicit dimensions are deterministic.
+        self.root.geometry("840x820")
+        self.root.deiconify()
+        self.root.update()
         view._draw()
         self.assertEqual(set(view._hit_regions), {"ПЛ", "ПП", "ЗЛ", "ЗП"})
         for label, (left, top, right, bottom) in view._hit_regions.items():
