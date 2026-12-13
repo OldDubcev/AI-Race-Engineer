@@ -1,3 +1,13 @@
+## v1.0 LIVE engineer: offline preferred, connected AI allowed (14.12.2026)
+
+**User's explicit product decision:** The core v1.0 value is useful engineer analysis and coaching *during* a live F1 25/PS5 race, not only post-race Replay. Offline capability is **preferred, never a hard technical blocker**. If cloud AI materially improves intelligence, timeliness or usefulness, an internet-connected LIVE engineer is acceptable. No paid API was approved by this statement: require opt-in with price visibility, explicit maximum spend and privacy/data-sharing consent before any external requests. See [v1.0 product gate #86](https://github.com/OldDubcev/AI-Race-Engineer/issues/86).
+
+**Research direction, not implemented:** one validated UDP ingress; bounded local measurement/event engine; non-blocking swappable reasoning adapter (deterministic local / optional local LLM / opt-in cloud LLM); high-priority safety/factual alerts remain as responsive as possible when network fails. Minimize remote payload to verified aggregates, enforce API deadlines/rate limits/cost limits, queue backpressure and no raw data uploads by default; measure user-perceived advice quality and latency using real captures played through a deterministic synthetic-time harness before choosing. G3 Replay and G4 analytics must reuse stream-ready models rather than creating a Replay-only pipeline. Internet dependency is allowed if disclosed and justified; false/canned advice is not.
+
+This clarifies only the v1.0 target; **G2 accepted 18/18**, v0.9 scope, signed production 0.8.4 and Launcher remain unchanged.
+
+---
+
 ## ✅ G2 hardware gate ACCEPTED — real PS5 / Windows 11 (14.12.2026)
 
 **Owner acceptance on tested commit `42f9ce37bb6c7aea111382c8770a3b0665fbfc0f`: 18 PASS / 0 FAIL / 0 not tested.** Official completed technical gate: [Issue #84](https://github.com/OldDubcev/AI-Race-Engineer/issues/84#issuecomment-7680403476). The user tested actual F1 25 telemetry from PS5 on Windows 11. Passed: startup/idle, LIVE RACE and Overview, styling/navigation/bug report, UDP and peloton, lost/recovered signal, capture timer and success toast, auto-save, Replay listing, owner-scoped SQLite human-readable name, two persistently saved races after restart, isolation of stable 0.8.4, occupied UDP-port handling, profile-change protection, and incomplete-session rejection.
