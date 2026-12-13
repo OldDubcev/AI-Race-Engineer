@@ -6,6 +6,8 @@ on:
       - 'ci/g2_qa_app_090.py'
       - 'ci/build_windows_g2_qa_090.py'
       - 'tests/test_090_g2_qa_bundle.py'
+      - 'tests/test_090_completed_only.py'
+      - 'ci/simulate_g2_finish_090.py'
       - '.github/workflows/are-090-g2-qa.yml'
   workflow_dispatch:
 permissions:
@@ -32,6 +34,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'QA bootstrap tests failed' }
           python -m unittest discover -s tests -p test_090_g2_live_recording.py -v
           if ($LASTEXITCODE -ne 0) { throw 'G2 recording regression failed' }
+          python -m unittest discover -s tests -p test_090_completed_only.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'G2 completion regression failed' }
       - name: Build unsigned portable G2 QA EXE
         shell: pwsh
         run: |
@@ -59,6 +63,10 @@ jobs:
             if ($app.HasExited) { throw "G2 QA EXE exited during Tk startup: $($app.ExitCode)" }
             python ci/simulate_f1_udp_090.py --simulate --seconds 4 --hz 6
             if ($LASTEXITCODE -ne 0) { throw 'Synthetic UDP generator failed' }
+            # The QA build automatically publishes ONLY a fully completed
+            # practice/qualifying/race. Synthesize CHQF+classification+SEND.
+            python ci/simulate_g2_finish_090.py --simulate
+            if ($LASTEXITCODE -ne 0) { throw 'Synthetic finish generator failed' }
             Start-Sleep -Seconds 2
             # Close by Win32 WM_CLOSE, not force: must join UDP writer and
             # flush SQLite before validating the finished Replay database.
