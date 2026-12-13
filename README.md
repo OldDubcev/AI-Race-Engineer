@@ -1,3 +1,9 @@
+## G3-C5: repeated full-file SHA bottleneck for v0.8.4 Legacy files (14.12.2026)
+
+Bahrain has 1,329,119 RAW packets (about 5,192 reader batches of 256), and its SQLite is 917,422,080 bytes. The old `ReplayAccessGuard.__call__` invoked `ProfileStore.owned_legacy` with full-file SHA-256 **for every authorized cursor batch**, potentially hashing ~4.76 TB in one read-only long-race index build. Now the 0.9 guard rechecks active profile, owner ledger row, active writer and file identity/size/mtime_ns/ctime_ns on every request but caches a successful **full SHA-256** while those fingerprint values and registered expected digest stay unchanged. Any ledger revocation or ordinary file mutation invalidates authorization immediately; the recorded file is never rewritten. Foreign synthetic ProfileStore mocks retain the original public `owned_legacy` fallback; no signed v0.8.4 ProfileStore file changed. Targeted regression added for repeated permission checks, immediate ledger revocation and mutated SHA mismatch. Note: this is an OS-metadata-based cache, not a cryptographic rehash on every query. G3 full Windows/Linux CI and actual owner acceptance remain required.
+
+---
+
 ## G3-C5 full Bahrain epoch reset validated, rather than mislabeling a rewind (14.12.2026)
 
 Full owner-provided 917,422,080-byte Bahrain SQLite contains a **genuine sustained game-clock restart** (RAW row 69,646, capture 248.813s, game time jumps from 161.138s to 0). The same session UID is reused. Two preceding event packets SCAR/PMDI also carry game-time 0; after those, telemetry continues with a persistent near-zero game clock for many seconds and then increases. This is NOT a verified FLBK and cannot be treated as a synthetic driver action.

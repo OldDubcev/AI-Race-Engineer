@@ -20,6 +20,7 @@ class ReplayAccessGuard:
         self.store = store
         self.is_recording_active = is_recording_active
         self.require_active_profile = bool(require_active_profile)
+        self._legacy_verified = {}
 
     def __call__(self, profile_id, path):
         """Return True ONLY for a verified recording owned by current profile.
@@ -68,9 +69,41 @@ class ReplayAccessGuard:
             legacy = data_root / "recordings"
             if resolved.parent != legacy.resolve() or legacy.is_symlink():
                 return False
-            # owned_legacy rechecks the recorded SHA-256; unlike
-            # unassigned_legacy it excludes unclaimed and reserved files.
-            return any(resolved == Path(p).resolve() for p in
-                       self.store.owned_legacy(profile_id))
+            # A large legacy SQLite may exceed 875 MiB. Calling
+            # owned_legacy() before every 256-row read would hash the
+            # ENTIRE file thousands of times. For actual ProfileStore,
+            # recheck its authoritative ledger on every read and cache
+            # a successful full-file SHA only while OS file identity,
+            # ctime/mtime and expected ledger hash remain unchanged.
+            # Synthetic/foreign stores still use their public API.
+            if (not callable(getattr(self.store, "_db", None))
+                    or not callable(getattr(self.store, "_hash", None))):
+                return any(resolved == Path(p).resolve() for p in
+                           self.store.owned_legacy(profile_id))
+            with self.store._db() as db:
+                row = db.execute(
+                    "SELECT sha256 FROM legacy_assignments "
+                    "WHERE recording_name=? AND profile_id=?",
+                    (resolved.name, profile_id)).fetchone()
+            if row is None:
+                return False
+            stat = resolved.stat()
+            fingerprint = (
+                stat.st_dev, stat.st_ino, stat.st_size,
+                stat.st_mtime_ns, stat.st_ctime_ns)
+            key = (profile_id, str(resolved), row[0], fingerprint)
+            if self._legacy_verified.get(key) is True:
+                return True
+            if self.store._hash(resolved) != row[0]:
+                return False
+            check = resolved.stat()
+            if fingerprint != (
+                    check.st_dev, check.st_ino, check.st_size,
+                    check.st_mtime_ns, check.st_ctime_ns):
+                return False
+            if len(self._legacy_verified) >= 8:
+                self._legacy_verified.clear()
+            self._legacy_verified[key] = True
+            return True
         except (OSError, ValueError, TypeError, RuntimeError):
             return False

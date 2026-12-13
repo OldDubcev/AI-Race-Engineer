@@ -3,6 +3,9 @@
 Synthetic isolated files; never instantiate or write a user's ProfileStore.
 """
 from pathlib import Path
+from contextlib import contextmanager, closing
+import hashlib
+import sqlite3
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import sys
@@ -74,6 +77,54 @@ class ReplayAccessGuardTests(unittest.TestCase):
         self.store.legacy["p1"] = [legacy]
         self.assertIs(self.guard("p1", legacy), True)
         self.assertIs(self.guard("p2", legacy), False)
+
+    def test_real_legacy_ledger_hash_cached_without_skipping_revocation(self):
+        class LedgerStore(FakeStore):
+            def __init__(self, root):
+                super().__init__(root)
+                self.db_path = self.data_root / "registry.sqlite"
+                self.hash_calls = 0
+                with closing(sqlite3.connect(self.db_path)) as db:
+                    db.execute("CREATE TABLE legacy_assignments "
+                               "(recording_name TEXT, profile_id TEXT, sha256 TEXT)")
+                    db.commit()
+
+            @contextmanager
+            def _db(self):
+                with closing(sqlite3.connect(self.db_path)) as db:
+                    yield db
+
+            def _hash(self, path):
+                self.hash_calls += 1
+                return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+        store = LedgerStore(self.root)
+        legacy = self.root / "recordings" / "long.sqlite"
+        legacy.parent.mkdir(exist_ok=True)
+        legacy.write_bytes(b"fixture")
+        digest = hashlib.sha256(b"fixture").hexdigest()
+        with store._db() as db:
+            db.execute("INSERT INTO legacy_assignments VALUES (?,?,?)",
+                       (legacy.name, "p1", digest))
+            db.commit()
+        guard = ReplayAccessGuard(
+            store, is_recording_active=lambda path: False)
+        for _ in range(10):
+            self.assertTrue(guard("p1", legacy))
+        self.assertEqual(store.hash_calls, 1)
+        # Ownership revocation is immediate even with a cached hash.
+        with store._db() as db:
+            db.execute("DELETE FROM legacy_assignments")
+            db.commit()
+        self.assertFalse(guard("p1", legacy))
+        # Changed content is refused, not cached as the old digest.
+        with store._db() as db:
+            db.execute("INSERT INTO legacy_assignments VALUES (?,?,?)",
+                       (legacy.name, "p1", digest))
+            db.commit()
+        legacy.write_bytes(b"changed")
+        self.assertFalse(guard("p1", legacy))
+        self.assertEqual(store.hash_calls, 2)
 
     def test_unknown_writer_status_must_fail_closed(self):
         for state in (None, "unknown", 0):
