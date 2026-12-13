@@ -1,3 +1,11 @@
+## ARE 0.9.0 — Race Control car visual pass 2 (13.12.2026)
+
+**Work-in-progress in branch `feature/are-090-race-control-peloton-fidelity`; not released or merged.** The car-first layout now includes native, clickable tire callouts with quantitative wear bars, synchronized active-wheel highlighting and a real four-wheel values table alongside speed/ERS/fuel/lap instruments. The visualization accepts an **optional external `assets/race_control/car-top.png` RGBA PNG**; if this file is not packaged, the existing vector car remains visible, with identical live callouts. PNG is resized only when geometry changes (cached Tk PhotoImage, no repeated per-frame decode). The corresponding visual asset bundle was prepared separately for integration, but **the PNG has not yet been committed to this branch**, so checking out GitHub alone currently uses the vector fallback.
+
+Data provenance remains verified F1 25 UDP (or explicitly labeled loopback synthetic QA); source loss clears readouts. Regression tests cover tyre packet mapping, focus interaction and table update. **Do not claim final screenshot match, finished Windows EXE, or user acceptance until the actual PNG is bundled and visually checked.** [Release blocker #80](https://github.com/OldDubcev/AI-Race-Engineer/issues/80).
+
+---
+
 ## ARE 0.9.0 — Race Control / Пелотон, инженерный этап разработки (13.12.2026)
 
 **Branch:** `feature/are-090-race-control-peloton-fidelity` (based on synthetic UDP branch). User-approved photoreal mockup remains the **final target**; **current implementation is an interim native Tk vector car visualization**, not yet the approved photoreal image asset. **Not a release.**
