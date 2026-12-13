@@ -1,0 +1,108 @@
+"""G3-C6: verified event messages, no abandoned-branch markers."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import struct
+import sys
+import tempfile
+import unittest
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "app"))
+from replay_flashback_090 import build_clean_index_090
+from replay_events_090 import (
+    build_clean_event_markers_090, CleanEventMarkers090,
+    ReplayEventMarker090,
+)
+from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
+
+
+def packet(game_time, code=None, target=None):
+    raw = bytearray(45 if code is not None else 1448)
+    struct.pack_into("<H", raw, 0, 2026)
+    raw[5] = 1
+    raw[6] = 3 if code is not None else 6
+    raw[7:15] = b"RACEUID1"
+    struct.pack_into("<fII", raw, 15, game_time, 20, 20)
+    raw[27] = 1
+    if code is not None:
+        raw[29:33] = code.encode("ascii")
+        if code == "FLBK":
+            struct.pack_into("<If", raw, 33, 5, target)
+    return bytes(raw)
+
+
+class CleanEventTests(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.path = Path(self.home.name) / "race.sqlite"
+        self.owner = True
+
+    def write(self, records):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("create table snapshots(t REAL,state TEXT)")
+            db.execute("create table packets(t REAL,b BLOB)")
+            for i, raw in enumerate(records):
+                db.execute("insert into packets values (?,?)",
+                           (i * .1, zlib.compress(raw)))
+            db.commit()
+
+    def authorize(self, profile, path):
+        return self.owner and profile == "owned" and path == self.path
+
+    def collect(self):
+        clean = build_clean_index_090(
+            self.path, profile_id="owned", authorize=self.authorize)
+        with ReplayPacketCursor090(
+                self.path, profile_id="owned", authorize=self.authorize) as cursor:
+            return build_clean_event_markers_090(clean, cursor)
+
+    def test_only_retained_messages_and_windowed_lookup(self):
+        self.write([
+            packet(1), packet(2, "COLL"), packet(3, "OVTK"),
+            packet(4, "FLBK", target=2.5),
+            packet(4.5),  # transition tail, discarded
+            packet(2.5), packet(3, "SPTP"),
+            packet(4, "SCAR"), packet(5, "CHQF"),
+        ])
+        markers = self.collect()
+        self.assertEqual([x.code for x in markers.markers],
+                         ["COLL", "SPTP", "SCAR", "CHQF"])
+        self.assertEqual([x.sequence for x in markers.markers],
+                         [2, 7, 8, 9])
+        self.assertEqual(
+            [x.code for x in markers.recent(3, window_seconds=1, limit=3)],
+            ["SPTP", "SCAR"])
+        self.assertEqual(markers.recent(4, window_seconds=.1), ())
+
+    def test_zero_time_messages_during_race_are_not_fake_markers(self):
+        self.write([
+            packet(160), packet(0, "SCAR"), packet(0, "PMDI"),
+            packet(161), packet(162, "RTMT"),
+        ])
+        markers = self.collect()
+        self.assertEqual([x.code for x in markers.markers], ["RTMT"])
+        self.assertEqual(markers.markers[0].game_seconds, 162)
+
+    def test_authorization_revoked_before_event_read(self):
+        self.write([packet(1), packet(2, "PENA")])
+        clean = build_clean_index_090(
+            self.path, profile_id="owned", authorize=self.authorize)
+        with ReplayPacketCursor090(
+                self.path, profile_id="owned", authorize=self.authorize) as cursor:
+            self.owner = False
+            with self.assertRaises(ReplayTimelineError090):
+                build_clean_event_markers_090(clean, cursor)
+
+    def test_repeated_code_is_multiple_messages_not_unique_incidents(self):
+        self.write([packet(1, "OVTK"), packet(1.1, "OVTK"),
+                    packet(1.2, "OVTK")])
+        markers = self.collect()
+        self.assertEqual(len(markers.markers), 3)
+        self.assertEqual(markers.markers[0].label, "Сообщение об обгоне")
+
+
+if __name__ == "__main__":
+    unittest.main()

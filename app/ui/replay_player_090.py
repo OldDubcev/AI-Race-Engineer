@@ -86,6 +86,10 @@ class ReplayPlayerPanel090(tk.Frame):
             fg=PALETTE["muted"], bg=PALETTE["surface"],
             anchor="w", padx=12, pady=12)
         self.event.pack(fill="x", pady=(6, 8))
+        self.race_event = tk.Label(
+            self, text="События гонки: —", bg=PALETTE["surface"],
+            fg=PALETTE["muted"], anchor="w", padx=12, pady=10)
+        self.race_event.pack(fill="x", pady=(0, 8))
         aero_card = tk.Frame(
             self, bg=PALETTE["surface"],
             highlightthickness=1, highlightbackground=PALETTE["divider"])
@@ -197,6 +201,7 @@ class ReplayPlayerPanel090(tk.Frame):
                              f" · {self.transport.packet_count:,} пакетов" +
                              (" · ограниченная предыстория" if result.get("seek_partial") else ""))
                     self._render_measured(result.get("car", {}))
+                    self._render_event_messages(result.get("events", ()))
                     self._render_aero(result.get("aero"), result.get("aero_transitions", ()))
                     frame = result.get("frame")
                     if frame is not None:
@@ -218,6 +223,7 @@ class ReplayPlayerPanel090(tk.Frame):
             self.event.configure(text="Запись недоступна")
             self._render_measured({})
             self._render_aero(None, ())
+            self._render_event_messages(())
         self._schedule()
 
     def _render_measured(self, car):
@@ -231,6 +237,16 @@ class ReplayPlayerPanel090(tk.Frame):
                 label.configure(text=f"{value:.1f} {unit}")
             else:
                 label.configure(text=f"{value} {unit}".strip())
+
+    def _render_event_messages(self, events):
+        # Each line is a verified RAW message, not a counted incident.
+        if not events:
+            self.race_event.configure(text="События гонки: нет подтверждённых сообщений рядом")
+            return
+        recent = events[-2:]
+        self.race_event.configure(
+            text=" · ".join(f"{e.code} {_clock(e.game_seconds)}"
+                            for e in recent))
 
     def _render_aero(self, aero, transitions):
         if not isinstance(aero, dict) or aero.get("mode") not in ("corner", "straight"):

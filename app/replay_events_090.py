@@ -1,0 +1,99 @@
+"""Read-only, Flashback-clean event markers from verified Replay packet references.
+
+Raw F1 Event packet ID 3 is a *message*, not necessarily a unique incident.
+Only packets retained by the existing cleaned game-time index can contribute
+markers. Untimed or abandoned branch event packets never enter this view.
+"""
+from bisect import bisect_right
+from dataclasses import dataclass
+import math
+import struct
+
+from replay_stream_090 import ReplayTimelineError090
+
+EVENT_LABELS_090 = {
+    "SCAR": "Сообщение Safety Car",
+    "COLL": "Сообщение о столкновении",
+    "OVTK": "Сообщение об обгоне",
+    "SPTP": "Сообщение о пит-стопе",
+    "PENA": "Сообщение о штрафе",
+    "RTMT": "Сообщение о сходе",
+    "CHQF": "Клетчатый флаг",
+    "SEND": "Конец сессии",
+    "RCWN": "Сообщение о победителе",
+}
+MAX_MARKER_MESSAGES_090 = 12_000
+
+
+@dataclass(frozen=True)
+class ReplayEventMarker090:
+    sequence: int
+    capture_seconds: float
+    game_seconds: float
+    code: str
+    label: str
+
+
+class CleanEventMarkers090:
+    def __init__(self, markers, *, first_game_seconds):
+        self.markers = tuple(markers)
+        self._positions = tuple(
+            marker.game_seconds - first_game_seconds for marker in self.markers)
+        if any(a > b for a, b in zip(self._positions, self._positions[1:])):
+            raise ReplayTimelineError090("Event markers are not game-time ordered")
+
+    def recent(self, position, *, window_seconds=20.0, limit=3):
+        if (type(position) not in (int, float) or not math.isfinite(position)
+                or position < 0 or not 0 < window_seconds <= 600
+                or type(limit) is not int or not 1 <= limit <= 20):
+            raise ValueError("Invalid marker window")
+        stop = bisect_right(self._positions, position)
+        start = stop
+        while start > 0 and stop - start < limit:
+            if position - self._positions[start - 1] > window_seconds:
+                break
+            start -= 1
+        return self.markers[start:stop]
+
+
+def build_clean_event_markers_090(index, cursor, *,
+                                  max_messages=MAX_MARKER_MESSAGES_090):
+    """Call only from the Replay worker after the clean index was verified.
+
+    Avoid allocating a million Python reference objects for a long race:
+    iterate its compact packet-ID array and request only event row IDs.
+    Every bounded read rechecks the owner and active-writer access guard.
+    """
+    refs = index.references
+    if not hasattr(refs, "_ids") or not hasattr(refs, "_sequences"):
+        raise ReplayTimelineError090("Unsupported clean event index")
+    if type(max_messages) is not int or not 1 <= max_messages <= MAX_MARKER_MESSAGES_090:
+        raise ValueError("Invalid event marker bound")
+    chosen = [i for i, packet_id in enumerate(refs._ids) if packet_id == 3]
+    if len(chosen) > max_messages:
+        raise ReplayTimelineError090("Too many event messages for bounded clean markers")
+    result = []
+    for offset in range(0, len(chosen), 256):
+        indexes = chosen[offset:offset + 256]
+        expected = [refs._sequences[i] for i in indexes]
+        frames = cursor.read_sequences(expected)
+        for i, frame in zip(indexes, frames):
+            if frame.sequence != refs._sequences[i]:
+                raise ReplayTimelineError090("Event marker reference changed")
+            if (frame.capture_seconds != refs._captures[i]
+                    or frame.packet[6] != 3):
+                raise ReplayTimelineError090("Event source changed")
+            game = struct.unpack_from("<f", frame.packet, 15)[0]
+            if not math.isfinite(game) or game != refs._game_times[i]:
+                raise ReplayTimelineError090("Event game time is not verified")
+            code = frame.packet[29:33].decode("ascii", "replace")
+            label = EVENT_LABELS_090.get(code)
+            if label is not None:
+                result.append(ReplayEventMarker090(
+                    sequence=frame.sequence,
+                    capture_seconds=frame.capture_seconds,
+                    game_seconds=game, code=code, label=label))
+    first = index.first_game_seconds
+    if first is None:
+        raise ReplayTimelineError090("Missing clean game clock")
+    return CleanEventMarkers090(result, first_game_seconds=first)

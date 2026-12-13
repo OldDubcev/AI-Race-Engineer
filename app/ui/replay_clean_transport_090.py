@@ -11,6 +11,7 @@ from aero_telemetry_090 import AeroTransitionTracker090, decode_active_aero_2026
 from live_presenters_090 import project_live
 from live_protocol_090 import LiveAccumulator090
 from replay_flashback_090 import build_clean_index_090
+from replay_events_090 import build_clean_event_markers_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090, ReplayTimelineError090
 
 
@@ -34,6 +35,7 @@ class CleanReplayTransport090:
         self.aero = None
         self.aero_tracker = AeroTransitionTracker090()
         self.seek_partial = False
+        self.event_markers = None
 
     def _submit(self, task, *args):
         if self.closed:
@@ -52,6 +54,7 @@ class CleanReplayTransport090:
         if result.unresolved_flashback or result.unresolved_restart or not result.references:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
         self.cursor.open()
+        self.event_markers = build_clean_event_markers_090(result, self.cursor)
         self.refs = result.references
         self.times = self.refs.game_times
         self.first = self.times[0]
@@ -59,7 +62,8 @@ class CleanReplayTransport090:
         self.packet_count = len(self.refs)
         return {"duration": self.duration_seconds, "count": self.packet_count,
                 "mode": "clean", "flashbacks": result.flashback_count,
-                "restarts": result.game_clock_restarts}
+                "restarts": result.game_clock_restarts,
+                "event_messages": len(self.event_markers.markers)}
 
     def _clear(self):
         self.acc.invalidate()
@@ -114,6 +118,7 @@ class CleanReplayTransport090:
                 "aero": aero, "aero_transitions": tuple(transitions),
                 "consumed": consumed, "mode": "clean",
                 "seek_partial": self.seek_partial,
+                "events": self.event_markers.recent(seconds) if self.event_markers else (),
                 "end": self.index >= len(self.refs) and
                 seconds >= self.duration_seconds}
 
