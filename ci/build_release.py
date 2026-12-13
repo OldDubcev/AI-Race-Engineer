@@ -12,8 +12,12 @@ sys.path.insert(0,str(CLIENT))
 import update_crypto as c
 
 def main():
-    out=ROOT/'out';out.mkdir(parents=True,exist_ok=True)
     meta=json.loads((APP/'version.json').read_text('utf-8'))
+    # v0.9 must not ship a green *Preview* as a full production release.
+    # Check before any output directories, signed bytes, or secrets are used.
+    from guard_090_release import assert_release_ready
+    assert_release_ready(ROOT, meta)
+    out=ROOT/'out';out.mkdir(parents=True,exist_ok=True)
     protocol=meta.get('bundle_protocol',1)
     app_names=(set(c.APP_FILES)-{'version.json'}) if protocol==1 else set(meta['sha256'])
     if protocol not in (1,2) or (protocol==2 and (not c.APP_FILES-{'version.json'} <= app_names or not all(c.safe_app_member(n) for n in app_names))):raise RuntimeError('invalid package protocol/members')
