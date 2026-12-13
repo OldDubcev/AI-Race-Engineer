@@ -2,11 +2,15 @@
 
 **Дата:** 13.12.2026  
 **Сборка:** ОБНОВЛЁННАЯ `AI-Race-Engineer-v0.9-G2-QA-Windows-unsigned` (portable ZIP, unsigned, НЕ релиз). **Старая сборка из run #49139731268 устарела и не соответствует новой семантике автозаписи.**  
-**Артефакт исправленной сборки:** https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49143821617/artifacts/16688781292 — GitHub Actions run [#49143821617](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49143821617), **PASS**: запущен настоящий frozen EXE, тестовая сессия автоматически сохранена только после синтетических CHQF / FinalClassification / SEND. Не использовать старый ZIP run #49139731268.  
+**Артефакт исправленной сборки:** https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49144707767/artifacts/16688998135 — GitHub Actions run [#49144707767](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49144707767), **PASS**: запущен настоящий frozen EXE, тестовая сессия автоматически сохранена только после синтетических CHQF / FinalClassification / SEND. Не использовать старый ZIP run #49139731268.  
 **Срок хранения GitHub Actions:** до 27.12.2026 (при необходимости собрать повторно)  
 **Критический критерий нового EXE:** Windows Tk + тёмный ttk + поток UDP → невидимый `.pending` → после валидных CHQF/FinalClassification/SEND файл появляется в Replay. Незавершённый заезд удаляется из временного каталога при закрытии приложения. В UI сверху расположен `LIVE`, сравнение кругов удалено; кнопок ручной записи нет.  
 **Полный регресс CI:** проверить последний зелёный Windows/Linux run после UX-правок и нового staging-recorder.  
 **Статус:** G2 automated gate пройден; **реальная PS5/Windows аппаратная приёмка пока не проводилась**.
+
+**Актуальная проверка исходников:** [Windows/Linux unit #49144707701](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49144707701) — **511 тестов OK на Windows, 511 на Linux (55 skipped)**. [Windows Preview #49144707719](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49144707719) — SUCCESS. Сборка содержит настоящую LIVE-страницу в самом верхнем пункте, не дублирующую её отдельной `Race Control` внизу; нет A/B сравнения и ручных кнопок записи.
+
+
 
 ## 1. Как установить тестовую сборку (без Python)
 
