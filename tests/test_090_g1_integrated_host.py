@@ -55,7 +55,7 @@ class G1IntegratedWindowsTests(unittest.TestCase):
         self.assertIsNot(self.host.context.archive,before)
         self.assertIn("Test pilot B",
                       self.host.shell.identity_text.cget("text"))
-        self.assertEqual(self.host.shell.current_section,"overview")
+        self.assertEqual(self.host.shell.current_section,"live_race")
 
     def test_feedback_button_calls_original_v084_dialog(self):
         with patch("ui.legacy_actions_port_090.show_report_dialog") as send:
