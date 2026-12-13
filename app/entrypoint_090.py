@@ -65,6 +65,10 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
     from g1_integrated_host_090 import G1IntegratedHost090
 
     root = root_factory()
+    # Legacy onboarding relies on pre-configured ttk Primary/Ghost buttons;
+    # G2 entrypoint formerly missed this, causing native white Win7 buttons.
+    from ui.theme import configure_theme
+    configure_theme(root)
     root.withdraw()
     root.title("ARE v0.9.0-dev · G1 ACCEPTANCE · NO LIVE")
     root.geometry("1400x850")
@@ -105,37 +109,22 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
         root.protocol("WM_DELETE_WINDOW", stop)
         if qa_controls:
             import tkinter.ttk as ttk
-            import subprocess
             from pathlib import Path as _Path
             toolbar = tk.Frame(host.shell.topbar, bg="#17243a")
             toolbar.pack(side="right", padx=(6, 14))
-            def halt():
-                try:
-                    host.stop_live()
-                    status.configure(text="Запись сохранена. Можно открыть Replay.")
-                except Exception as exc:
-                    messagebox.showerror("G2 QA / завершение", str(exc), parent=root)
-            def resume():
-                try:
-                    host.start_live(host=args.bind, port=args.port)
-                    status.configure(text="Приём UDP активен, ожидаем PS5")
-                except Exception as exc:
-                    messagebox.showerror("G2 QA / UDP", str(exc), parent=root)
             def reveal():
                 folder = _Path(args.data_root)
                 if sys.platform == "win32":
                     os.startfile(str(folder))
                 else:
                     status.configure(text=str(folder))
-            ttk.Button(toolbar, text="Завершить запись", command=halt).pack(
-                side="left", padx=3)
-            ttk.Button(toolbar, text="Возобновить LIVE", command=resume).pack(
-                side="left", padx=3)
-            ttk.Button(toolbar, text="Папка QA-записей", command=reveal).pack(
-                side="left", padx=3)
-            status = tk.Label(toolbar, text="G2 QA · отдельная тестовая база",
-                              fg="#f0c77a", bg="#17243a")
-            status.pack(side="left", padx=6)
+            # Recording is AUTOMATIC: no start/stop controls. This
+            # toolbar only exposes the separately owned QA archive.
+            ttk.Button(toolbar, text="Папка QA-записей",
+                       style="Ghost.TButton",command=reveal).pack(
+                side="left", padx=6)
+            tk.Label(toolbar, text="G2 QA · АВТОЗАПИСЬ",
+                     fg="#f0c77a", bg="#17243a").pack(side="left", padx=6)
         if args.g2_live:
             # One receiver/Archive writer under the same authoritative G1
             # context. Explicit opt-in; G1 starts offline by default.
