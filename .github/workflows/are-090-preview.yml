@@ -59,6 +59,16 @@ jobs:
           } finally {
             if (!$help.HasExited) { Stop-Process -Id $help.Id -Force -ErrorAction SilentlyContinue }
           }
+          # A real user double-clicks the EXE without flags. The window must
+          # stay open and must not silently exit due to argparse.
+          $desktop = Start-Process -FilePath $exe -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            $desktop.Refresh()
+            if ($desktop.HasExited) { throw "Double-click preview exited early: $($desktop.ExitCode)" }
+          } finally {
+            if (!$desktop.HasExited) { Stop-Process -Id $desktop.Id -Force -ErrorAction SilentlyContinue }
+          }
           $app = Start-Process -FilePath $exe -ArgumentList '--listen --simulation --bind 127.0.0.1' -PassThru
           try {
             Start-Sleep -Seconds 3
