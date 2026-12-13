@@ -1,3 +1,13 @@
+## ARE 0.9.0 — verified PNGs committed; isolated Windows Preview CI (13.12.2026)
+
+**PNG upload complete:** original `assets/race_control/car-top.png` and `assets/race_control/hud-radar.png` are now committed to `feature/are-090-race-control-peloton-fidelity` in commit `a9ae6f7` (user's authorized Git push, independently confirmed by the GitHub API). SHA-256 integrity remains enforced by `ci/ui_assets_manifest_090.py` during packaging; source checkout now includes both layers. Previous documentation paragraphs describing the PNG upload as pending are historical snapshots, **superseded by this entry**.
+
+**Windows visual packaging CI:** new `.github/workflows/are-090-preview.yml` runs for draft PRs as a dedicated 0.9-only Windows job, without unnecessarily rebuilding the production 0.8.4/launcher. It validates approved image hashes and targeted tests, packages the actual 0.9 PyInstaller EXE, verifies both PNGs in onedir, runs frozen CLI `--help`, starts the frozen GUI with explicitly labeled loopback-only simulation, sends synthetic F1 25 UDP data, checks the process stays alive, and confirms that no profile database was created. Successful jobs upload a **seven-day unsigned Preview** artifact for Windows visual QA. A completed green CI is **required before** advancing. This is not a production release: no updater, signed bundle, or normal Windows/DPI manual acceptance is claimed.
+
+**Tracking:** [PR #81](https://github.com/OldDubcev/AI-Race-Engineer/pull/81), [Issue #80](https://github.com/OldDubcev/AI-Race-Engineer/issues/80). Existing stable releases remain unchanged.
+
+---
+
 ## ARE 0.9.0 — original PNG binary upload gate (13.12.2026)
 
 **Verified original artifacts:** `ARE_090_visual_assets.zip` contains `assets/race_control/car-top.png` (800×1200, SHA-256 `04cefedeef3781acebf963d65e0c74f032b47ac20fd7ad3661b12d61dc8c7d2a`) and `assets/race_control/hud-radar.png` (1024×1024, SHA-256 `812ba92bbeadf3e7968cc3da2298d81d75d25c60eb8fefc1a39072441c0e4469`). They have been locally inspected, but **the two actual binary PNG blobs have NOT been added to GitHub**. Text-only GitHub connector cannot directly read/upload these local binary bytes. Do not describe them as committed.
