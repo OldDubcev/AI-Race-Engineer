@@ -146,7 +146,7 @@ class OwnedReplayTkTests(unittest.TestCase):
                    if isinstance(widget, ttk.Button)]
         dropdowns = [widget for widget in browser.winfo_children()
                      if isinstance(widget, ttk.Combobox)]
-        self.assertEqual(len(buttons), 1)
+        self.assertEqual(len(buttons), 2)  # Existing overview + G3 RAW player
         self.assertEqual(len(dropdowns), 1)
         self.assertEqual(bridge.sources(), (("one.sqlite", self.path),))
         # Screen factories have returned. Force collection of temporary Tk
@@ -175,6 +175,33 @@ class OwnedReplayTkTests(unittest.TestCase):
             gc.collect()
             self.assertEqual(box.current(), 0)
             self.assertEqual(box.get(), "01 / one.sqlite")
+        bridge.close()
+
+    def test_raw_player_navigation_does_not_replace_overview(self):
+        shell = AppShell090(self.root)
+        bridge = OwnedReplayHost090(
+            shell, self.store, is_recording_active=lambda path: False,
+            controller=FakeController())
+        shell.select("replay")
+        browser = shell.content.winfo_children()[0]
+        buttons = [widget for widget in browser.winfo_children()
+                   if isinstance(widget, ttk.Button)]
+        buttons[1].invoke()
+        self.assertEqual(shell.current_section, "replay")
+        from ui.replay_player_090 import ReplayPlayerPanel090
+        panel = shell.content.winfo_children()[0]
+        self.assertIsInstance(panel, ReplayPlayerPanel090)
+        # Invalid fixture should never produce a false "loaded" status.
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            self.root.update()
+            if "Ошибка чтения" in panel.info.cget("text"):
+                break
+            time.sleep(.01)
+        self.assertIn("Ошибка чтения", panel.info.cget("text"))
+        bridge._back_to_browser()
+        self.assertFalse(panel.winfo_exists())
+        self.assertEqual(shell.current_section, "replay")
         bridge.close()
 
     def test_real_worker_model_reaches_approved_dashboard(self):
