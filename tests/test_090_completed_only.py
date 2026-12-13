@@ -16,6 +16,7 @@ sys.path.insert(0,str(ROOT/"ci"))
 from profiles import ProfileStore
 from replay import Archive, load
 from recording_sink_090 import RecordingSink090
+from recording_filename_090 import filename as recording_filename
 from live_protocol_090 import LiveAccumulator090
 from simulate_f1_udp_090 import make_packets
 from simulate_g2_finish_090 import make_event, make_final_classification
@@ -52,6 +53,37 @@ class CompletedOnlyTests(unittest.TestCase):
             packet=make_event(code)
         self.clock+=.16
         self.sink.accept(packet,self.clock,snapshot=self.acc.snapshot(self.clock))
+
+    def test_filename_uses_game_driver_not_human_profile(self):
+        import datetime
+        wall = datetime.datetime(2026, 12, 13, 16, 0).timestamp()
+        self.assertEqual(
+            recording_filename(15, 27, "Max Verstappen", wall),
+            "Race_Imola_Verstappen_13.12.2026.sqlite")
+        self.assertEqual(
+            recording_filename(6, 27, "Charles Leclerc", wall),
+            "Qualifying2_Imola_Leclerc_13.12.2026.sqlite")
+        self.assertEqual(
+            recording_filename(1, 200, "../../CON", wall),
+            "Practice1_UnknownTrack_CON_13.12.2026.sqlite")
+        self.assertEqual(
+            recording_filename(15, None, None, wall),
+            "Race_UnknownTrack_UnknownDriver_13.12.2026.sqlite")
+
+    def test_completed_filename_and_duplicate_collision_are_safe(self):
+        # Game name from verified Participant snapshot, not self.pilot.
+        self.feed(3.2)
+        self.sink._track_id = 27  # verified Session packet would set it
+        self.sink._driver_name = "Max Verstappen"  # Participant packet
+        self.send(b"CHQF")
+        self.send(None, classification=True)
+        self.send(b"SEND")
+        saved=list(self.root.glob("*.sqlite"))
+        self.assertEqual(len(saved), 1)
+        self.assertTrue(saved[0].name.startswith("Race_Imola_Verstappen_"))
+        self.assertEqual(len(self.store.sessions(self.pilot.profile_id)), 1)
+        self.assertEqual(self.store.sessions(self.pilot.profile_id)[0][0],
+                         saved[0].relative_to(self.store.data_root).as_posix())
 
     def test_incomplete_close_never_publishes_or_leaves_pending_sqlite(self):
         self.feed()

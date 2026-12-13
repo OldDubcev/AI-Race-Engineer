@@ -11,6 +11,7 @@ import json
 import time
 
 from live_protocol_090 import decode_packet, is_recordable_raw_packet
+from recording_filename_090 import filename as completed_filename
 
 
 class RecordingFailure090(RuntimeError):
@@ -58,6 +59,9 @@ class RecordingSink090:
         self._timed_session_seen_positive = False
         self._timed_session_expired = False
         self._capture_started_at = None
+        self._capture_started_wall = None
+        self._track_id = None
+        self._driver_name = None
         self._last_saved_at = None
         self._snapshot_count = 0
         self._last_diagnostic_at = None
@@ -150,6 +154,9 @@ class RecordingSink090:
         self._timed_session_seen_positive = False
         self._timed_session_expired = False
         self._capture_started_at = None
+        self._capture_started_wall = None
+        self._track_id = None
+        self._driver_name = None
         self._snapshot_count = 0
         self._snapshot_uid = None
         self._last_snapshot = None
@@ -184,9 +191,24 @@ class RecordingSink090:
             return False
         stage = self.archive.path
         self.archive.close()
-        target = self._owned_root / stage.name
-        if target.exists() or stage.is_symlink() or target.is_symlink():
-            raise RecordingFailure090("Unsafe or duplicate completed session")
+        if stage.is_symlink():
+            raise RecordingFailure090("Unsafe staged session")
+        base_name = completed_filename(
+            self._session_type, self._track_id, self._driver_name,
+            self._capture_started_wall or time.time())
+        stem = base_name[:-7]  # remove .sqlite
+        target = None
+        for number in range(1, 1001):
+            candidate_name = (base_name if number == 1
+                              else f"{stem}_{number}.sqlite")
+            candidate = self._owned_root / candidate_name
+            if not candidate.exists() and not candidate.is_symlink():
+                target = candidate
+                break
+        if target is None:
+            raise RecordingFailure090("Too many duplicate recording names")
+        # Never replace an existing named recording. The path is scoped to the
+        # active verified owner and registered only after finalization.
         os.replace(stage, target)
         try:
             self.store.register_recording(
@@ -209,6 +231,9 @@ class RecordingSink090:
         self._timed_session_seen_positive = False
         self._timed_session_expired = False
         self._capture_started_at = None
+        self._capture_started_wall = None
+        self._track_id = None
+        self._driver_name = None
         self._snapshot_count = 0
         self._last_snapshot = None
         self._snapshot_uid = None
@@ -255,6 +280,7 @@ class RecordingSink090:
             if self.completed_only and self._current_uid is None:
                 self._current_uid = uid
                 self._capture_started_at = now
+                self._capture_started_wall = time.time()
             self.archive.add(packet, now)
             if (self.archive.db is not None
                     and self.archive.path not in self._registered
@@ -296,6 +322,11 @@ class RecordingSink090:
                     self._last_snapshot = now
                     if self.completed_only:
                         self._snapshot_count += 1
+                names = snapshot.field.get("names")
+                if isinstance(names, dict):
+                    game_driver = names.get(player_index, names.get(str(player_index)))
+                    if isinstance(game_driver, str) and game_driver.strip():
+                        self._driver_name = game_driver.strip()
             if self.completed_only:
                 if packet[6] == 1:
                     next_type = packet[35]
@@ -309,6 +340,8 @@ class RecordingSink090:
                         self._race_winner = False
                         self._final_classification = False
                     self._session_type = next_type
+                    track = struct.unpack_from("<b", packet, 36)[0]
+                    self._track_id = track
                     if next_type in range(1, 15):
                         # Official Session packet: duration at bytes 40..41;
                         # time left at bytes 38..39, both uint16.

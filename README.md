@@ -1,3 +1,9 @@
+## G2: human-readable completed recording filenames (13.12.2026)
+
+**Naming proposal implemented in dev QA:** on successful completion only, staged uniquely named SQLite is closed and moved into the active profile's `recordings` folder as `<Session>_<Circuit>_<GameDriverSurname>_<DD.MM.YYYY>.sqlite`, e.g. `Race_Imola_Verstappen_13.12.2026.sqlite`, `Qualifying2_Imola_Leclerc_13.12.2026.sqlite`. Session and circuit are sourced from spec-validated F1 25/2026 Session packet, while game-controlled driver surname comes from verified Participants index in the LIVE snapshot. The human `ProfileStore.Identity.pilot_name` is *not* the F1 driver's name. If unknown, use `UnknownTrack` or `UnknownDriver`, never invent metadata. Filename characters sanitized for Windows. Same date/name collisions receive `_2`, `_3` etc, never overwrite a prior SQLite; registration still binds the path to the authoritative ProfileStore identity. Date is local capture-start calendar date, not UDP session clock or upload time. Legacy v0.8.4 archive and main/launcher remain unchanged. Unit tests verify naming and owner registration. Full CI/hardware acceptance pending.
+
+---
+
 ## G2 QA CI WM_CLOSE correct window target (13.12.2026)
 
 Recording success notifications create a non-modal Tk Toplevel; prior Windows smoke used the first visible top-level window and could accidentally close the notification, then time out waiting for the actual app (G2 QA run #49161049571). `.github/workflows/are-090-g2-qa.yml` now matches the running app window title `ARE v0.9.0-dev` before sending WM_CLOSE. This fixes the test harness target, **not an assertion that the G2 app itself previously froze**. Existing smoke still must verify clean shutdown and replay integrity. Only one job suite per final commit; no main release change.
