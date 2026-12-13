@@ -7,7 +7,7 @@ exclusive writer; host must stop/join the receiver before closing this sink.
 import threading
 import struct
 
-from live_protocol_090 import decode_packet, is_recordable_event_packet
+from live_protocol_090 import decode_packet, is_recordable_raw_packet
 
 
 class RecordingFailure090(RuntimeError):
