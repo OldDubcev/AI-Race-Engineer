@@ -7,7 +7,7 @@ exclusive writer; host must stop/join the receiver before closing this sink.
 import threading
 import struct
 
-from live_protocol_090 import decode_packet
+from live_protocol_090 import decode_packet, is_recordable_event_packet
 
 
 class RecordingFailure090(RuntimeError):
@@ -59,8 +59,12 @@ class RecordingSink090:
             raise RecordingFailure090("Recorder called from multiple threads")
         decoded = decode_packet(packet)
         if decoded is None:
-            return False
-        uid, player_index, _packet_id, _own, _field = decoded
+            if not is_recordable_event_packet(packet):
+                return False
+            # Keep raw Event packets for original Flashback / SCAR logic.
+            uid, player_index = packet[7:15], packet[27]
+        else:
+            uid, player_index, _packet_id, _own, _field = decoded
         try:
             # Check ownership for EVERY accepted frame, including a stream
             # already registered in the sessions ledger. Otherwise changing
@@ -82,7 +86,7 @@ class RecordingSink090:
             # SQLite writer thread as raw packets. The UI accumulator is the
             # sole source of verified telemetry fields; it never creates
             # a second receiver or a second per-profile database.
-            if (snapshot is not None
+            if (decoded is not None and snapshot is not None
                     and snapshot.status == "LIVE"
                     and snapshot.session_uid == uid.hex()
                     and snapshot.player_car_index == player_index
