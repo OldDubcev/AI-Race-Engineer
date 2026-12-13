@@ -117,8 +117,11 @@ class CarSchematic090(tk.Canvas):
             self._draw()
 
     def _click_wheel(self, event):
-        for label, (left, top, right, bottom) in {
-                **self._hit_regions, **self._wheel_regions}.items():
+        # Do not merge by label: card and wheel share the same logical
+        # label but have TWO independent clickable rectangles. A dict union
+        # discards the card rectangle in favour of the wheel rectangle.
+        for label, (left, top, right, bottom) in (
+                *self._hit_regions.items(), *self._wheel_regions.items()):
             if left <= event.x <= right and top <= event.y <= bottom:
                 self.select_wheel(label)
                 if callable(self.on_selection):
