@@ -30,7 +30,7 @@ class ReplayRawFrame090:
 def _verified_packet(blob):
     if not isinstance(blob, bytes):
         raise ReplayTimelineError090("Malformed packet storage")
-    if blob.startswith(b"\\xea\\x07"):
+    if blob.startswith(b"\xea\x07"):
         raw = blob
     else:
         try:

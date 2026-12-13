@@ -46,7 +46,7 @@ class ReplayStreamTests(unittest.TestCase):
             records = reader.next_batch(512)
             self.assertEqual([round(x.capture_seconds, 1) for x in records],
                              [0.2, 0.3, 0.4, 0.5])
-            self.assertTrue(all(x.packet[:2] == b"\\xea\\x07" for x in records))
+            self.assertTrue(all(x.packet[:2] == b"\xea\x07" for x in records))
             self.assertEqual(reader.next_batch(), ())
         self.assertEqual(before, hashlib.sha256(self.path.read_bytes()).digest())
         self.assertFalse((self.path.parent / "record.sqlite-wal").exists())
