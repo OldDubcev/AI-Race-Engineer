@@ -17,8 +17,8 @@ class G2QABundleTests(unittest.TestCase):
             from g2_qa_app_090 import qa_root
             base=Path(home)
             qa=qa_root(base)
-            self.assertEqual(qa,base/"AI Race Engineer G2 QA"/"AI Race Engineer"/"Data")
-            self.assertNotEqual(qa,base/"AI Race Engineer"/"Data")
+            self.assertEqual(qa,base.resolve()/"AI Race Engineer G2 QA"/"AI Race Engineer"/"Data")
+            self.assertNotEqual(qa,base.resolve()/"AI Race Engineer"/"Data")
             self.assertFalse(qa.exists())
 
     def test_healthcheck_never_creates_any_user_storage(self):
