@@ -5,6 +5,7 @@ Reuse v0.8.4 ProfileStore + replay.Archive. The network worker is the
 exclusive writer; host must stop/join the receiver before closing this sink.
 """
 import threading
+import struct
 
 from live_protocol_090 import decode_packet
 
@@ -35,12 +36,14 @@ class RecordingSink090:
         self._writer_thread = None
         self._closed = False
         self._failure = None
+        self._last_snapshot = None
+        self._snapshot_uid = None
 
     @property
     def failure(self):
         return self._failure
 
-    def accept(self, packet, now):
+    def accept(self, packet, now, snapshot=None):
         """Called only on the sole UDP worker; one ProfileStore owner per sink.
 
         Registration is performed once per new archive path, immediately after
@@ -59,6 +62,12 @@ class RecordingSink090:
             return False
         uid, player_index, _packet_id, _own, _field = decoded
         try:
+            # Check ownership for EVERY accepted frame, including a stream
+            # already registered in the sessions ledger. Otherwise changing
+            # the active profile mid-race silently keeps writing to old pilot.
+            active = self.store.active()
+            if active is None or active.profile_id != self.identity.profile_id:
+                raise RecordingFailure090("Profile switched during recording")
             self.archive.add(packet, now)
             if self.archive.db is not None and self.archive.path not in self._registered:
                 # A ProfileStore owner cannot change while the sink is active.
@@ -69,6 +78,32 @@ class RecordingSink090:
                     self.identity.profile_id, self.archive.path, uid.hex(),
                     int.from_bytes(packet[:2], "little"), player_index)
                 self._registered.add(self.archive.path)
+            # Original Replay uses ~1 Hz rich state snapshots on the SAME
+            # SQLite writer thread as raw packets. The UI accumulator is the
+            # sole source of verified telemetry fields; it never creates
+            # a second receiver or a second per-profile database.
+            if (snapshot is not None
+                    and snapshot.status == "LIVE"
+                    and snapshot.session_uid == uid.hex()
+                    and snapshot.player_car_index == player_index
+                    and snapshot.data and self.archive.db is not None):
+                if self._snapshot_uid != uid:
+                    self._snapshot_uid = uid
+                    self._last_snapshot = None
+                if (self._last_snapshot is None
+                        or now - self._last_snapshot >= 1.0):
+                    state = {
+                        "data": dict(snapshot.data),
+                        "field": dict(snapshot.field),
+                        "idx": player_index,
+                        "delta": None,
+                    }
+                    # Preserve original game-time context in snapshots;
+                    # absolute monotonic time stays in Archive row offset.
+                    state["data"]["session_clock"] = struct.unpack_from(
+                        "<f", packet, 15)[0]
+                    self.archive.snapshot(now, state)
+                    self._last_snapshot = now
         except Exception as exc:
             self._failure = str(exc)
             # Archive.close flushes pending bytes; original SQLite file stays
