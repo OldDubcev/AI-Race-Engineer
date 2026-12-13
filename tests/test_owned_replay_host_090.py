@@ -187,6 +187,9 @@ class OwnedReplayTkTests(unittest.TestCase):
         bridge.controller.worker.close()
         bridge.controller.worker = ReplayOverviewWorker(
             bridge.guard, loader=lambda path, clean: fake_rows())
+        # Replay overview is a SECOND, independent route: opening it from
+        # LIVE RACE must not replace the first car/HUD screen.
+        shell.select("overview")
         bridge.controller.open(self.profile.profile_id, self.path,
                                selected_laps=(1, 2))
         end = time.monotonic() + 4
