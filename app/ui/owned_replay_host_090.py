@@ -16,6 +16,7 @@ from tkinter import ttk
 from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
 from ui.replay_overview_controller import ReplayOverviewController
+from ui.replay_player_090 import ReplayPlayerPanel090
 
 
 class OwnedReplayHost090:
@@ -35,6 +36,7 @@ class OwnedReplayHost090:
         self._closed = False
         self._is_recording_active = is_recording_active
         self._paths = ()
+        self._player_choice = None
         self.guard = ReplayAccessGuard(
             store, is_recording_active=is_recording_active)
         self.controller = controller or ReplayOverviewController(shell, self.guard)
@@ -76,6 +78,11 @@ class OwnedReplayHost090:
             return ()
 
     def _build_browser(self, parent):
+        if self._player_choice is not None:
+            profile_id, path = self._player_choice
+            return ReplayPlayerPanel090(
+                parent, path=path, profile_id=profile_id,
+                authorize=self.guard, on_back=self._back_to_browser)
         frame = tk.Frame(parent, bg=PALETTE["canvas"])
         tk.Label(frame, text="Мои записи Replay",
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
@@ -123,7 +130,30 @@ class OwnedReplayHost090:
         button = ttk.Button(frame, text="Открыть Replay", command=open_selected,
                             state="normal" if choices else "disabled")
         button.pack(anchor="w")
+
+        def play_selected():
+            index = dropdown.current()
+            if self._closed or index < 0 or index >= len(self._paths):
+                return
+            active = self.store.active()
+            if active is None:
+                return
+            # Actual writer/identity verification is performed by the worker;
+            # never open SQLite or decode RAW on this Tk callback.
+            self.controller.invalidate()
+            self._player_choice = (active.profile_id, self._paths[index])
+            self.shell.select("replay")
+
+        ttk.Button(frame, text="▶ Проиграть RAW (G3 QA)",
+                   command=play_selected,
+                   state="normal" if choices else "disabled").pack(
+                       anchor="w", pady=(8, 0))
         return frame
+
+    def _back_to_browser(self):
+        self._player_choice = None
+        if not self._closed:
+            self.shell.select("replay")
 
     def before_profile_change(self):
         """MUST run before the host calls ProfileStore.choose()/deletes a profile."""
@@ -131,11 +161,13 @@ class OwnedReplayHost090:
             return
         self.controller.invalidate()
         self._paths = ()
+        self._player_choice = None
 
     def close(self):
         if self._closed:
             return
         self._closed = True
         self._paths = ()
+        self._player_choice = None
         self.controller.close()
         self.shell.unregister_screen("replay")
