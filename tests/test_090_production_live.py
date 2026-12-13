@@ -32,7 +32,9 @@ class FakeService:
             self.on_receiver_stopped()
         self.closed=True
     def latest(self):
-        return "real-live-snapshot"
+        # No model in this test fake: the real LIVE receiver is covered
+        # separately in the loopback integration test.
+        return None
 
 
 class LiveCompositionTests(unittest.TestCase):
@@ -55,7 +57,7 @@ class LiveCompositionTests(unittest.TestCase):
         live.start()
         self.assertTrue(live.receiver.started)
         self.assertEqual(live.receiver.host,"127.0.0.1")
-        self.assertEqual(live.latest(),"real-live-snapshot")
+        self.assertIsNone(live.latest())
         self.assertTrue(live.receiver.record(make_packets(2)[0],
                                              time.monotonic()))
         self.assertTrue(self.context.is_recording())
