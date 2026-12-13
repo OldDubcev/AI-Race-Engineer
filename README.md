@@ -1,3 +1,13 @@
+## G2 resilience acceptance tests — loopback, fault recovery and writer ownership (13.12.2026)
+
+После интеграции G2 добавлен `tests/test_090_g2_resilience.py` с **реальными локальными UDP-сокетами** и оригинальными `ProfileStore` / `Archive` (в отдельных `TemporaryDirectory`): восстановление LIVE после паузы связи, отсутствие устаревших показаний HUD в статусе «СИГНАЛ ПОТЕРЯН», один владелец архива при возобновлении потока, безопасный отказ при занятом порте и повторный запуск после освобождения, остановка при внешнем изменении активного пилота и ошибке записи SQLite, серия последовательных start/stop без второго приёмника.
+
+**Найдена и устранена критическая ошибка shutdown:** прежний `G1IntegratedHost090.close()` ловил исключение от `live.close()` (если UDP worker не завершился за timeout), но продолжал выполнять `ProductionContext090.close()` **на Tk-потоке**. Это могло попытаться закрыть SQLite-соединение ещё работающего UDP-потока. Теперь host прекращает teardown **до** Archive при ошибке join, оставляя ownership и файловое соединение нетронутыми и допускает повторную попытку завершения. Реальный Windows Tk regression `test_unjoined_udp_worker_never_triggers_cross_thread_archive_close` проверяет открытое SQLite после ошибки join и успешный повторный close.
+
+**Критерии G2:** результаты последнего полного CI Windows/Linux и тесты восстановления должны быть зелёными; hardware-проверка PS5/Windows LAN и длительная реальная сессия требуют физической консоли и остаются отдельным, явно не подтверждённым критерием. Изолированная `ci/preview_live_090.py` не считается полноценным production EXE, пользовательские `Data/` не изменяются, `main`/v0.8.4 не трогаем. Текущий журнал: [G2 #84](https://github.com/OldDubcev/AI-Race-Engineer/issues/84).
+
+---
+
 ## G2 — validated CI checkpoint (13.12.2026)
 
 **G2 component integration validated; hardware gate pending.** Latest source code contains one `G1IntegratedHost090` + `ProductionLive090` with a single UDP worker, original profile-scoped SQLite `Archive.add/Archive.snapshot`, exact RAW schema validation for **17 official F1 25/2026 packet types**, protected Flashback/SCAR events and separate strictly decoded Live HUD. Profile owner is checked per packet, shutdown joins the UDP writer before SQLite close, GUI shows real LIVE/wait/loss/error source states. Synthetic loopback QA is explicitly **not** real PS5 proof.
