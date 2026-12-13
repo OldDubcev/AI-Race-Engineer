@@ -84,7 +84,7 @@ class LiveTelemetryService090:
                     # Dashboard only consumes known telemetry packet types,
                     # but original Replay needs valid FLBK/SCAR event packets
                     # in RAW capture even when no display values change.
-                    if (accepted or is_recordable_event_packet(packet)):
+                    if (accepted or is_recordable_raw_packet(packet)):
                         if self.on_valid_packet is not None:
                             self.on_valid_packet(packet, time.monotonic())
                 except Exception as exc:
