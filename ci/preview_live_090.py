@@ -57,7 +57,7 @@ class LivePreviewHost090:
         self.shell.set_source_status(
             "СИМУЛЯЦИЯ · ожидание тестового UDP"
             if self.simulation else "LIVE · ожидаем подключение UDP")
-        self.shell.select("race_control")
+        self.shell.select("overview")
 
     def start(self, *, listen=True):
         if self._closed or self._started:
