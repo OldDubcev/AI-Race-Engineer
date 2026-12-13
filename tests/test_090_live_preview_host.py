@@ -33,12 +33,14 @@ class FakeService:
 
 class LiveHostUnitTests(unittest.TestCase):
     def test_explicit_opt_in_is_required(self):
-        for args in ([],["--bind","127.0.0.1"]):
-            with self.subTest(args=args), self.assertRaises(SystemExit):
-                live.parse_args(args)
+        self.assertFalse(live.parse_args([]).listen)
+        self.assertFalse(live.parse_args(["--bind", "127.0.0.1"]).listen)
+        self.assertTrue(live.parse_args(["--listen"]).listen)
         self.assertEqual(live.parse_args(["--listen"]).bind,"0.0.0.0")
         self.assertEqual(live.parse_args(
             ["--listen","--bind","127.0.0.1"]).bind,"127.0.0.1")
+        with self.assertRaises(SystemExit):
+            live.parse_args(["--simulation", "--bind", "127.0.0.1"])
 
     def test_preview_source_does_not_import_profile_or_recorder(self):
         source=(ROOT/"ci"/"preview_live_090.py").read_text(
@@ -56,6 +58,18 @@ class LiveHostTkTests(unittest.TestCase):
         except tk.TclError:
             self.skipTest("Desktop display unavailable")
         self.addCleanup(self.root.destroy)
+
+    def test_double_click_starts_dashboard_without_binding_udp(self):
+        svc = FakeService()
+        host = live.LivePreviewHost090(self.root, service=svc)
+        host.start(listen=False)
+        self.assertEqual(svc.starts, 0)
+        self.assertIn("UDP отключён", host.shell.footer.cget("text"))
+        self.assertIn("race_control", host.shell._nav_buttons)
+        host.shell.select("peloton")
+        self.assertEqual(host.shell.current_section, "peloton")
+        host.close()
+        self.assertEqual(svc.closes, 1)
 
     def test_start_stops_one_source_and_sets_waiting_status(self):
         svc=FakeService()
