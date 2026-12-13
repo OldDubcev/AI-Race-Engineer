@@ -13,10 +13,10 @@ from ui.layout_contract import SECTIONS
 from ui.section_registry_090 import (Section090, SectionRegistry090,
                                      screen_factory, ICONS)
 
-# LIVE is the first section; lap A/B compare is postponed to Analytics.
-# Keep the stable 'overview' section ID so feature screen registrations and
-# existing extensions are backwards-compatible.
-APPROVED_NAV = ("overview", "pace", "debrief",
+# LIVE RACE is first and has its own stable route. The Replay-enabled
+# overview stays second; never overwrite it with an online screen.
+# Standalone A/B lap comparison is intentionally absent.
+APPROVED_NAV = ("live_race", "overview", "pace", "debrief",
                 "tyres", "replay", "profiles")
 
 
