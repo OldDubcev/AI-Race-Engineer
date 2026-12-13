@@ -85,6 +85,34 @@ class ContextTests(unittest.TestCase):
             self.context.mount_actions(root=Mock(), shell=FakeShell(),
                                        app_version="v0.9.0")
 
+    def test_reset_callbacks_cannot_silently_close_new_recorder(self):
+        for stage in ("replay", "live", "analysis"):
+            with self.subTest(stage=stage):
+                self.context._failed = False
+                self.context.archive.close()
+                self.calls.clear()
+                packet = bytearray(32)
+                packet[7:15] = bytes.fromhex("0102030405060708")
+                def open_recording():
+                    self.context.archive.add(bytes(packet), time.monotonic())
+                callbacks = {
+                    "replay": lambda: self.calls.append("replay"),
+                    "live": lambda: self.calls.append("live"),
+                    "analysis": lambda: self.calls.append("analysis")
+                }
+                callbacks[stage] = open_recording
+                self.context._before_replay_change = callbacks["replay"]
+                self.context._reset_live = callbacks["live"]
+                self.context._reset_analysis = callbacks["analysis"]
+                self.store.choose(self.pilot_b.profile_id)
+                with self.assertRaisesRegex(RuntimeError, "Recording started"):
+                    self.context.on_profile_changed(self.pilot_a, self.pilot_b)
+                self.assertTrue(self.context.is_recording())
+                self.assertEqual(self.context.identity.profile_id,
+                                 self.pilot_a.profile_id)
+                self.assertTrue(self.context._failed)
+                self.store.choose(self.pilot_a.profile_id)
+
     def test_real_actions_link_context_store_and_original_feedback(self):
         shell = FakeShell()
         port = self.context.mount_actions(root=Mock(), shell=shell,
