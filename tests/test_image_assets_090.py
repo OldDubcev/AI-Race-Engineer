@@ -67,6 +67,8 @@ class AssetTkTests(unittest.TestCase):
     def test_switching_sections_keeps_photoimage_refs_and_replay_hooks(self):
         shell = AppShell090(self.root)
         shell.pack(fill="both", expand=True)
+        self.assertEqual(shell.current_section, "live_race")
+        shell.select("overview")
         self.assertTrue(any(isinstance(w, RaceDashboard090)
                             for w in shell.content.winfo_children()))
         self.assertTrue(all(w.image_ref is not None
