@@ -1,0 +1,107 @@
+"""Windows G1 integrated GUI smoke: real ProfileStore, actual Tk shell.
+
+No native UDP bind, user profile path, or real bug-report upload.
+The tests deliberately use the v0.8.4 identity/Archive services and
+the v0.9.0 shell/Replay browser to catch integration errors unit stubs miss.
+"""
+from pathlib import Path
+import tempfile
+import tkinter as tk
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+from profiles import ProfileStore
+from g1_integrated_host_090 import G1IntegratedHost090
+
+
+class G1IntegratedWindowsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.store=ProfileStore(Path(self.temp.name)/"Data")
+        self.a=self.store.create("Test pilot A","Engineer A")
+        self.b=self.store.create("Test pilot B","Engineer B")
+        self.store.choose(self.a.profile_id)
+        try:
+            self.root=tk.Tk()
+            self.root.withdraw()
+        except tk.TclError:
+            self.skipTest("Desktop display unavailable")
+        self.addCleanup(self.root.destroy)
+        self.host=G1IntegratedHost090(
+            self.root,store=self.store,identity=self.a)
+        self.addCleanup(self.host.close)
+
+    def test_real_toolbar_profile_switch_updates_context_and_registry(self):
+        self.assertIsNotNone(self.host.shell.profile_button)
+        self.assertIsNotNone(self.host.shell.report_button)
+        self.assertIsNone(self.host.service._sock)
+        self.assertIsNone(self.host.service._thread)
+        self.assertFalse(self.host.context.is_recording())
+        before=self.host.context.archive
+        with patch("ui.legacy_actions_port_090.choose_profile",
+                   side_effect=lambda *a,**kw:self.store.choose(
+                       self.b.profile_id)):
+            self.host.shell.profile_button.invoke()
+        self.assertEqual(self.store.active().profile_id,self.b.profile_id)
+        self.assertEqual(self.host.context.identity.profile_id,
+                         self.b.profile_id)
+        self.assertIsNot(self.host.context.archive,before)
+        self.assertIn("Test pilot B",
+                      self.host.shell.identity_text.cget("text"))
+        self.assertEqual(self.host.shell.current_section,"race_control")
+
+    def test_feedback_button_calls_original_v084_dialog(self):
+        with patch("ui.legacy_actions_port_090.show_report_dialog") as send:
+            self.host.shell.report_button.invoke()
+            send.assert_called_once_with(self.root,"v0.9.0-dev")
+
+    def test_replay_browser_is_built_from_original_profile_ledger(self):
+        self.host.shell.select("replay")
+        self.assertEqual(self.host.replay.sources(),())
+        self.root.update_idletasks()
+        self.assertEqual(self.host.shell.current_section,"replay")
+        # No user files or recording are created by read-only browsing.
+        self.assertEqual(self.store.sessions(self.a.profile_id),[])
+
+    def test_same_profile_metadata_edit_refreshes_host_and_header(self):
+        # The profile remains the same UUID but the original editor updates
+        # pilot name and engineer. Host and visible header must not go stale.
+        updated=self.store.update_profile_details(
+            self.a.profile_id,"Renamed pilot","Renamed engineer",
+            self.a.persona,self.store.profile_title(self.a.profile_id))
+        with patch("ui.legacy_actions_port_090.choose_profile",
+                   return_value=self.store.choose(updated.profile_id)):
+            self.host.shell.profile_button.invoke()
+        self.assertEqual(self.host.context.identity.pilot_name,
+                         "Renamed pilot")
+        self.assertIn("Renamed engineer",
+                      self.host.shell.identity_text.cget("text"))
+
+    def test_close_cancels_timers_and_replay_worker(self):
+        self.root.update_idletasks()
+        self.host.close()
+        self.host.close()
+        self.assertIsNone(self.host.context.archive.db)
+        self.assertTrue(self.host.replay._closed)
+        self.assertTrue(self.host.screens._closed)
+        self.assertIsNone(self.host.service._sock)
+
+    def test_active_writer_blocks_modal_and_preserves_old_owner(self):
+        from unittest.mock import Mock
+        # Use real Archive writer in the GUI context, not a fake flag.
+        packet=bytearray(32)
+        packet[7:15]=bytes.fromhex("0102030405060708")
+        self.host.context.archive.add(bytes(packet),1.0)
+        with patch("ui.legacy_actions_port_090.choose_profile") as choose:
+            with patch("ui.legacy_actions_port_090.messagebox.showwarning"):
+                self.host.shell.profile_button.invoke()
+                choose.assert_not_called()
+        self.assertEqual(self.store.active().profile_id,self.a.profile_id)
+        self.assertTrue(self.host.context.is_recording())
+
+
+if __name__=="__main__":
+    unittest.main()
