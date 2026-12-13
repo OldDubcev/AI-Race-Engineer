@@ -82,8 +82,13 @@ class RecordingSink090:
         return True
 
     def close(self):
-        """Only after receiver.close() has joined its network thread."""
+        """Called inside UDP worker finally; never close SQLite cross-thread."""
         if self._closed:
             return
-        self._closed = True
+        if (self.archive.db is not None
+                and self._writer_thread is not None
+                and self._writer_thread != threading.get_ident()):
+            raise RecordingFailure090(
+                "SQLite archive must be closed by its writer thread")
         self.archive.close()
+        self._closed = True
