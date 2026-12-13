@@ -319,9 +319,10 @@ class LiveScreens090:
             screen=Peloton090(parent)
             self._widgets.append(screen)
             return screen
-        # The first navigation entry is LIVE ('overview' stable ID).
-        # Reuse that slot instead of appending a second Race Control button.
-        shell.register_screen("overview",race)
+        # Mount the car/HUD in its OWN first-class LIVE RACE section.
+        # 'overview' is the separate Replay analytics/dashboard route and
+        # must never be overwritten by the LIVE renderer.
+        shell.register_screen("live_race",race)
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
 
     def start(self):
