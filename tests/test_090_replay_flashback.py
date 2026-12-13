@@ -74,6 +74,32 @@ class FlashbackCleanerTests(unittest.TestCase):
         self.assertTrue(result.unresolved_flashback)
         self.assertEqual([x.sequence for x in result.references], [1])
 
+    def test_live_event_without_game_clock_is_not_a_rewind(self):
+        # A real Bahrain SCAR/PMDI header has sessionTime=0 while
+        # car UDP packets still report game time ~161 seconds.
+        cleaner = FlashbackCleaner090()
+        cleaner.ingest(frame(1, .1, 160.0))
+        for rowid, code in ((2, b"SCAR"), (3, b"PMDI")):
+            pkt = bytearray(packet(0, flashback_target=1))
+            pkt[29:33] = code
+            cleaner.ingest(ReplayRawFrame090(rowid, .2, bytes(pkt)))
+        cleaner.ingest(frame(4, .3, 161.0))
+        clean = cleaner.finish()
+        self.assertEqual([x.sequence for x in clean.references], [1, 4])
+        self.assertEqual(clean.untimed_events, 2)
+        self.assertAlmostEqual(clean.references[-1].game_seconds, 161.0)
+
+    def test_compact_clean_reference_view_and_long_race_limit(self):
+        cleaner = FlashbackCleaner090(max_refs=1_500_000)
+        for i in range(12000):
+            cleaner.ingest(frame(i + 1, i / 100, i / 100))
+        index = cleaner.finish()
+        self.assertEqual(len(index.references), 12000)
+        self.assertEqual(index.references[42].sequence, 43)
+        self.assertEqual(index.references.game_times[42], index.references[42].game_seconds)
+        self.assertEqual([r.sequence for r in index.references[40:43]],
+                         [41, 42, 43])
+
     def test_unannounced_rewind_fails_closed(self):
         clean = FlashbackCleaner090()
         clean.ingest(frame(1, 0, 4))

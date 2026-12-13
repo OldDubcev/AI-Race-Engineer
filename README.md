@@ -1,3 +1,15 @@
+## G3-C5 full Bahrain RAW QA: long race and untimed events (14.12.2026)
+
+Actual private 3-volume RAR5 (`import_c8074b1724eeb64e15bc83f1_0000.part1–3.rar`) was extracted successfully into a temporary local SQLite **917,422,080 bytes**; `PRAGMA quick_check=ok`, 1,329,119 original packets, 3,196 Replay snapshots, 15 observed `FLBK` events, 191,077 packet-ID16 Active Aero records, 1 `CHQF`, 1 `SEND` and 1 `RCWN`. Capture duration **3,457.633s (~57m38s)**, game clock reaches **2,941.701s (~49m02s)**; these measured values replace prior unverified “28 minutes” label. Source archive SHA-256 unchanged and no private recording uploaded to GitHub.
+
+**Critical G3 defect #1:** the old `MAX_CLEAN_REFERENCES=500_000` rejected this valid full race (~1.2m retained refs) long before the finish. New compact typed-array-backed reference view (row ID `I`, capture/game time `d`, packet ID `B`) raises cap to 2,000,000 while using approximately 21 bytes per retained reference (plus Python array overallocation), and avoids duplicating game-time values into a million-object Python tuple in the clean playback transport. Preserve strict bounded decoding and per-owner checks. Larger sessions still fail explicitly rather than swapping/allocating without limit.
+
+**Critical G3 defect #2:** a `SCAR` and `PMDI` event (original row IDs 69,644–69,645, capture t=248.703s) carry **sessionTime=0** despite the previous car telemetry being game t=161.138s, under the same session UID. Strict cleaner interpreted these clockless events as a fake rewind and rejected a valid race. Now such ID3 events are skipped from verified *game-time* references and counted `untimed_events`; untouched original RAW remains available to future event marker correlation. This deliberately does NOT invent an event game timestamp or mark SC/VSC timing as exact.
+
+Synthetic tests added for clockless event suppression and compact indexed access, while all original G3 tests remain. **Full end-to-end clean player acceptance on the extracted Bahrain is still pending**; 2026 long race performance/memory and marker correlation must be checked on target Windows. G3 not closed and no stable release modified.
+
+---
+
 ## G3 Windows GUI resource lifecycle regression prevention (14.12.2026)
 
 A previous Windows unit run on `11c781a` exposed nondeterministic `PhotoImage.__del__` called off Tk's owner thread during a high-volume worker test (`RuntimeError: main thread is not in main loop`, `Tcl_AsyncDelete`). To keep the new G3 PNG assets safe, `ReplayPlayerPanel090.close` now explicitly tears down its native control images **on Tk's UI thread**, clears image references, and remains idempotent on destroyed UI widgets. The deterministic clean Replay tests also perform main-thread garbage collection before spinning up the background worker, so stale Tk objects from preceding visual tests are not finalized on the worker thread. This is a targeted lifecycle hardening, not proof that all legacy Tk leaks are fixed. Windows unit and packaged UX QA still mandatory; G3 remains open.

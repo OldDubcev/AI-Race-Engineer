@@ -53,7 +53,7 @@ class CleanReplayTransport090:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
         self.cursor.open()
         self.refs = result.references
-        self.times = tuple(r.game_seconds for r in self.refs)
+        self.times = self.refs.game_times
         self.first = self.times[0]
         self.duration_seconds = self.times[-1] - self.first
         self.packet_count = len(self.refs)

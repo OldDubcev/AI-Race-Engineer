@@ -7,13 +7,14 @@ changes captured bytes, and never claims to reconstruct the game state.
 Every scan goes through the owner-verified G3 ReplayPacketCursor090.
 """
 from bisect import bisect_left
+from array import array
 from dataclasses import dataclass
 import math
 import struct
 
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 
-MAX_CLEAN_REFERENCES = 500_000
+MAX_CLEAN_REFERENCES = 2_000_000
 MAX_FLASHBACKS = 2_000
 
 
@@ -33,6 +34,41 @@ class CleanFlashbackIndex090:
     unresolved_flashback: bool
     first_game_seconds: float | None
     last_game_seconds: float | None
+    untimed_events: int = 0
+
+
+class CleanReferenceCollection090:
+    """Lazy immutable-facing view backed by compact typed arrays.
+
+    One million refs occupy ~21 MiB instead of hundreds of MiB in Python
+    dataclass/list storage. Indexing yields legacy value objects on demand.
+    """
+
+    def __init__(self, sequences, captures, game_times, packet_ids):
+        self._sequences = sequences
+        self._captures = captures
+        self._game_times = game_times
+        self._ids = packet_ids
+
+    @property
+    def game_times(self):
+        return memoryview(self._game_times).toreadonly()
+
+    def __len__(self):
+        return len(self._sequences)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return tuple(self[i] for i in range(*index.indices(len(self))))
+        return CleanPacketReference090(
+            sequence=self._sequences[index],
+            capture_seconds=self._captures[index],
+            game_seconds=self._game_times[index],
+            packet_id=self._ids[index])
+
+    def __iter__(self):
+        for i in range(len(self)):
+            yield self[i]
 
 
 class FlashbackCleaner090:
@@ -54,8 +90,11 @@ class FlashbackCleaner090:
         if type(max_refs) is not int or not 1 <= max_refs <= MAX_CLEAN_REFERENCES:
             raise ValueError("Invalid maximum clean index size")
         self.max_refs = max_refs
-        self._refs = []
-        self._times = []
+        self._sequences = array('I')
+        self._captures = array('d')
+        self._times = array('d')
+        self._ids = array('B')
+        self._untimed = 0
         self._last_capture = -1.0
         self._pending_target = None
         self._flashbacks = 0
@@ -85,10 +124,22 @@ class FlashbackCleaner090:
             if self._flashbacks > MAX_FLASHBACKS:
                 raise ReplayTimelineError090("Excessive Flashback events")
             cut = bisect_left(self._times, target)
-            self._discarded += len(self._refs) - cut
-            del self._refs[cut:]
+            self._discarded += len(self._times) - cut
+            del self._sequences[cut:]
+            del self._captures[cut:]
             del self._times[cut:]
+            del self._ids[cut:]
             self._pending_target = target
+            return
+        # F1 25 sometimes emits a live SCAR/PMDI event with sessionTime
+        # zero while neighbouring car packets remain at game t>0.
+        # Such an event has NO verified game-time coordinate; omit it
+        # from the indexed game-time playback rather than invent a rewind
+        # or falsely attach the event to game t=0. Event capture data
+        # remains intact in original RAW for future marker resolution.
+        if (raw[6] == 3 and game == 0.0
+                and self._times and self._times[-1] > 1.0):
+            self._untimed += 1
             return
         if self._pending_target is not None:
             if game > self._pending_target + 1.0:
@@ -99,21 +150,25 @@ class FlashbackCleaner090:
         # invent a nonnegative game clock for those packets.
         if self._times and game < self._times[-1] - 0.0001:
             raise ReplayTimelineError090("Game time rewound without a verified FLBK")
-        if len(self._refs) >= self.max_refs:
+        if len(self._sequences) >= self.max_refs:
             raise ReplayTimelineError090("Clean Replay reference limit exceeded")
+        if frame.sequence > 0xFFFFFFFF:
+            raise ReplayTimelineError090("RAW row ID exceeds compact format")
         self._times.append(game)
-        self._refs.append(CleanPacketReference090(
-            sequence=frame.sequence, capture_seconds=capture,
-            game_seconds=float(game), packet_id=raw[6]))
+        self._sequences.append(frame.sequence)
+        self._captures.append(capture)
+        self._ids.append(raw[6])
 
     def finish(self):
         # If the capture ends during a Flashback transition, keep only the
         # confirmed prior branch, and disclose that no new branch was proven.
         return CleanFlashbackIndex090(
-            references=tuple(self._refs),
+            references=CleanReferenceCollection090(
+                self._sequences, self._captures, self._times, self._ids),
             flashback_count=self._flashbacks,
             discarded_references=self._discarded,
             unresolved_flashback=self._pending_target is not None,
+            untimed_events=self._untimed,
             first_game_seconds=self._times[0] if self._times else None,
             last_game_seconds=self._times[-1] if self._times else None,
         )
