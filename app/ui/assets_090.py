@@ -11,6 +11,7 @@ import tkinter as tk
 _NAMES = {
     "logo": "branding/are-logo.png",
     "race_car_top": "race_control/car-top.png",
+    "race_hud": "race_control/hud-radar.png",
     "window": "branding/are-window-icon.png",
     "overview": "icons/overview.png",
     "pace": "icons/pace.png",
