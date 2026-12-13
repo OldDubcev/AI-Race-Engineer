@@ -123,6 +123,37 @@ class CleanEventTests(unittest.TestCase):
         self.assertEqual(page["page_count"], 1)
         self.assertEqual(page["items"], ())
 
+    def test_bahrain_density_bounded_with_1668_messages(self):
+        from ui.replay_timeline_090 import EventTimeline090
+        from replay_events_090 import ReplayEventMarker090
+        markers = tuple(
+            ReplayEventMarker090(i + 1, i / 2, i / 2,
+                                 "OVTK" if i % 2 else "COLL", "сообщение")
+            for i in range(1668))
+        model = EventTimeline090(
+            markers, origin_seconds=0, duration_seconds=2942, bins=96)
+        self.assertEqual(len(model.buckets), 96)
+        self.assertEqual(sum(b.count for b in model.buckets), 1668)
+        self.assertEqual(model.seconds_at_fraction(.5), 1471)
+        for bad in (-1, 2, float("nan")):
+            with self.assertRaises(ValueError):
+                model.seconds_at_fraction(bad)
+        with self.assertRaises(ValueError):
+            EventTimeline090(markers, origin_seconds=0,
+                             duration_seconds=2942, bins=1000)
+
+    def test_density_rejects_marker_outside_clean_epoch(self):
+        from ui.replay_timeline_090 import EventTimeline090
+        from replay_events_090 import ReplayEventMarker090
+        marker = ReplayEventMarker090(1, 0, 42, "PENA", "сообщение")
+        model = EventTimeline090(
+            (marker,), origin_seconds=40, duration_seconds=5, bins=8)
+        self.assertEqual(sum(b.count for b in model.buckets), 1)
+        self.assertEqual(model.buckets[3].count, 1)
+        with self.assertRaises(ValueError):
+            EventTimeline090((marker,), origin_seconds=43,
+                             duration_seconds=5, bins=8)
+
     def test_repeated_code_is_multiple_messages_not_unique_incidents(self):
         self.write([packet(1, "OVTK"), packet(1.1, "OVTK"),
                     packet(1.2, "OVTK")])

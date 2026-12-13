@@ -12,6 +12,7 @@ from ui.assets_090 import asset_file
 from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
 from replay_events_090 import EVENT_LABELS_090
+from ui.replay_timeline_090 import EventTimeline090
 
 
 def _clock(t):
@@ -48,6 +49,25 @@ class ReplayPlayerPanel090(tk.Frame):
         self.info = tk.Label(self, text="Проверка записи…",
                              bg=PALETTE["canvas"], fg=PALETTE["text"], anchor="w")
         self.info.pack(fill="x")
+        self._timeline_model = None
+        self._timeline_position = 0.0
+        self._timeline_width = 0
+        if self.clean:
+            strip = tk.Frame(
+                self, bg=PALETTE["surface"],
+                highlightbackground=PALETTE["divider"], highlightthickness=1)
+            strip.pack(fill="x", pady=(10, 0))
+            tk.Label(
+                strip, text="СОБЫТИЯ ГОНКИ · НАЖМИТЕ ДЛЯ ПЕРЕМОТКИ",
+                bg=PALETTE["surface"], fg=PALETTE["muted"],
+                anchor="w", font=("Segoe UI", 9, "bold")
+            ).pack(fill="x", padx=12, pady=(8, 2))
+            self.timeline = tk.Canvas(
+                strip, height=38, bg=PALETTE["surface"],
+                highlightthickness=0, bd=0, cursor="hand2")
+            self.timeline.pack(fill="x", padx=10, pady=(0, 6))
+            self.timeline.bind("<Configure>", self._timeline_resize)
+            self.timeline.bind("<Button-1>", self._timeline_click)
         self.scale = ttk.Scale(self, from_=0, to=1, orient="horizontal")
         self.scale.pack(fill="x", pady=(12, 8))
         self.scale.bind("<ButtonPress-1>", self._drag_begin)
@@ -208,9 +228,7 @@ class ReplayPlayerPanel090(tk.Frame):
         if not self._ready:
             return
         self._seeking = False
-        self.transport.seek(float(self.scale.get()))
-        self.play_button.configure(image=self._control_images["play"], text=" Пуск")
-        self.event.configure(text="Поиск кадра…")
+        self._request_seek(float(self.scale.get()))
 
     def _change_speed(self, _event):
         option = self.speed.get().replace("×", "")
@@ -248,12 +266,21 @@ class ReplayPlayerPanel090(tk.Frame):
                         self._event_origin = result.get("game_origin", 0.0)
                         self._event_page = 0
                         self._display_event_page()
+                        if self._event_catalog is not None and duration > 0:
+                            self._timeline_model = EventTimeline090(
+                                self._event_catalog.markers,
+                                origin_seconds=self._event_origin,
+                                duration_seconds=duration)
+                            self._timeline_draw()
                     self.scale.configure(to=max(0.001, duration))
                     self.play_button.configure(state="normal")
                     self.info.configure(
                         text=f"00:00 / {_clock(duration)} · {result['count']:,} RAW-пакетов")
                 if "position" in result:
                     seconds = result["position"]
+                    if self.clean:
+                        self._timeline_position = seconds
+                        self._timeline_draw()
                     if not self._seeking:
                         self.scale.set(seconds)
                     self.info.configure(
@@ -327,16 +354,67 @@ class ReplayPlayerPanel090(tk.Frame):
             return
         marker = self._visible_event_rows[selected[0]]
         target = marker.game_seconds - self._event_origin
+        self._request_seek(
+            target, reason=f"{marker.code} · {_clock(marker.game_seconds)}")
+
+    def _request_seek(self, seconds, *, reason=None):
+        """One truthful UI action shared by scrub, event list and strip."""
+        if not self._ready:
+            return False
         self.transport.clock.playing = False
         self.play_button.configure(
             image=self._control_images["play"], text=" Пуск")
-        # A previous seek/worker batch can still be active. Never claim
-        # success or visually teleport the slider until accepted.
-        if self.transport.seek(target):
+        if self.transport.seek(seconds):
             self._last_tick = monotonic()
-            self.event.configure(text=f"Перемотка к {marker.code} · {_clock(marker.game_seconds)}…")
-        else:
-            self.event.configure(text="Чтение занято · повторите переход к событию")
+            self.event.configure(
+                text="Перемотка: " + (reason or _clock(seconds)) + "…")
+            return True
+        self.event.configure(text="Чтение занято · повторите переход")
+        return False
+
+    def _timeline_resize(self, event):
+        self._timeline_width = event.width
+        self._timeline_draw()
+
+    def _timeline_click(self, event):
+        if not self.clean or self._timeline_model is None or not self._ready:
+            return
+        width = self._timeline_width
+        if width < 40:
+            return
+        fraction = min(1., max(0., (event.x - 6) / max(1, width - 12)))
+        self._request_seek(self._timeline_model.seconds_at_fraction(fraction))
+
+    def _timeline_draw(self):
+        if not self.clean or self._timeline_model is None:
+            return
+        width = self._timeline_width
+        if width < 40:
+            return
+        self.timeline.delete("all")
+        left, right, baseline = 6, width - 6, 32
+        span = right - left
+        self.timeline.create_rectangle(
+            left, baseline - 3, right, baseline - 1,
+            fill=PALETTE["divider"], width=0)
+        model = self._timeline_model
+        maximum = max(1, model.maximum)
+        for bucket in model.buckets:
+            if not bucket.count:
+                continue
+            x = left + span * ((bucket.index + .5) / model.bins)
+            high = 4 + 22 * (bucket.count / maximum) ** .5
+            color = (PALETTE["warning"] if bucket.dominant_code in
+                     ("PENA", "COLL", "SCAR", "RTMT")
+                     else PALETTE["accent"])
+            self.timeline.create_rectangle(
+                x - 1.1, baseline - high, x + 1.1, baseline,
+                fill=color, width=0)
+        cursor = left + span * min(
+            1., max(0., self._timeline_position / model.duration_seconds))
+        self.timeline.create_rectangle(
+            cursor - 1, 2, cursor + 1, baseline + 2,
+            fill=PALETTE["text"], width=0)
 
     def _render_measured(self, car):
         for key, (label, unit) in self.readouts.items():
