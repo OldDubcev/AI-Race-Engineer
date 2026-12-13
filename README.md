@@ -1,3 +1,9 @@
+## G3-C1: authentic measured car metrics in RAW Replay (14.12.2026)
+
+The Replay QA transport now reuses the validated F1 25 `LiveAccumulator090` and `project_live` within the single Replay worker, on a **virtual clock measured from original packet capture offsets**. Incoming original RAW packets drive speed, RPM, gear, lap, fuel, ERS, throttle and brake cards; only valid, fresh, explicitly decoded fields are shown. Seek revokes prior context and immediately clears car cards; session UID changes also reset the accumulator. UI uses accepted ARE palette and compact four-column panel arrangement, not a second application. Control artwork is still a technical prototype and requires approved original assets before G3 visual PASS. Raw timeline is NOT Flashback-cleaned yet, so racing analysis/trainer must never interpret it as clean race chronology. No changes to stable v0.8.4 files. G3-C Flashback and game-time verification remain blocking. Synthetic regression added to transport tests; final CI and actual Windows UX confirmation required.
+
+---
+
 ## G3-B RAW lookahead / concurrency regression tests (14.12.2026)
 
 `ReplayTransport090` retains **all future frames in a bounded batch buffer** when playback time bisects a SQLite packet batch. This avoids dropping packets or duplicate reads from re-seeking by timestamps with multiple packets at the same instant, and preserves deterministic streaming for future live analytics. Seek does not update virtual time when its worker is already busy. Added isolated synthetic tests for duplicate timestamps, incremental playback, seek and active-profile access revocation. G3-B still represents capture-offset RAW packet-ID transport, **not clean Flashback timeline or game-accurate lap UI**. No real user recordings are embedded in tests; no new DB schema and no stable 0.8.4 file modifications.

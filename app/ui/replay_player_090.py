@@ -62,6 +62,36 @@ class ReplayPlayerPanel090(tk.Frame):
             fg=PALETTE["muted"], bg=PALETTE["surface"],
             anchor="w", padx=12, pady=12)
         self.event.pack(fill="x", pady=(6, 8))
+        # Measured data only. The actual controls may later be replaced
+        # with original graphic assets without altering this domain model.
+        self.metrics = tk.Frame(self, bg=PALETTE["canvas"])
+        self.metrics.pack(fill="x", pady=(6, 8))
+        self.readouts = {}
+        for index, (key, title, unit) in enumerate((
+                ("speed", "СКОРОСТЬ", "км/ч"),
+                ("gear", "ПЕРЕДАЧА", ""),
+                ("rpm", "ОБОРОТЫ", "об/мин"),
+                ("lap", "КРУГ", ""),
+                ("fuel", "ТОПЛИВО", "кг"),
+                ("ers", "ERS", "%"),
+                ("throttle", "ГАЗ", "%"),
+                ("brake", "ТОРМОЗ", "%"))):
+            col = index % 4
+            row = index // 4
+            self.metrics.columnconfigure(col, weight=1, uniform="replay")
+            cell = tk.Frame(self.metrics, bg=PALETTE["surface"],
+                            highlightbackground=PALETTE["divider"],
+                            highlightthickness=1)
+            cell.grid(row=row, column=col, sticky="nsew", padx=4, pady=4)
+            tk.Label(cell, text=title, bg=PALETTE["surface"],
+                     fg=PALETTE["muted"], font=("Segoe UI", 9),
+                     anchor="w").pack(fill="x", padx=12, pady=(10, 4))
+            value = tk.Label(cell, text="—", bg=PALETTE["surface"],
+                             fg=PALETTE["text"],
+                             font=("Segoe UI", 17, "bold"),
+                             anchor="w")
+            value.pack(fill="x", padx=12, pady=(0, 10))
+            self.readouts[key] = (value, unit)
         self.bind("<Destroy>", self._on_destroy, add="+")
         try:
             self.transport.start()
@@ -122,6 +152,7 @@ class ReplayPlayerPanel090(tk.Frame):
                     self.info.configure(
                         text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}"
                              f" · {self.transport.packet_count:,} RAW-пакетов")
+                    self._render_measured(result.get("car", {}))
                     frame = result.get("frame")
                     if frame is not None:
                         self.event.configure(
@@ -141,6 +172,18 @@ class ReplayPlayerPanel090(tk.Frame):
             self.info.configure(text="Ошибка чтения / доступ к записи отозван")
             self.event.configure(text="Запись недоступна")
         self._schedule()
+
+    def _render_measured(self, car):
+        for key, (label, unit) in self.readouts.items():
+            value = car.get(key) if isinstance(car, dict) else None
+            if value is None:
+                label.configure(text="—")
+            elif key in ("throttle", "brake"):
+                label.configure(text=f"{value * 100:.0f} {unit}")
+            elif key in ("fuel", "ers"):
+                label.configure(text=f"{value:.1f} {unit}")
+            else:
+                label.configure(text=f"{value} {unit}".strip())
 
     def _on_destroy(self, event):
         if event.widget is self:

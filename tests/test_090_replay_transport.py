@@ -63,6 +63,26 @@ class ReplayTransportTests(unittest.TestCase):
         self.assertEqual(last["consumed"], 2)
         self.assertEqual(last["frame"].sequence, 6)
 
+    def test_verified_car_fields_and_seek_clears_previous_context(self):
+        self.transport.start()
+        self.complete()
+        self.transport.clock.playing = True
+        self.transport.tick(.5)
+        result = self.complete()
+        # Raw CarTelemetry fields may or may not arrive in each two-packet
+        # slice; never replace unavailable sensor values with invented zero.
+        self.assertIsInstance(result["car"], dict)
+        self.assertTrue(set(result["car"]).issubset({
+            "speed", "rpm", "gear", "position", "lap", "age",
+            "fuel", "reserve", "ers", "throttle", "brake",
+            "lastlap", "current", "compound", "wear",
+            "surface", "inner",
+        }))
+        self.assertTrue(self.transport.seek(1.0))
+        after_seek = self.complete()
+        self.assertEqual(after_seek["car"], {})
+        self.assertIsNone(after_seek["frame"])
+
     def test_seek_pause_speed_and_revoke(self):
         self.transport.start()
         self.complete()
