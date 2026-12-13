@@ -13,6 +13,8 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"app"))
 from ui.app_shell_090 import AppShell090
 from ui.dashboard_090 import RaceDashboard090
 from ui.live_screens_090 import LiveScreens090, RaceControl090
+from ui.assets_090 import asset_file
+from importlib.util import find_spec
 from live_protocol_090 import LiveSnapshot090
 from ui.replay_overview_controller import ReplayOverviewController
 from unittest.mock import Mock
@@ -47,6 +49,9 @@ class LiveRaceOverviewRegressionTests(unittest.TestCase):
         self.assertEqual(len(live),1)
         self.assertIsInstance(live[0],RaceControl090)
         self.assertTrue(live[0].car_view.winfo_exists())
+        self.assertTrue(asset_file("race_car_top").is_file())
+        if find_spec("PIL") is not None:
+            self.assertIsNotNone(live[0].car_view._car_asset)
         self.assertEqual(len(live[0].values),10)
         self.shell.select("overview")
         overview=self.shell.content.winfo_children()
