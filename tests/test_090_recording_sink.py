@@ -90,7 +90,7 @@ class RecordingSinkTests(unittest.TestCase):
     def test_flashback_event_is_raw_archived_for_original_replay(self):
         first=make_packets(2.0)[0]
         self.assertTrue(self.sink.accept(first,time.monotonic()))
-        event=bytearray(41)
+        event=bytearray(45)
         struct.pack_into("<H",event,0,2026)
         event[5]=1
         event[6]=3
@@ -109,8 +109,27 @@ class RecordingSinkTests(unittest.TestCase):
         self.assertEqual(raw[-1][29:33],b"FLBK")
         self.assertEqual(len(self.store.sessions(self.a.profile_id)),1)
 
+    def test_other_spec_sized_packet_types_survive_raw_archive(self):
+        first=make_packets(2.0)[0]
+        self.assertTrue(self.sink.accept(first,time.monotonic()))
+        for packet_id, size in ((0,1325),(16,269)):
+            raw=bytearray(size)
+            struct.pack_into("<H",raw,0,2026)
+            raw[5]=1
+            raw[6]=packet_id
+            raw[7:15]=first[7:15]
+            raw[27]=first[27]
+            self.assertTrue(self.sink.accept(bytes(raw),time.monotonic()))
+        path=self.archive.path
+        self.sink.close()
+        from replay import unpack
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            raws=[unpack(r[0]) for r in db.execute(
+                "select b from packets order by rowid")]
+        self.assertEqual([raw[6] for raw in raws],[1,0,16])
+
     def test_invalid_forged_event_is_not_recorded(self):
-        event=bytearray(41)
+        event=bytearray(45)
         event[7:15]=b"ARESIM09"
         event[6]=3
         event[29:33]=b"FLBK"
