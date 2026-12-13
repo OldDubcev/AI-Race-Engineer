@@ -25,6 +25,17 @@ class VisualStagingTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 verify_race_visuals(temp)
 
+    def test_release_gate_rejects_valid_png_with_unapproved_sha(self):
+        from PIL import Image
+        with TemporaryDirectory() as temp:
+            base = Path(temp) / "assets" / "race_control"
+            base.mkdir(parents=True)
+            for name in ("car-top.png", "hud-radar.png"):
+                dims = (800, 1200) if name == "car-top.png" else (1024, 1024)
+                Image.new("RGBA", dims, (25, 90, 120, 100)).save(base / name)
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                verify_race_visuals(temp)
+
     def test_installer_rejects_forged_image_bytes(self):
         with TemporaryDirectory() as temp:
             archive = Path(temp) / "forged.zip"
