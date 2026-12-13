@@ -9,11 +9,15 @@ import tempfile
 import tkinter as tk
 import sys
 import unittest
+import socket
+import time
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from profiles import ProfileStore
 from g1_integrated_host_090 import G1IntegratedHost090
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"ci"))
+from simulate_f1_udp_090 import make_packets
 
 
 class G1IntegratedWindowsTests(unittest.TestCase):
@@ -88,6 +92,37 @@ class G1IntegratedWindowsTests(unittest.TestCase):
         self.assertTrue(self.host.replay._closed)
         self.assertTrue(self.host.screens._closed)
         self.assertIsNone(self.host.service._sock)
+
+    def test_g2_explicit_single_live_receiver_records_and_closes(self):
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1",0))
+            port=probe.getsockname()[1]
+        live=self.host.start_live(host="127.0.0.1",port=port)
+        self.assertIs(live,self.host.screens.service)
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sender:
+            for packet in make_packets(2.0):
+                sender.sendto(packet,("127.0.0.1",port))
+        deadline=time.monotonic()+3
+        while time.monotonic()<deadline:
+            if self.store.sessions(self.a.profile_id):
+                break
+            time.sleep(.025)
+        self.assertEqual(len(self.store.sessions(self.a.profile_id)),1)
+        self.assertIsNone(self.host.live.error)
+        with patch("ui.legacy_actions_port_090.choose_profile") as choose:
+            with patch("ui.legacy_actions_port_090.messagebox.showwarning"):
+                self.host.shell.profile_button.invoke()
+                choose.assert_not_called()
+        self.assertEqual(self.store.active().profile_id,self.a.profile_id)
+        self.host.stop_live()
+        self.assertIsNone(self.host.live)
+        self.assertIsNone(self.host.context.archive.db)
+        with patch("ui.legacy_actions_port_090.choose_profile",
+                   side_effect=lambda *a,**kw:self.store.choose(self.b.profile_id)):
+            self.host.shell.profile_button.invoke()
+        self.assertEqual(self.host.context.identity.profile_id,
+                         self.b.profile_id)
+        self.assertEqual(self.store.sessions(self.b.profile_id),[])
 
     def test_active_writer_blocks_modal_and_preserves_old_owner(self):
         from unittest.mock import Mock
