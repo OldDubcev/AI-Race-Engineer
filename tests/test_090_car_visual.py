@@ -47,6 +47,11 @@ class CarTkTests(unittest.TestCase):
         self.root.update()
         view._draw()
         self.assertEqual(set(view._hit_regions), {"ПЛ", "ПП", "ЗЛ", "ЗП"})
+        self.assertEqual(set(view._wheel_regions), {"ПЛ", "ПП", "ЗЛ", "ЗП"})
+        for label, (left, top, right, bottom) in view._wheel_regions.items():
+            view._click_wheel(type("Event", (), {
+                "x": (left+right)/2, "y": (top+bottom)/2})())
+            self.assertEqual(view.focused_wheel, label)
         for label, (left, top, right, bottom) in view._hit_regions.items():
             view._click_wheel(type("Event", (), {
                 "x": (left + right)/2, "y": (top + bottom)/2})())
