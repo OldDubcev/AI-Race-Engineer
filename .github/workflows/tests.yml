@@ -28,7 +28,7 @@ jobs:
           python-version: '3.11'
       - name: Install updater cryptography dependency
         run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
-      - run: python -m compileall -q updater tests
+      - run: python -m compileall -q app ci updater tests
       - run: python -m unittest discover -s tests -v
 
   portable-exe-pr:
@@ -116,6 +116,33 @@ jobs:
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite')) {
             throw 'Test runner touched pilot data'
           }
+      - name: Build and smoke-check ARE 0.9 visual preview (when 0.9 PR is release-ready)
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'feature/are-090')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Strictly fails if either original approved PNG is absent or modified.
+          python ci/build_windows_preview_090.py
+          if ($LASTEXITCODE -ne 0) { throw '0.9 preview packaging failed' }
+          $path = 'out/windows-preview-090/dist/AI Race Engineer 0.9 Preview'
+          $exe = Join-Path $path 'AI Race Engineer 0.9 Preview.exe'
+          if (-not (Test-Path $exe)) { throw '0.9 preview executable missing' }
+          $root = (Resolve-Path $path).Path
+          $car = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter 'car-top.png')
+          $hud = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter 'hud-radar.png')
+          if ($car.Count -ne 1 -or $hud.Count -ne 1) {
+            throw '0.9 EXE must embed exactly one verified copy of each PNG'
+          }
+          $check = Start-Process -FilePath (Resolve-Path $exe).Path -ArgumentList '--help' -PassThru
+          try {
+            if (-not $check.WaitForExit(30000)) {
+              throw 'Frozen 0.9 CLI smoke timed out'
+            }
+            if ($check.ExitCode -ne 0) { throw 'Frozen 0.9 CLI smoke failed' }
+          } finally {
+            if (-not $check.HasExited) { Stop-Process -Id $check.Id -Force -ErrorAction SilentlyContinue }
+          }
+
       - name: Smoke-test frozen EXE
         shell: pwsh
         run: |
