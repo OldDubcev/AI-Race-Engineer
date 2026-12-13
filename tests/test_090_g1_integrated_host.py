@@ -124,6 +124,27 @@ class G1IntegratedWindowsTests(unittest.TestCase):
                          self.b.profile_id)
         self.assertEqual(self.store.sessions(self.b.profile_id),[])
 
+    def test_unjoined_udp_worker_never_triggers_cross_thread_archive_close(self):
+        # If the host's network worker refuses to join, its Archive must
+        # stay open rather than being closed by the Tk cleanup loop.
+        packet=bytearray(32)
+        packet[7:15]=bytes.fromhex("0102030405060708")
+        self.host.context.archive.add(bytes(packet),1.0)
+        original_archive=self.host.context.archive
+        from unittest.mock import Mock
+        refusing=Mock()
+        refusing.close.side_effect=RuntimeError("worker still alive")
+        self.host.live=refusing
+        with self.assertRaisesRegex(RuntimeError,"worker still alive"):
+            self.host.close()
+        self.assertIs(original_archive,self.host.context.archive)
+        self.assertIsNotNone(original_archive.db)
+        self.assertFalse(self.host.context._closed)
+        self.assertFalse(self.host._closed)
+        refusing.close.side_effect=None
+        self.host.close()
+        self.assertIsNone(original_archive.db)
+
     def test_active_writer_blocks_modal_and_preserves_old_owner(self):
         from unittest.mock import Mock
         # Use real Archive writer in the GUI context, not a fake flag.
