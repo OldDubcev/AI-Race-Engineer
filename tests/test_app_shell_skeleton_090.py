@@ -26,8 +26,9 @@ class AppShellSkeletonTests(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)))
         self.assertTrue({"overview", "peloton", "pace",
                          "replay", "profiles", "diagnostics"} <= set(keys))
-        self.assertEqual(keys[0], "overview")
-        self.assertEqual(dict(SECTIONS)["overview"], "LIVE")
+        self.assertEqual(keys[:2], ["live_race","overview"])
+        self.assertEqual(dict(SECTIONS)["live_race"], "LIVE RACE")
+        self.assertEqual(dict(SECTIONS)["overview"], "Обзор")
         self.assertNotIn("compare", keys)
 
     def test_new_renderer_can_register_without_changing_shell(self):
