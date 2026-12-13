@@ -54,6 +54,7 @@ class CarSchematic090(tk.Canvas):
         self.focused_wheel = None
         self.on_selection = None
         self._hit_regions = {}
+        self._wheel_regions = {}
         self._car_asset = None
         self._car_photo = None
         self._photo_size = None
@@ -116,7 +117,8 @@ class CarSchematic090(tk.Canvas):
             self._draw()
 
     def _click_wheel(self, event):
-        for label, (left, top, right, bottom) in self._hit_regions.items():
+        for label, (left, top, right, bottom) in {
+                **self._hit_regions, **self._wheel_regions}.items():
             if left <= event.x <= right and top <= event.y <= bottom:
                 self.select_wheel(label)
                 if callable(self.on_selection):
@@ -133,6 +135,7 @@ class CarSchematic090(tk.Canvas):
     def _draw(self):
         self.delete("all")
         self._hit_regions.clear()
+        self._wheel_regions.clear()
         width, height = self.winfo_width(), self.winfo_height()
         if width < 280 or height < 300:
             return
@@ -261,3 +264,8 @@ class CarSchematic090(tk.Canvas):
                  fill=CYAN if active else "#39aaca", width=2 if active else 1)
             oval(wheel_x, wheel_y, 4 if active else 3,
                  4 if active else 3, fill=CYAN, outline="")
+            # Clickable tire area on the car graphic as well as the callout.
+            cx, cy = point(wheel_x, wheel_y)
+            self._wheel_regions[info["label"]] = (
+                cx - 35*scale, cy - 68*scale,
+                cx + 35*scale, cy + 68*scale)
