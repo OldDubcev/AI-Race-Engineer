@@ -34,9 +34,16 @@ class ProductionLive090:
                 store=self.context.store,
                 identity=self.context.identity,
                 archive=self.context.archive)
+            # Callback runs on receiver's single writer thread AFTER the
+            # packet has updated LiveAccumulator090. The deep-copy snapshot
+            # is the same verified model used by visible LIVE screens.
+            # Do not let the Tk thread access Archive or write SQLite.
+            def receive_and_record(packet, now):
+                return self.sink.accept(
+                    packet, now, snapshot=self.receiver.latest())
             self.receiver=self.receiver_factory(
                 host=self.host,port=self.port,
-                on_valid_packet=self.sink.accept,
+                on_valid_packet=receive_and_record,
                 on_receiver_stopped=self.sink.close)
             self.receiver.start()
         except BaseException:
