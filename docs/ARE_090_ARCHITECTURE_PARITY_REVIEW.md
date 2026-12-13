@@ -1,0 +1,108 @@
+# AI Race Engineer — архитектурная ревизия и гарантия функциональной преемственности v0.8.4 → v0.9.0
+
+**Дата:** 13.12.2026 · **Статус:** AS-IS подтверждён по исходникам `v0.8.4`, TO-BE является проектным решением, **не реализован полностью**.
+**Owner:** архитектура v0.9.0 · **Release blocker:** [#82](https://github.com/OldDubcev/AI-Race-Engineer/issues/82) · **UI:** [#80](https://github.com/OldDubcev/AI-Race-Engineer/issues/80) · **Архитектурный аудит:** [#34](https://github.com/OldDubcev/AI-Race-Engineer/issues/34).
+**Обязательное правило:** v0.9.0 — развитие существующего продукта, а НЕ независимая программа, даже если отдельно собранный 0.9 Preview успешно принимает UDP.
+
+## 1. Два разных runtime — причина регрессии
+
+| | Производственное приложение `v0.8.4` | Изолированный `0.9-dev Preview` |
+|---|---|---|
+| Entry point | `app/race.py` | `ci/preview_live_090.py` |
+| События UDP F1 25 | `decode()/field_packet()`, `tick()`, LIVE | `live_protocol_090.py` + `live_service_090.py` |
+| Identity | `profiles.ProfileStore`, `ui.onboarding.choose_profile` | намеренно не открывает ProfileStore |
+| Запись и владение сессией | `replay.Archive` + `ProfileStore.register_recording` | запись отсутствует |
+| Replay | `replay.load(clean=True)`, full library/player/bookmarks | отдельные opt-in read-only эксперименты, НЕ единый production host |
+| Стратегия | `strategy.analyse/assess` | не подключена в live preview |
+| Сообщение об ошибке | `ui.bug_report.show_report_dialog` + `bug_reports` | не подключено |
+| Shell | старый Tk notebook + рабочие callbacks | `ui.app_shell_090.AppShell090` + экранные фабрики |
+| Дистрибуция | `client/manager.py`, `launcher_host.py`, `update_center.py`, подписанные bundles | **unsigned** `ci/build_windows_preview_090.py`, не production update |
+
+По исходнику `app/race.py` **замена** entry point на `ci/preview_live_090.py` означает потерю прикладных callbacks, поскольку второй entry point физически не импортирует storage и ProfileStore. Это не удаление исходных модулей v0.8.4, но это **недопустимый регресс**, если публиковать Preview как 0.9.0.
+
+## 2. Проверенная инвентаризация реального v0.8.4
+
+Состояния: **AS-IS** = функция подтверждена исходником тега `v0.8.4` (не заявляется новый пользовательский e2e PASS); **0.9 Preview** = реально доступна в демке; **BLOCKED** = production-интеграция для v0.9.0 не подтверждена.
+
+| ID | Возможность v0.8.4 и исходник | Проверенное поведение/инвариант | Состояние в 0.9 Preview | Ответственный адаптер/тест на будущее |
+|---|---|---|---|---|
+| P01 | Профили: `profiles.ProfileStore`, `ui/onboarding.py`, `race.py:select_identity` | Создать, выбрать, редактировать, удалить/восстановить; отдельный инженер, память и владелец архива. **Во время активной записи профиль не менять.** | **BLOCKED** | `ProfileSessionPort`; 2 профиля, запись и переключение |
+| P02 | Перенос/Legacy: `profile_portability.py`, `ui/profile_transfer.py` | ZIP export/import, preserve/copy/merge, транзакции, SHA-256, закрепление/открепление Legacy без перезаписи чужого файла | **BLOCKED** | неизменные сервисы; реальные временные SQLite и ZIP |
+| P03 | Приём PS5 UDP: `race.py:decode,field_packet,tick` | Разбор F1 packets, источник/валидность/потеря сигнала, сессия/пилот | **Частично** новый UDP-поток, не production host | Source adapter, замер и side-by-side signed fixture |
+| P04 | Запись: `replay.Archive`, `register_recording`, `tick` | RAW packets + snapshots, строгая привязка ownership; ошибка привязки **останавливает запись/UDP**, а не смешивает данные | **BLOCKED** | Recording coordinator + fail-closed tests |
+| P05 | Replay: `replay.py`, `race.py:open_replay/seek/play/live` | Очистка Flashback, таймлайн, скорость ×1/2/5/10, прыжки, LIVE ↔ Replay | **Частично** read-only preview в иных ветках, не интегрирован | ReplayPort, стабильный owner context |
+| P06 | Replay library/bookmarks: `race.py:refresh_bookmarks`, `bookmarks.py` | только разрешённые записи профиля и допустимые Legacy, добавление/переименование/удаление закладок | **BLOCKED** | ownership + bookmark regressions |
+| P07 | Export Replay / Legacy: `race.py:export/profile_export/profile_import` | выбранная запись, атомарный ZIP, отдельный legacy импорт/экспорт, тяжёлые операции в worker | **BLOCKED** | безопасные service callbacks, large ZIP |
+| P08 | Пелотон: `race.py` Treeview + `field_packet` | позиция/имена/круг/интервалы/смеси; явное выделение своего болида | **Частично** обновляемый пелотон, UI-контраст/шапка регресс | улучшить тему и parity e2e |
+| P09 | Состояние машины/аналитика: `race.py`, `strategy.py` | повреждения, телеметрия, последний завершённый круг, оценка стратегии, никакой выдуманной уверенности | **Частично / BLOCKED** | адаптер `StrategySnapshot` |
+| P10 | Баг-репорты: `ui/bug_report.py`, `bug_reports.py`, `diagnostics.py`, `screenshots.py` | кнопка, локальная очередь, опциональная диагностика, вложения, подтверждаемая отправка в закрытый GitHub; никаких скрытых передач | **BLOCKED** | `FeedbackPort`; offline queue, consent, retry |
+| P11 | Устойчивый lifecycle Tk: `race.py:close`, `ui/profile_transfer.py` | закрытие сокета/архива, отмена фоновых операций, без утечки SQLite | **Частично** новый Preview shutdown | lifetime stress tests |
+| P12 | Доставка: `client/launcher_host.py`, `manager.py`, `update_center.py`, `update_crypto.py` | signed bundle, проверки подписи, установка, rollback, migration, ярлыки | **BLOCKED** | frozen full build + upgrade/rollback matrix |
+| P13 | Сохранность данных: `app/storage.py`, `profiles.py`, `replay.py` | `%LOCALAPPDATA%/AI Race Engineer/Data`, неизменность старых SQLite и ZIP, profile_id ownership | **Не тестировалась в 0.9 EXE** | копия данных с хешами до/после |
+| P14 | UI feedback/status + контекст пилота: `ui/theme.py:header`, `race.py` | кто пилот/инженер; кнопка смены; статус LIVE/REPLAY/пауза | **BLOCKED** кнопки не подключены | production shell port + UI QA |
+| P15 | Средства тестирования и наблюдения: `qol.py`, `diagnostics.py`, `ci/build_windows_exe.py` | показатели UDP health, отчёты, Windows portable healthcheck | **Частично** собственный smoke 0.9 Preview | production smoke + migration |
+| P16 | Новые 0.9 возможности (НЕ замена v0.8): `ui/car_schematic_090.py`, `live_screens_090.py`, `lap_analytics.py`, `lap_comparison.py` | болид/HUD, интерактивный пелотон, независимые аналитические функции | **В Preview**; функциональные порты ещё не подключены | сохранить компоненты, API contracts |
+
+Границы проверки: это инвентаризация обнаруженных возможностей по исходникам, не исчерпывающий E2E-аудит каждого состояния. До выпуска нужно дополнить полную матрицу фактическими проходами на Windows + PS5 + старом Data/.
+
+## 3. Архитектурное решение ADR-090-001 (TO-BE)
+
+```mermaid
+flowchart TD
+    E["Windows launcher / signed update"] --> H["ARE 0.9 production application host"]
+    H --> S["AppShell090 — view only / navigation"]
+    H --> C["Application context: active profile, session, source"]
+    H --> P["ProfileSessionPort"]
+    H --> R["RecordingReplayPort"]
+    H --> F["FeedbackPort"]
+    H --> T["TelemetryPort"]
+    H --> A["AnalysisPort"]
+    P --> PS["v0.8.4 profiles.ProfileStore + onboarding"]
+    R --> RP["v0.8.4 replay.Archive/load + bookmarks"]
+    F --> BR["v0.8.4 bug_reports + diagnostics + UI"]
+    T --> UDP["validated UDP decoder/receiver, one port owner"]
+    A --> ST["v0.8.4 strategy + 0.9 pure analytics"]
+    S --> V["0.9 UI widgets: Race Control car/HUD, Peloton, Replay"]
+    C --> V
+```
+
+**Принципы, обязательные для реализации:**
+1. **ONE production entrypoint, ONE active ProfileStore, ONE telemetry receiver, ONE recording coordinator.** `ci/preview_live_090.py` остаётся только QA-приложением и никогда не подменяет production host.
+2. **Views are passive.** Canvas, Treeview и другие экраны получают immutable/copy snapshots и явные callbacks от host; никаких собственных socket, SQLite, GitHub CLI внутри view.
+3. **Стабильный контекст владельца.** Identity связывается с записью до первого сохранённого пакета. Смена профиля при активной записи запрещена. При успешной смене обнуляем старые live/replay/analysis snapshots и подписки.
+4. **Повторно использовать рабочие модули.** Первые адаптеры оборачивают `ProfileStore`, `choose_profile`, `show_report_dialog`, `Archive`, `load(clean=True)`, `bookmarks`, `strategy`; не писать второй набор storage/replay.
+5. **Explicit capabilities.** В v0.9 кнопки «Сменить профиль»/«Сообщить об ошибке» показывать **только с реально подключённым callback**, и никаких заглушек в production. READ-ONLY Preview маркируется отдельно и не объявляется полным релизом.
+6. **Single source of truth for telemetry.** Новый `LiveAccumulator090` и существующий `race.decode` должны пройти fixture parity, иначе не заменять production decoder. Реальные пакеты и синтетика имеют разные метки происхождения.
+7. **No silent data migration.** Любая схема обновления Data/ — отдельный подписанный, обратимо-тестируемый этап с backup и отказом при неизвестной схеме; ZIP/SQLite старых профилей неизменны.
+8. **Модульная навигация.** `SectionRegistry090` используется для новых страниц без правок монолита; старые пользовательские сценарии мигрируют по одному с реальными host callbacks.
+9. **Compatibility/Release gate.** Windows 11 manual app, live UDP, Replay, ProfileStore, feedback, signed launcher update+rollback, old data hashes and full CI. Изолированные 434+ unit или preview EXE недостаточны.
+
+## 4. Реальный маршрут внедрения (release gates)
+
+| Gate | Изменение | Условие приёмки |
+|---|---|---|
+| G0 — Snapshot | Снимок стабильного тега `v0.8.4` + production host paths + matrix P01–P16 | документирован, релиз остаётся нетронут |
+| G1 — Host boundary | `app_host_090` на базе текущей production функции; не запускать второй recorder; callback ports для профилей/ошибок | обе кнопки реально работают с постоянным хранилищем; два профиля на временном Data |
+| G2 — LIVE+record | Новая 0.9 визуализация подключена к единому валидированному LIVE и архивированию | PS5/симуляция, один socket, запись+потеря сигнала+ошибка ownership |
+| G3 — Replay+Strategy | Существующий Replay, закладки, экспорт/импорт и стратегия доступны из новой навигации | profile ownership, flashback, seek, 1/2/5/10, LIVE→Replay→LIVE |
+| G4 — UX | Плотность Race Control + premium dark Peloton не хуже 0.8.4, визуальный эталон принят пользователем | Windows 100/125/150% DPI, resize, 20 строк, LIVE |
+| G5 — Distribution | signed full app, Launcher upgrade/rollback, no user Data mutations, read-only smoke | verified whole-app EXE and user approval |
+
+Ни один Gate не может быть отмечен PASS без конкретных тестов и демонстрации; сначала G1–G3, а затем G4–G5. Если G0 выявляет отсутствующие функции, расширить матрицу, не допуская удаления из roadmap.
+
+## 5. PR и ответственность
+
+- [#67](https://github.com/OldDubcev/AI-Race-Engineer/pull/67): `integration/are-090-release-candidate` → `main` — **замороженный релизный гейт, НЕ merge**; не содержит полного latest UI/LIVE.
+- [#81](https://github.com/OldDubcev/AI-Race-Engineer/pull/81): `feature/are-090-race-control-peloton-fidelity` → `feature/are-090-simulated-udp` — **не production**; содержит нынешний рабочий компонент Race Control/Peloton и тесты.
+- [#82](https://github.com/OldDubcev/AI-Race-Engineer/issues/82): canonical parity blocker; [#80](https://github.com/OldDubcev/AI-Race-Engineer/issues/80): UX/design blocker.
+- Все исторические stacked PR и базовые отдельные инициативы описаны в `docs/ARE_090_PR_PORTFOLIO.md`. **Не merge в main, не тегировать релиз, не загружать новых EXE пользователю во время сбора багов.**
+
+## 6. Повторно используемые модули без переписывания
+
+**Оставляем бизнес-логику:** `app/profiles.py`, `app/profile_portability.py`, `app/replay.py`, `app/storage.py`, `app/bookmarks.py`, `app/strategy.py`, `app/bug_reports.py`, `app/diagnostics.py`, `app/screenshots.py`, `app/session_metadata.py`, `client/update_crypto.py`, `client/update_center.py`, `client/launcher_host.py`, `client/manager.py`. Сохраняем их API и регрессии, меняем только при доказанном дефекте и отдельном тесте.
+
+**Рефакторим на границе ответственности:** `app/race.py` сейчас одновременно содержит Tk UI, socket UDP, recorder, Replay, source/identity lifecycle и стратегию (проверено: ~594 строк). В v0.9 выносится orchestration в host/ports **поэтапно**, без удаления поведения; legacy race.py остаётся golden reference.
+
+**Мигрируем только визуальный слой:** `app/ui/app_shell_090.py`, `app/ui/car_schematic_090.py`, `app/ui/live_screens_090.py`, `app/ui/section_registry_090.py`, `assets/`. Цвета и контраст Пелотона должны учитывать Tk `ttk.Style` родительской темы; на Windows header сейчас белый (доказано пользовательским скриншотом).
+
+**Не утверждаем до дополнительного аудита:** эквивалентность обоих UDP-декодеров, performance improvement Replay, полностью рабочий профильно-зависимый Replay в production 0.9, безошибочный Launcher 0.9. Для них нужны новые fixture и integration tests.
