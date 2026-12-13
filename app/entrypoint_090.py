@@ -20,9 +20,20 @@ def parse_args(argv=None):
                         help="Explicit G1 offline acceptance mode, NOT a release")
     parser.add_argument("--data-root", type=Path,
                         help="Explicit existing QA directory, never default user Data")
+    parser.add_argument("--g2-live", action="store_true",
+                        help="Explicit G2 QA UDP + actual original recording")
+    parser.add_argument("--bind", default="127.0.0.1",
+                        choices=("127.0.0.1", "0.0.0.0"),
+                        help="Loopback QA by default; 0.0.0.0 enables PS5 LAN")
+    parser.add_argument("--port", type=int, default=20777,
+                        help="UDP port for isolated QA, default F1 25 20777")
     args = parser.parse_args(argv)
     if not args.g1_acceptance or args.data_root is None:
         parser.error("G1 requires --g1-acceptance and --data-root")
+    if not 1 <= args.port <= 65535:
+        parser.error("UDP port must be 1..65535")
+    if args.bind != "127.0.0.1" and not args.g2_live:
+        parser.error("--bind 0.0.0.0 requires --g2-live")
     if not args.data_root.is_dir() or args.data_root.is_symlink():
         parser.error("--data-root must be an existing safe QA directory")
     folder = args.data_root.resolve(strict=True)
@@ -85,6 +96,11 @@ def run(argv=None, *, root_factory=tk.Tk):
             return 0
         host = G1IntegratedHost090(root, store=store, identity=identity)
         root.protocol("WM_DELETE_WINDOW", stop)
+        if args.g2_live:
+            # One receiver/Archive writer under the same authoritative G1
+            # context. Explicit opt-in; G1 starts offline by default.
+            host.start_live(host=args.bind, port=args.port)
+            root.title("ARE v0.9.0-dev · G2 LIVE QA · НЕ РЕЛИЗ")
         root.deiconify()
         root.mainloop()
         return 0
