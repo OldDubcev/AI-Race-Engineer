@@ -29,23 +29,22 @@ class ProductionLive090:
         if self._closed or self._started:
             raise RuntimeError("LIVE already started or closed")
         self._started=True
-        self.sink=RecordingSink090(
-            store=self.context.store,
-            identity=self.context.identity,
-            archive=self.context.archive)
         try:
+            self.sink=RecordingSink090(
+                store=self.context.store,
+                identity=self.context.identity,
+                archive=self.context.archive)
             self.receiver=self.receiver_factory(
                 host=self.host,port=self.port,
                 on_valid_packet=self.sink.accept)
             self.receiver.start()
         except BaseException:
-            # Release the session on failure to bind/start; never retain an
-            # orphan SQLite writer or a phantom recording capability.
+            # If shutdown cannot join a worker, never close its SQLite
+            # connection concurrently; escalate to host fail-closed state.
             self._closed=True
-            try:
-                if self.receiver is not None:
-                    self.receiver.close()
-            finally:
+            if self.receiver is not None:
+                self.receiver.close()
+            if self.sink is not None:
                 self.sink.close()
             raise
 
@@ -63,13 +62,12 @@ class ProductionLive090:
     def stop(self):
         if self._closed:
             return
+        # join UDP worker BEFORE shutting down its SQLite connection.
+        # If join fails, retain Archive and allow host to retry shutdown.
+        if self.receiver is not None:
+            self.receiver.close()
+        if self.sink is not None:
+            self.sink.close()
         self._closed=True
-        try:
-            # join UDP worker BEFORE shutting down its SQLite connection.
-            if self.receiver is not None:
-                self.receiver.close()
-        finally:
-            if self.sink is not None:
-                self.sink.close()
 
     close=stop
