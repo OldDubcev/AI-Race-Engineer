@@ -13,7 +13,10 @@ from ui.layout_contract import SECTIONS
 from ui.section_registry_090 import (Section090, SectionRegistry090,
                                      screen_factory, ICONS)
 
-APPROVED_NAV = ("overview", "pace", "compare", "debrief",
+# LIVE is the first section; lap A/B compare is postponed to Analytics.
+# Keep the stable 'overview' section ID so feature screen registrations and
+# existing extensions are backwards-compatible.
+APPROVED_NAV = ("overview", "pace", "debrief",
                 "tyres", "replay", "profiles")
 
 
