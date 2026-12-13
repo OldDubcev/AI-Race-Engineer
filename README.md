@@ -1,3 +1,13 @@
+## G2 QA — готова отдельная portable Windows-сборка для реальной PS5 (13.12.2026)
+
+**ТЕСТОВЫЙ АРТЕФАКТ, НЕ РЕЛИЗ И НЕ ОБНОВЛЕНИЕ.** GitHub Actions [G2 QA Windows bundle #49139731268](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49139731268) собрал `AI Race Engineer G2 QA.exe` с оригинальным `ProfileStore`/`Archive`, новым Race Control и отдельными кнопками **«Завершить запись»**, **«Возобновить LIVE»**, **«Папка QA-записей»**. [Скачать ZIP артефакт 16686488029](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49139731268/artifacts/16686488029) (нужно войти в GitHub; хранение до 27.12.2026). ZIP нужно распаковать полностью: запуск EXE не требует Python, не меняет Launcher, не использует оригинальную `Data/`. Тестовые пилоты/архивы сохраняются в `%LOCALAPPDATA%\\AI Race Engineer G2 QA\\AI Race Engineer\\Data`. Первый запуск через стандартный профильный мастер v0.8.4. По умолчанию слушает `0.0.0.0:20777` для PS5 в той же LAN. Для синтетического теста `--loopback`; скрытый `--ci-smoke` допускается только при GitHub Actions.
+
+**Проверка настоящего frozen EXE:** CI открыл не Preview, а **упакованный G2 QA EXE** в Windows, создал профиль и реестр в изолированном `LOCALAPPDATA`, отправил локальный синтетический F1 2026 UDP, завершил программу настоящим `WM_CLOSE` и прочитал сохранённую оригинальную SQLite: **144 RAW-пакета, 4 Replay snapshots, `PRAGMA integrity_check = ok`**, а прежняя Data не появилась. [Полный regression #49139731256](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49139731256) зелёный на Windows и Linux. Физическая PS5 **НЕ тестировалась**, для этого нужен локальный запуск.
+
+**14 пошаговых тест-кейсов, инструкции настройки PS5, ожидаемые результаты и шаблон отчёта:** [docs/ARE_090_G2_QA_TEST_PLAN.md](docs/ARE_090_G2_QA_TEST_PLAN.md). Требуется hardware sign-off от пользователя, прежде чем закрыть G2; не трактовать успешный CI как аппаратную приёмку и не публиковать 0.9.0. Артефакт **unsigned**: не отключать Windows Security и загружать только из указанного GitHub Actions репозитория.
+
+---
+
 ## G2 resilience gate — итог автоматической проверки (13.12.2026)
 
 **G2 automatic/integration gate: PASS, hardware gate: PENDING.** На одной тестовой ветке (без изменения `main`/v0.8.4) проверены: LIVE → исходный `ProfileStore` → `Archive.add/Archive.snapshot` → оригинальный `replay.load(clean=False)`, все официальные RAW-типы 2026, сохранение события FLBK, один UDP-приёмник, восстановление после потери сигнала с очисткой устаревших показаний HUD, повторный запуск после занятого UDP-порта, принудительное изменение владельца посреди сессии, отказ регистрации SQLite и несколько последовательных циклов старта/остановки. Все данные тестов размещаются только во временных каталогах.
