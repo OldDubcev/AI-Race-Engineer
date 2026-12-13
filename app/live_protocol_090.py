@@ -17,6 +17,15 @@ from session_metadata import from_packet as session_from_packet
 EXPECTED = {1: 926, 2: 1399, 4: 1470, 6: 1448, 7: 1445, 10: 1133}
 VALID_PACKET_IDS = frozenset(EXPECTED)
 
+# F1 25: 2026 Season Pack UDP spec. All official raw packet types must
+# survive recording even when only a subset drives the real-time dashboard.
+# https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347
+RAW_PACKET_SIZES = {
+    0: 1325, 1: 926, 2: 1399, 3: 45, 4: 1470, 5: 1233,
+    6: 1448, 7: 1445, 8: 1134, 9: 1062, 10: 1133,
+    11: 1460, 12: 231, 13: 273, 14: 104, 15: 1231, 16: 269,
+}
+
 
 def is_recordable_event_packet(packet):
     """Allow a real F1 event packet into the original raw replay archive.
@@ -25,7 +34,7 @@ def is_recordable_event_packet(packet):
     boundaries used by the original v0.8.4 Replay. It does NOT generate
     dashboard fields or a fabricated LIVE snapshot.
     """
-    if (not isinstance(packet, bytes) or not 33 <= len(packet) <= 256
+    if (not isinstance(packet, bytes) or len(packet) != RAW_PACKET_SIZES[3]
             or packet[:2] != b"\xea\x07" or packet[5] != 1
             or packet[6] != 3 or packet[27] >= 24
             or not any(packet[7:15])):
@@ -38,6 +47,24 @@ def is_recordable_event_packet(packet):
     # Other valid F1 event codes are ignored by current dashboards.
     # Do not silently drop event packets from the RAW archival stream.
     return all(65 <= byte <= 90 for byte in event)
+
+
+
+def is_recordable_raw_packet(packet):
+    """Preserve every valid 2026 packet for the ORIGINAL raw archive.
+
+    A deliberate superset of decode_packet(): all 0..16 packet IDs are
+    accepted at exact specification sizes, but unparsed IDs NEVER feed
+    dashboard metrics. Event payloads are validated separately.
+    """
+    if (not isinstance(packet, bytes) or len(packet) < 29
+            or packet[:2] != b"\xea\x07" or packet[5] != 1
+            or packet[27] >= 24 or not any(packet[7:15])
+            or len(packet) != RAW_PACKET_SIZES.get(packet[6])):
+        return False
+    if packet[6] == 3:
+        return is_recordable_event_packet(packet)
+    return True
 
 
 def decode_packet(packet):
