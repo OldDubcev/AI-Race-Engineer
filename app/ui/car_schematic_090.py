@@ -134,8 +134,11 @@ class CarSchematic090(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        self._hit_regions.clear()
-        self._wheel_regions.clear()
+        # Replace hit-region maps instead of clearing them in place. GUI tests
+        # and event consumers can hold a previous layout snapshot while a
+        # click triggers a synchronous redraw.
+        self._hit_regions = {}
+        self._wheel_regions = {}
         width, height = self.winfo_width(), self.winfo_height()
         if width < 280 or height < 300:
             return
