@@ -75,7 +75,16 @@ class AppShell090(tk.Frame):
             fg=PALETTE["muted"], bg=PALETTE["surface"],
             font=("Segoe UI", 10), padx=4, pady=9)
         self.top_status.pack(side="left", padx=(0, 13))
-        tk.Frame(self, bg=PALETTE["divider"], height=1).pack(fill="x")
+        # Production-only legacy capabilities are mounted by the real
+        # application host. The read-only UDP Preview deliberately has no
+        # ProfileStore/feedback port, so it must not display dead buttons.
+        self._production_actions = None
+        self.identity_bar = None
+        self.identity_text = None
+        self.profile_button = None
+        self.report_button = None
+        self._top_divider = tk.Frame(self, bg=PALETTE["divider"], height=1)
+        self._top_divider.pack(fill="x")
 
         work = tk.Frame(self, bg=PALETTE["canvas"])
         work.pack(fill="both", expand=True)
@@ -98,6 +107,61 @@ class AppShell090(tk.Frame):
         self.footer.pack(fill="x", padx=16, pady=(0, 7))
         self.main_area.bind("<Configure>", self._on_main_resize)
         self.select(self.sections[0][0])
+
+    def install_production_actions(self, *, pilot, engineer,
+                                   on_change_profile, on_report_bug):
+        """Mount real v0.8.4-compatible commands supplied by the production host.
+
+        This does NOT open ProfileStore, upload issues, or start LIVE on its
+        own. An isolated Preview cannot pretend to support these actions.
+        Calling twice is an error, preventing duplicate toolbar controls.
+        """
+        if self._production_actions is not None:
+            raise RuntimeError("Production actions already installed")
+        if not callable(on_change_profile) or not callable(on_report_bug):
+            raise TypeError("Both production commands must be callable")
+        if not isinstance(pilot, str) or not pilot.strip():
+            raise ValueError("Missing pilot identity")
+        if not isinstance(engineer, str) or not engineer.strip():
+            raise ValueError("Missing engineer identity")
+        self._production_actions = (on_change_profile, on_report_bug)
+        ribbon = tk.Frame(self, bg=PALETTE["surface"], height=46)
+        ribbon.pack(before=self._top_divider, fill="x")
+        ribbon.pack_propagate(False)
+        identity = tk.Label(
+            ribbon, text=f"ПИЛОТ  {pilot}    /    ИНЖЕНЕР  {engineer}",
+            bg=PALETTE["surface"], fg=PALETTE["text"],
+            font=("Segoe UI", 10, "bold"), anchor="w")
+        identity.pack(side="left", fill="x", expand=True, padx=20)
+        report = tk.Button(
+            ribbon, text="Сообщить об ошибке", command=on_report_bug,
+            bg=PALETTE["surface_raised"], fg=PALETTE["text"],
+            activebackground=PALETTE["accent_soft"],
+            activeforeground=PALETTE["text"], relief="flat",
+            font=("Segoe UI", 10, "bold"), padx=12)
+        report.pack(side="right", padx=(4, 16), pady=7)
+        switch = tk.Button(
+            ribbon, text="Сменить профиль", command=on_change_profile,
+            bg=PALETTE["surface_raised"], fg=PALETTE["text"],
+            activebackground=PALETTE["accent_soft"],
+            activeforeground=PALETTE["text"], relief="flat",
+            font=("Segoe UI", 10, "bold"), padx=12)
+        switch.pack(side="right", padx=4, pady=7)
+        self.identity_bar = ribbon
+        self.identity_text = identity
+        self.profile_button = switch
+        self.report_button = report
+
+    def update_production_identity(self, *, pilot, engineer):
+        """Only host-confirmed identity changes may update the ribbon."""
+        if self._production_actions is None:
+            raise RuntimeError("Production identity port not installed")
+        if not isinstance(pilot, str) or not pilot.strip():
+            raise ValueError("Missing pilot identity")
+        if not isinstance(engineer, str) or not engineer.strip():
+            raise ValueError("Missing engineer identity")
+        self.identity_text.configure(
+            text=f"ПИЛОТ  {pilot}    /    ИНЖЕНЕР  {engineer}")
 
     def _mount_nav_section(self, key, title, icon_name):
         row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
