@@ -128,7 +128,8 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
         if args.g2_live:
             # One receiver/Archive writer under the same authoritative G1
             # context. Explicit opt-in; G1 starts offline by default.
-            host.start_live(host=args.bind, port=args.port)
+            host.start_live(host=args.bind, port=args.port,
+                            completed_only=qa_controls)
             root.title("ARE v0.9.0-dev · G2 LIVE QA · НЕ РЕЛИЗ")
         root.deiconify()
         root.mainloop()
