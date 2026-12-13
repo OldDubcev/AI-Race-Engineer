@@ -68,7 +68,7 @@ class G1IntegratedHost090:
             self.actions.before_profile_dialog = self._prepare_profile_dialog
             self.shell.set_source_status(
                 "G1 · рабочие профили / баг-репорты · UDP отключён")
-            self.shell.select("race_control")
+            self.shell.select("overview")
             self.screens.start()
         except BaseException:
             self.close()
@@ -166,7 +166,7 @@ class G1IntegratedHost090:
     def _reset_analysis(self):
         """Rebuild the view after verified source snapshot invalidation."""
         if self.shell is not None:
-            self.shell.select("race_control")
+            self.shell.select("overview")
 
     def close(self):
         if self._closed:
