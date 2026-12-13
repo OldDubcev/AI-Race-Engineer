@@ -10,6 +10,7 @@ from pathlib import Path
 
 from live_service_090 import LiveTelemetryService090
 from production_context_090 import ProductionContext090
+from production_live_090 import ProductionLive090
 from ui.app_shell_090 import AppShell090
 from ui.live_screens_090 import LiveScreens090
 from ui.owned_replay_host_090 import OwnedReplayHost090
@@ -41,6 +42,7 @@ class G1IntegratedHost090:
         self.replay = None
         self.context = None
         self.actions = None
+        self.live = None
         try:
             self.shell = AppShell090(
                 root, version=app_version + " · G1 ИНТЕГРАЦИЯ")
@@ -55,10 +57,13 @@ class G1IntegratedHost090:
             self.context = ProductionContext090(
                 store=store, identity=identity,
                 before_replay_change=self.replay.before_profile_change,
-                reset_live=self.service.invalidate,
+                reset_live=self._reset_live,
                 reset_analysis=self._reset_analysis)
             self.actions = self.context.mount_actions(
                 root=root, shell=self.shell, app_version=app_version)
+            # Original profile modal may re-enter Tk. No live receiver is
+            # permitted to run while choosing a different session owner.
+            self.actions.before_profile_dialog = self._prepare_profile_dialog
             self.shell.set_source_status(
                 "G1 · рабочие профили / баг-репорты · UDP отключён")
             self.shell.select("race_control")
@@ -82,6 +87,50 @@ class G1IntegratedHost090:
         except (OSError, RuntimeError):
             return None
 
+    def start_live(self, *, host="127.0.0.1", port=20777):
+        """Explicit G2 session launch. Does not alter G1 offline startup."""
+        if self._closed or self.context is None or self.context._failed:
+            raise RuntimeError("Host is closed or identity is unsafe")
+        if self.live is not None:
+            raise RuntimeError("LIVE already attached; stop before restarting")
+        live = ProductionLive090(
+            context=self.context, host=host, port=port)
+        try:
+            live.start()
+        except BaseException:
+            # ProductionLive cleans its own socket and writer on failure.
+            raise
+        self.live = live
+        self.screens.service = live
+        self.shell.set_source_status("LIVE · F1 25 · UDP " + str(port))
+        return live
+
+    def stop_live(self):
+        """Join writer before clearing LIVE; never close SQLite from Tk."""
+        if self.live is not None:
+            self.live.stop()
+            self.live = None
+        if self.screens is not None:
+            self.screens.service = self.service
+        if self.service is not None:
+            self.service.invalidate()
+        if self.shell is not None and not self._closed:
+            self.shell.set_source_status("LIVE отключён · запись завершена")
+
+    def _prepare_profile_dialog(self):
+        # LegacyActionsPort already refuses opening if Archive.db is active.
+        # When LIVE has started without packets, disconnect it to prevent
+        # a recording starting inside the original nested Tk modal.
+        if self.live is not None:
+            self.stop_live()
+        self.replay.before_profile_change()
+
+    def _reset_live(self):
+        if self.live is not None:
+            self.stop_live()
+        elif self.service is not None:
+            self.service.invalidate()
+
     def _reset_analysis(self):
         """Rebuild the view after verified source snapshot invalidation."""
         if self.shell is not None:
@@ -93,7 +142,7 @@ class G1IntegratedHost090:
         self._closed = True
         errors = []
         # Timers/workers first, Archive last. Keep operation idempotent.
-        for item in (self.screens, self.replay, self.service, self.context):
+        for item in (self.screens, self.replay, self.live, self.service, self.context):
             if item is not None:
                 try:
                     item.close()
