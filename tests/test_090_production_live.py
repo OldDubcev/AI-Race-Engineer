@@ -120,7 +120,10 @@ class LiveCompositionTests(unittest.TestCase):
         self.assertFalse(self.context.is_recording())
         owned=self.store.sessions(self.pilot.profile_id)
         path=self.store.data_root/owned[0][0]
-        with sqlite3.connect(path) as db:
+        # sqlite3's connection context manager commits but does NOT close:
+        # Windows locks the file until explicitly closed.
+        from contextlib import closing
+        with closing(sqlite3.connect(path)) as db:
             self.assertGreater(db.execute(
                 "SELECT count(*) FROM packets").fetchone()[0],0)
 
