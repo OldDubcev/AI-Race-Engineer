@@ -85,7 +85,7 @@ class LiveScreenTkTests(unittest.TestCase):
                     2:{"pos":1,"lap":5,"lastlap":92000}}})
         shell=AppShell090(self.root)
         host=LiveScreens090(shell,Service())
-        shell.select("overview")
+        shell.select("live_race")
         host._tick()
         race=next(w for w in shell.content.winfo_children()
                   if isinstance(w,RaceControl090))
