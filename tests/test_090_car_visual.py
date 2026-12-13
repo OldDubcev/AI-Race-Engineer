@@ -67,10 +67,15 @@ class CarTkTests(unittest.TestCase):
         view.render(state, simulated=True)
         self.assertIn("269", view.values["speed"][0].cget("text"))
         self.assertEqual(view.car_view.car["wear"], (13.1, 13.6, 12.1, 12.6))
+        self.assertIn("12.1", view.tyre_rows["ПЛ"][1].cget("text"))
+        self.assertIn("12.6", view.tyre_rows["ПП"][1].cget("text"))
+        view._on_wheel_focus("ПЛ")
+        self.assertEqual(view.car_view.focused_wheel, "ПЛ")
         self.assertIn("СИМУЛЯЦИЯ", view.state.cget("text"))
         view.render({"source":"unavailable"}, simulated=True)
         self.assertEqual(view.values["speed"][0].cget("text"), "—")
         self.assertEqual(view.car_view.car, {})
+        self.assertEqual(view.tyre_rows["ПЛ"][1].cget("text"), "—")
 
 
 if __name__ == "__main__":
