@@ -61,9 +61,37 @@ class CarSchematic090(tk.Canvas):
         self._hud_asset = None
         self._hud_photo = None
         self._hud_size = None
+        self._resize_after = None
         self._load_car_asset()
-        self.bind("<Configure>", lambda _: self._draw())
+        # Tk fires <Configure> for every pixel of a native window drag.
+        # Rendering a full RGBA car/HUD at each pixel blocks the Tk event
+        # loop and makes the window frame itself stutter on Windows.
+        self.bind("<Configure>", self._queue_resize)
+        self.bind("<Destroy>", self._cancel_resize)
         self.bind("<Button-1>", self._click_wheel)
+
+    RESIZE_SETTLE_MS = 140
+
+    def _queue_resize(self, _event=None):
+        """Coalesce resize storms into one expensive high-quality repaint."""
+        if self._resize_after is not None:
+            self.after_cancel(self._resize_after)
+        self._resize_after = self.after(self.RESIZE_SETTLE_MS, self._flush_resize)
+
+    def _flush_resize(self):
+        self._resize_after = None
+        self._draw()
+
+    def _cancel_resize(self, event=None):
+        # A child widget's destroy event must not cancel the parent Canvas.
+        if event is not None and event.widget is not self:
+            return
+        if self._resize_after is not None:
+            try:
+                self.after_cancel(self._resize_after)
+            except tk.TclError:
+                pass
+            self._resize_after = None
 
     def _load_car_asset(self):
         """Load bundled PNG layers, without any user/network path probing."""
@@ -114,7 +142,10 @@ class CarSchematic090(tk.Canvas):
         new_car = dict(car) if isinstance(car, dict) else {}
         if new_car != self.car:
             self.car = new_car
-            self._draw()
+            # Keep the latest telemetry while the user is resizing. Do not
+            # rebuild the image at each incoming UDP update mid-drag.
+            if self._resize_after is None:
+                self._draw()
 
     def _click_wheel(self, event):
         # Do not merge by label: card and wheel share the same logical
@@ -133,7 +164,8 @@ class CarSchematic090(tk.Canvas):
             raise ValueError("Неизвестное колесо")
         if label != self.focused_wheel:
             self.focused_wheel = label
-            self._draw()
+            if self._resize_after is None:
+                self._draw()
 
     def _draw(self):
         self.delete("all")
