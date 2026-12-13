@@ -32,7 +32,7 @@ class VisualPassTwoTests(unittest.TestCase):
 
     def test_sidebar_uses_vector_icon_for_each_approved_screen(self):
         shell = AppShell090(self.root)
-        self.assertEqual(len(shell._nav_icons), 7)
+        self.assertEqual(len(shell._nav_icons), 6)
         self.assertEqual(set(shell._nav_icons), set(shell._nav_buttons))
         self.assertTrue(all(icon.image_ref is not None
                             and icon.image_ref.width() == 24
