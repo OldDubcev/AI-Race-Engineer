@@ -274,8 +274,19 @@ class ReplayPlayerPanel090(tk.Frame):
                             self._timeline_draw()
                     self.scale.configure(to=max(0.001, duration))
                     self.play_button.configure(state="normal")
+                    timing = result.get("load_timings_ms")
+                    timing_text = ""
+                    if self.clean and timing:
+                        # Display only bounded elapsed timings, not a path or
+                        # session identifier. First-load user QA measures how
+                        # much of a slow Bahrain open is index vs event work.
+                        timing_text = (
+                            f" · загрузка {timing['total_ms'] / 1000:.1f} с"
+                            f" (индекс {timing['index_ms'] / 1000:.1f} с,"
+                            f" события {timing['events_ms'] / 1000:.1f} с)")
                     self.info.configure(
-                        text=f"00:00 / {_clock(duration)} · {result['count']:,} RAW-пакетов")
+                        text=f"00:00 / {_clock(duration)} · {result['count']:,} RAW-пакетов"
+                             + timing_text)
                 if "position" in result:
                     seconds = result["position"]
                     if self.clean:

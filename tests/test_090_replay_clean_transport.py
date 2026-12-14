@@ -106,6 +106,14 @@ class CleanReplayTransportTests(unittest.TestCase):
         self.assertEqual(result["count"], 5)
         self.assertEqual(result["flashbacks"], 1)
         self.assertEqual(result["duration"], 3.0)
+        timings = result["load_timings_ms"]
+        self.assertEqual(set(timings), {
+            "index_ms", "cursor_ms", "events_ms", "setup_ms", "total_ms"})
+        self.assertTrue(all(0 <= value < float("inf") for value in timings.values()))
+        self.assertAlmostEqual(
+            timings["total_ms"],
+            sum(timings[key] for key in ("index_ms", "cursor_ms",
+                                         "events_ms", "setup_ms")), places=4)
         self.assertTrue(self.transport.seek(2.0))  # game clock at 3
         sought = self.result()
         self.assertEqual(sought["car"].get("gear"), 2)

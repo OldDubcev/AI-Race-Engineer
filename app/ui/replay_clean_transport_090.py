@@ -6,6 +6,7 @@ A single worker owns SQLite; UI may only poll resulting models.
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from math import isfinite
+from time import perf_counter
 
 from aero_telemetry_090 import AeroTransitionTracker090, decode_active_aero_2026
 from live_presenters_090 import project_live
@@ -49,23 +50,39 @@ class CleanReplayTransport090:
         return self._submit(self._open)
 
     def _open(self):
+        # G3.1: strictly monotonic elapsed measurements. No profiler output
+        # is written into user SQLite or global logs, and no content is sent
+        # off-device. This baseline guides evidence-based cache decisions.
+        t0 = perf_counter()
         result = build_clean_index_090(
             self._path, profile_id=self._profile_id, authorize=self._authorize)
+        t_index = perf_counter()
         if result.unresolved_flashback or result.unresolved_restart or not result.references:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
         self.cursor.open()
+        t_cursor = perf_counter()
         self.event_markers = build_clean_event_markers_090(result, self.cursor)
+        t_events = perf_counter()
         self.refs = result.references
         self.times = self.refs.game_times
         self.first = self.times[0]
         self.duration_seconds = self.times[-1] - self.first
         self.packet_count = len(self.refs)
+        t_done = perf_counter()
+        timings = {
+            "index_ms": (t_index - t0) * 1000.0,
+            "cursor_ms": (t_cursor - t_index) * 1000.0,
+            "events_ms": (t_events - t_cursor) * 1000.0,
+            "setup_ms": (t_done - t_events) * 1000.0,
+            "total_ms": (t_done - t0) * 1000.0,
+        }
         return {"duration": self.duration_seconds, "count": self.packet_count,
                 "mode": "clean", "flashbacks": result.flashback_count,
                 "restarts": result.game_clock_restarts,
                 "event_messages": len(self.event_markers.markers),
                 "event_catalog": self.event_markers,
-                "game_origin": self.first}
+                "game_origin": self.first,
+                "load_timings_ms": timings}
 
     def _clear(self):
         self.acc.invalidate()
