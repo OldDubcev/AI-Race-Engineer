@@ -62,10 +62,13 @@ class ReplayG33CProductTests(unittest.TestCase):
         self.assertEqual(catalog.at(0)["total"], 1)
         self.assertEqual([x.sequence for x in catalog.at(1.1)["items"]][-2:],
                          [10, 11])
-        self.assertEqual(catalog.at(4.9)["total"], 50)
-        self.assertEqual(len(catalog.at(4.9)["items"]), 40)
-        self.assertEqual(catalog.at(4.9)["items"][0].sequence, 10)
-        self.assertEqual(catalog.at(4.9)["items"][-1].sequence, 49)
+        # Query the *stored* time, not decimal 4.9 which may round just
+        # below the binary floating-point representation of 104.9 - 100.
+        last_verified_time = rows[-1].game_seconds - 100
+        self.assertEqual(catalog.at(last_verified_time)["total"], 50)
+        self.assertEqual(len(catalog.at(last_verified_time)["items"]), 40)
+        self.assertEqual(catalog.at(last_verified_time)["items"][0].sequence, 10)
+        self.assertEqual(catalog.at(last_verified_time)["items"][-1].sequence, 49)
         self.assertEqual(catalog.at(.5)["total"], 6)
         self.assertEqual(len(catalog.at(.5)["items"]), 6)
         self.assertEqual(catalog.at(1.09)["total"], 10)
