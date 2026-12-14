@@ -53,7 +53,7 @@
 
 Сводная диаграмма:
 
-\`\`\`mermaid
+```mermaid
 flowchart TD
   UD["PS5 F1 25 / один LIVE UDP"] --> TN["Telemetry Normalization / Provenance"]
   AR["Разрешённая запись SQLite / clean Replay index"] --> TN
@@ -66,7 +66,7 @@ flowchart TD
   AI --> LA
   AI --> RA["RACE ANALYTICS / briefing + dialog"]
   RA -->|"evidence link + owned seek"| RS
-\`\`\`
+```
 
 Диаграмма **целевая**, не отчёт о готовой реализации.
 
