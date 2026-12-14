@@ -57,6 +57,17 @@ class AssetTkTests(unittest.TestCase):
         self.assertEqual((icon.width(), icon.height()), (64, 64))
         self.assertIs(icon, self.root._are_icon_090)
 
+    def test_shell_images_are_released_on_tk_main_thread(self):
+        shell = AppShell090(self.root)
+        photo = self.root._are_icon_090
+        self.assertIs(install_window_icon(self.root), photo)
+        nav_icons = tuple(shell._nav_icons.values())
+        shell.destroy()  # must run on UI thread, not later worker GC
+        self.assertIsNone(shell._logo_photo)
+        self.assertTrue(all(icon.image_ref is None for icon in nav_icons))
+        # Toplevel still owns one shared icon until the real window exits.
+        self.assertIs(self.root._are_icon_090, photo)
+
     def test_all_navigation_icons_load_at_target_resolution(self):
         for name in ("overview", "pace", "compare", "debrief",
                      "tyres", "replay", "profiles"):

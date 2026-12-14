@@ -56,7 +56,25 @@ def install_window_icon(window):
 
     The EXE's embedded Explorer icon is a separate Windows packaging artifact.
     """
+    # Exactly one PhotoImage belongs to the Tk root. Reconstructing shells
+    # must not create abandoned icons that a SQLite worker later GC-finalizes.
+    previous = getattr(window, "_are_icon_090", None)
+    if previous is not None:
+        return previous
     img = image(window, "window")
     window.iconphoto(True, img)
     window._are_icon_090 = img
+
+    def _release_on_root_destroy(event):
+        if event.widget is not window:
+            return
+        photo = getattr(window, "_are_icon_090", None)
+        window._are_icon_090 = None
+        if photo is not None:
+            try:
+                window.tk.call("image", "delete", str(photo))
+            except tk.TclError:
+                pass
+
+    window.bind("<Destroy>", _release_on_root_destroy, add="+")
     return img

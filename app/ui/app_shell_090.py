@@ -109,6 +109,9 @@ class AppShell090(tk.Frame):
             font=("Segoe UI", TYPE_SCALE["caption"]))
         self.footer.pack(fill="x", padx=16, pady=(0, 7))
         self.main_area.bind("<Configure>", self._on_main_resize)
+        # Native Tk image objects must be released on the Tk/UI thread,
+        # not left for an unrelated SQLite worker's cyclic GC.
+        self.bind("<Destroy>", self._cleanup_tk_images, add="+")
         self.select(self.sections[0][0])
 
     def install_production_actions(self, *, pilot, engineer,
@@ -281,6 +284,27 @@ class AppShell090(tk.Frame):
         top_status = getattr(self, "top_status", None)
         if top_status is not None:
             top_status.configure(text=message)
+
+    def _cleanup_tk_images(self, event):
+        if event.widget is not self:
+            return
+        photos = []
+        if getattr(self, "_logo_photo", None) is not None:
+            photos.append(self._logo_photo)
+            self._logo_photo = None
+        for icon in self._nav_icons.values():
+            photo = getattr(icon, "image_ref", None)
+            if photo is not None:
+                photos.append(photo)
+                icon.image_ref = None
+        # The toplevel icon is released by its own root-Destroy callback,
+        # not when one of several mounted shell instances is destroyed.
+        for photo in photos:
+            try:
+                self.tk.call("image", "delete", str(photo))
+            except tk.TclError:
+                pass
+        photos.clear()
 
     def _on_main_resize(self, event):
         if event.widget is self.main_area and event.width > 0:
