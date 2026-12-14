@@ -3,6 +3,7 @@
 All file reads run in ReplayTransport090's worker. Tk event thread only
 sets controls and polls completed results; never opens a SQLite connection.
 """
+import json
 import tkinter as tk
 from tkinter import ttk
 from time import monotonic
@@ -12,6 +13,7 @@ from ui.assets_090 import asset_file
 from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
 from replay_events_090 import EVENT_LABELS_090
+from replay_qa_diagnostics_090 import build_qa_diagnostics_090
 from ui.replay_timeline_090 import EventTimeline090
 from ui.replay_studio_layout_090 import mount_replay_studio_090
 from ui.replay_journal_090 import search_event_messages_090
@@ -233,6 +235,24 @@ class ReplayPlayerPanel090(tk.Frame):
                 self.event_page_info.configure(text="Запись недоступна")
                 self.timeline.delete("all")
         self._schedule()
+
+    def _copy_qa_diagnostics(self):
+        """Redacted, opt-in and in-memory: never export personal names/UID."""
+        if not self.clean or self._event_catalog is None:
+            self.identity_status.configure(text="QA: запись ещё не загружена")
+            return
+        data = build_qa_diagnostics_090(
+            self._session_context, self._event_catalog,
+            origin=self._event_origin)
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(payload)
+            self.identity_status.configure(
+                text="QA: обезличенная диагностика скопирована")
+        except tk.TclError:
+            self.identity_status.configure(
+                text="QA: не удалось скопировать диагностику")
 
     def _render_session_context(self, context):
         data = context if isinstance(context, dict) else {}

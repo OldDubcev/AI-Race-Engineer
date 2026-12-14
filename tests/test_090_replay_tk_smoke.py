@@ -103,6 +103,9 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.spin_until(lambda: self.panel._ready)
         panel = self.panel
         self.assertIsNotNone(panel.chart)
+        self.assertTrue(panel.qa_copy_button.winfo_exists())
+        panel.qa_copy_button.invoke()
+        self.assertIn("ARE-G3.3C-redacted-qa-v1", panel.clipboard_get())
         self.assertTrue(panel.journal_card.winfo_exists())
         self.assertTrue(panel.chronology_card.winfo_exists())
         self.assertIsNot(panel.back_button.master, panel.play_button.master)

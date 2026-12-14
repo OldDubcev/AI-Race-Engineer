@@ -42,6 +42,9 @@ def mount_replay_studio_090(panel, *, on_back):
     panel.back_button = _button(
         topbar, "← К списку записей", on_back)
     panel.back_button.pack(side="right", padx=(14, 0))
+    panel.qa_copy_button = _button(
+        topbar, "Скопировать QA", panel._copy_qa_diagnostics)
+    panel.qa_copy_button.pack(side="right", padx=(8, 0))
     panel.session_heading = _text(
         panel, "Сессия не определена · Трасса не определена",
         size=14, bold=True, bg="canvas")
