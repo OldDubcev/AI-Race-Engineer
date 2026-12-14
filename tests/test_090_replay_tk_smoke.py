@@ -96,6 +96,17 @@ class CleanReplayTkSmoke(unittest.TestCase):
     def test_event_filter_jump_timeline_and_teardown(self):
         self.spin_until(lambda: self.panel._ready)
         panel = self.panel
+        self.assertIsNotNone(panel.chart)
+        self.assertIsNotNone(panel.chart._model)
+        self.assertTrue(panel.chart._model["points"])
+        # G3.3: both responsive layouts retain the SAME verified time cursor.
+        panel._workspace_resize(type("Resize", (), {"width": 720})())
+        self.assertTrue(panel._narrow_layout)
+        panel._workspace_resize(type("Resize", (), {"width": 1200})())
+        self.assertFalse(panel._narrow_layout)
+        panel.chart._width = 850
+        panel.chart._draw()
+        self.assertTrue(panel.chart.canvas.find_all())
         self.assertEqual(len(panel._event_catalog.markers), 2)
         self.assertEqual(
             [x.code for x in panel._visible_event_rows], ["COLL", "SPTP"])

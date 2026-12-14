@@ -12,6 +12,7 @@ from aero_telemetry_090 import AeroTransitionTracker090, decode_active_aero_2026
 from live_presenters_090 import project_live
 from live_protocol_090 import LiveAccumulator090
 from replay_index_cache_090 import load_clean_index_cached_090
+from replay_traces_090 import sample_indices_090, decode_trace_090
 from replay_events_090 import build_clean_event_markers_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090, ReplayTimelineError090
 
@@ -37,6 +38,8 @@ class CleanReplayTransport090:
         self.aero_tracker = AeroTransitionTracker090()
         self.seek_partial = False
         self.event_markers = None
+        self._chart_window = None
+        self._chart_anchor = None
 
     def _submit(self, task, *args):
         if self.closed:
@@ -71,6 +74,9 @@ class CleanReplayTransport090:
         self.first = self.times[0]
         self.duration_seconds = self.times[-1] - self.first
         self.packet_count = len(self.refs)
+        # Populate the first verified 12-second chart viewport on the SAME
+        # worker. The original source and G3.1 cached index remain untouched.
+        initial_trace = self._trace_at(0.0)
         t_done = perf_counter()
         timings = {
             "index_ms": (t_index - t_cursor) * 1000.0,
@@ -84,6 +90,7 @@ class CleanReplayTransport090:
                 "restarts": result.game_clock_restarts,
                 "event_messages": len(self.event_markers.markers),
                 "event_catalog": self.event_markers,
+                "trace": initial_trace,
                 "game_origin": self.first,
                 "load_timings_ms": timings,
                 "cache_status": cache_status}
@@ -128,6 +135,32 @@ class CleanReplayTransport090:
         self.last = frame
         return transition
 
+    def _trace_at(self, seconds):
+        """All trace sampling stays on the authorized Replay SQLite worker."""
+        if (self._chart_anchor is not None
+                and abs(seconds - self._chart_anchor) < 2.0):
+            return self._chart_window
+        start, end, selected = sample_indices_090(
+            self.times, self.refs._ids, origin=self.first,
+            seconds=seconds, duration=self.duration_seconds)
+        references = tuple(self.refs[i] for i in selected)
+        frames = (self.cursor.read_sequences([r.sequence for r in references])
+                  if references else ())
+        # Since the clean index retains all valid RAW packet IDs, a gap in
+        # retained sequence numbers proves an erased branch or other missing
+        # provenance. Never connect chart lines across that boundary.
+        seams = tuple(
+            pos > 0 and
+            references[pos].sequence - references[pos-1].sequence >
+            selected[pos] - selected[pos-1]
+            for pos in range(len(references)))
+        chart = decode_trace_090(references, frames,
+                                 origin=self.first, start=start, end=end,
+                                 seams=seams)
+        self._chart_anchor = seconds
+        self._chart_window = chart
+        return chart
+
     def _view(self, seconds, transitions=(), consumed=0):
         capture = self.last.capture_seconds if self.last else 0.0
         car = project_live(self.acc.snapshot(now=capture))["car"]
@@ -137,7 +170,9 @@ class CleanReplayTransport090:
                 aero = {"mode": self.aero.mode,
                         "available": self.aero.available,
                         "activation_distance_m": self.aero.activation_distance_m}
+        chart = self._trace_at(seconds)
         return {"position": seconds, "frame": self.last, "car": car,
+                "trace": chart,
                 "aero": aero, "aero_transitions": tuple(transitions),
                 "consumed": consumed, "mode": "clean",
                 "seek_partial": self.seek_partial,

@@ -13,6 +13,7 @@ from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
 from replay_events_090 import EVENT_LABELS_090
 from ui.replay_timeline_090 import EventTimeline090
+from ui.replay_charts_090 import ReplayCharts090
 
 
 def _clock(t):
@@ -45,8 +46,8 @@ class ReplayPlayerPanel090(tk.Frame):
         self._seeking = False
         self._last_message = None
 
-        tk.Label(self, text=("REPLAY / ОЧИЩЕННАЯ ИСТОРИЯ" if self.clean
-                             else "REPLAY / ВОСПРОИЗВЕДЕНИЕ RAW"),
+        tk.Label(self, text=("REPLAY STUDIO" if self.clean
+                             else "REPLAY / ДИАГНОСТИКА RAW"),
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
                  font=("Segoe UI", 18, "bold"), anchor="w").pack(
                      fill="x", pady=(8, 8))
@@ -112,13 +113,47 @@ class ReplayPlayerPanel090(tk.Frame):
         self.speed.current(playback_speeds.index(self.transport.clock.speed))
         self.speed.pack(side="left")
         self.speed.bind("<<ComboboxSelected>>", self._change_speed)
+        # One scrollable workspace keeps controls/timeline visible even at
+        # 125–150% DPI. Charts and event rail share the same Replay worker.
+        container = tk.Frame(self, bg=PALETTE["canvas"])
+        container.pack(fill="both", expand=True)
+        self.workspace_canvas = tk.Canvas(
+            container, bg=PALETTE["canvas"], bd=0, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(
+            container, orient="vertical", command=self.workspace_canvas.yview)
+        self.workspace_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.workspace_canvas.pack(side="left", fill="both", expand=True)
+        self.workspace_frame = tk.Frame(
+            self.workspace_canvas, bg=PALETTE["canvas"])
+        self._workspace_id = self.workspace_canvas.create_window(
+            (0, 0), window=self.workspace_frame, anchor="nw")
+        self.workspace_frame.bind(
+            "<Configure>", lambda _e: self.workspace_canvas.configure(
+                scrollregion=self.workspace_canvas.bbox("all")))
+        self.workspace_canvas.bind("<Configure>", self._workspace_resize)
+        self._main_column = tk.Frame(
+            self.workspace_frame, bg=PALETTE["canvas"])
+        self._side_column = tk.Frame(
+            self.workspace_frame, bg=PALETTE["canvas"])
+        self.workspace_frame.grid_columnconfigure(0, weight=1)
+        self._main_column.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self._side_column.grid(row=0, column=1, sticky="nsew")
+        self._narrow_layout = False
+        self.chart = None
+        if self.clean:
+            self.chart = ReplayCharts090(
+                self._main_column,
+                on_seek=lambda second: self._request_seek(
+                    second, reason="выбор момента на графике"))
+            self.chart.pack(fill="x", pady=(1, 8))
         self.event = tk.Label(
-            self, text="Ожидание исходного RAW-потока",
+            self._side_column, text="Ожидание исходного RAW-потока",
             fg=PALETTE["muted"], bg=PALETTE["surface"],
             anchor="w", padx=12, pady=12)
         self.event.pack(fill="x", pady=(6, 8))
         self.race_event = tk.Label(
-            self, text="События гонки: —", bg=PALETTE["surface"],
+            self._side_column, text="События гонки: —", bg=PALETTE["surface"],
             fg=PALETTE["muted"], anchor="w", padx=12, pady=10)
         self.race_event.pack(fill="x", pady=(0, 8))
         self._event_catalog = None
@@ -128,7 +163,7 @@ class ReplayPlayerPanel090(tk.Frame):
         self._event_filter_codes = (None,) + tuple(EVENT_LABELS_090)
         if self.clean:
             event_panel = tk.Frame(
-                self, bg=PALETTE["surface"],
+                self._side_column, bg=PALETTE["surface"],
                 highlightbackground=PALETTE["divider"],
                 highlightthickness=1)
             event_panel.pack(fill="x", pady=(0, 8))
@@ -176,7 +211,7 @@ class ReplayPlayerPanel090(tk.Frame):
                 relief="flat", bd=0, padx=10, pady=4)
             self.event_prev.pack(side="right")
         aero_card = tk.Frame(
-            self, bg=PALETTE["surface"],
+            self._side_column, bg=PALETTE["surface"],
             highlightthickness=1, highlightbackground=PALETTE["divider"])
         aero_card.pack(fill="x", pady=(2, 8))
         tk.Label(aero_card, text="ACTIVE AERO  /  2026",
@@ -194,7 +229,7 @@ class ReplayPlayerPanel090(tk.Frame):
         self.aero_switch.pack(fill="x", padx=12, pady=(0, 10))
         # Measured data only. The actual controls may later be replaced
         # with original graphic assets without altering this domain model.
-        self.metrics = tk.Frame(self, bg=PALETTE["canvas"])
+        self.metrics = tk.Frame(self._main_column, bg=PALETTE["canvas"])
         self.metrics.pack(fill="x", pady=(6, 8))
         self.readouts = {}
         for index, (key, title, unit) in enumerate((
@@ -228,6 +263,25 @@ class ReplayPlayerPanel090(tk.Frame):
         except RuntimeError:
             self.info.configure(text="Не удалось начать чтение записи")
         self._schedule()
+
+    def _workspace_resize(self, event):
+        if self._closed:
+            return
+        self.workspace_canvas.itemconfigure(
+            self._workspace_id, width=max(1, event.width))
+        narrow = event.width < 950
+        if narrow != self._narrow_layout:
+            self._narrow_layout = narrow
+            self._side_column.grid_forget()
+            self._main_column.grid_forget()
+            if narrow:
+                self._main_column.grid(row=0, column=0, sticky="ew")
+                self._side_column.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+            else:
+                self._main_column.grid(
+                    row=0, column=0, sticky="nsew", padx=(0, 8))
+                self._side_column.grid(
+                    row=0, column=1, sticky="nsew")
 
     def _drag_begin(self, _event):
         if self._ready:
@@ -283,6 +337,10 @@ class ReplayPlayerPanel090(tk.Frame):
                                 duration_seconds=duration)
                             self._timeline_draw()
                     self.scale.configure(to=max(0.001, duration))
+                    if self.chart is not None:
+                        if result.get("trace") is not None:
+                            self.chart.set_data(result["trace"])
+                        self.chart.set_cursor(self.transport.clock.seconds)
                     self.play_button.configure(state="normal")
                     timing = result.get("load_timings_ms")
                     timing_text = ""
@@ -314,6 +372,10 @@ class ReplayPlayerPanel090(tk.Frame):
                              f" · {self.transport.packet_count:,} пакетов" +
                              (" · SESSION RESUME" if result.get("session_restored") else "") +
                              (" · ограниченная предыстория" if result.get("seek_partial") else ""))
+                    if self.chart is not None:
+                        if result.get("trace") is not None:
+                            self.chart.set_data(result["trace"])
+                        self.chart.set_cursor(seconds)
                     self._render_measured(result.get("car", {}))
                     self._render_event_messages(result.get("events", ()))
                     self._render_aero(result.get("aero"), result.get("aero_transitions", ()))
@@ -336,6 +398,8 @@ class ReplayPlayerPanel090(tk.Frame):
             self.info.configure(text="Ошибка чтения / доступ к записи отозван")
             self.event.configure(text="Запись недоступна")
             self._render_measured({})
+            if self.chart is not None:
+                self.chart.clear()
             self._render_aero(None, ())
             self._render_event_messages(())
             # An invalid/revoked session must not leave the previous owner's
