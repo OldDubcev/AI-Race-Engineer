@@ -14,7 +14,7 @@ from ui.replay_clean_transport_090 import CleanReplayTransport090
 from replay_events_090 import EVENT_LABELS_090
 from ui.replay_timeline_090 import EventTimeline090
 from ui.replay_studio_layout_090 import mount_replay_studio_090
-from ui.replay_journal_090 import event_digest_090, search_event_messages_090
+from ui.replay_journal_090 import search_event_messages_090
 from ui.replay_aero_presentation_090 import present_aero_090
 
 
@@ -141,6 +141,8 @@ class ReplayPlayerPanel090(tk.Frame):
                         self._event_catalog = result.get("event_catalog")
                         self._event_origin = result.get("game_origin", 0.0)
                         self._event_page = 0
+                        self._event_signature = None
+                        self._render_session_context(result.get("session_context"))
                         self._display_event_page()
                         if self._event_catalog is not None and duration > 0:
                             self._timeline_model = EventTimeline090(
@@ -179,6 +181,7 @@ class ReplayPlayerPanel090(tk.Frame):
                     if self.clean:
                         self._timeline_position = seconds
                         self._timeline_draw()
+                        self._sync_event_feed(seconds)
                     if not self._seeking:
                         self.scale.set(seconds)
                     self.timeline_time.configure(
@@ -220,6 +223,7 @@ class ReplayPlayerPanel090(tk.Frame):
             # An invalid/revoked session must not leave the previous owner's
             # event labels, measured playhead or clickable timeline visible.
             self._event_catalog = None
+            self._render_session_context(None)
             self._timeline_model = None
             self._visible_event_rows = ()
             self._timeline_position = 0.0
@@ -230,13 +234,125 @@ class ReplayPlayerPanel090(tk.Frame):
                 self.timeline.delete("all")
         self._schedule()
 
+    def _render_session_context(self, context):
+        data = context if isinstance(context, dict) else {}
+        self._session_context = data
+        self.session_heading.configure(
+            text=f"{data.get('session_type', 'Не определено')} · "
+                 f"{data.get('circuit', 'Не определено')}")
+        self.driver_heading.configure(
+            text=f"Пилот: {data.get('driver', 'Не определено')}")
+        self.team_heading.configure(
+            text=f"Команда: {data.get('team', 'Не определено')}")
+
+    def _select_event_mode(self, mode):
+        if mode not in ("last40", "important"):
+            raise ValueError("Invalid Replay event feed mode")
+        self._event_mode = mode
+        self._journal_detail = False
+        self._journal_search = ""
+        self._journal_codes = None
+        self._event_page = 0
+        self._event_follow = True
+        self._event_signature = None
+        self.advanced_events.pack_forget()
+        for widget in (self.event_next, self.event_prev, self.event_latest):
+            widget.pack_forget()
+        self.event_mode_last.configure(
+            bg=PALETTE["accent_soft"] if mode == "last40"
+            else PALETTE["surface_raised"])
+        self.event_mode_important.configure(
+            bg=PALETTE["accent_soft"] if mode == "important"
+            else PALETTE["surface_raised"])
+        self._display_event_page()
+
+    def _journal_scroll(self, *args):
+        self._manual_journal_scroll(None)
+        self.event_list.yview(*args)
+
+    def _manual_journal_scroll(self, _event):
+        if self._journal_detail or self._event_catalog is None:
+            return
+        self._event_follow = False
+        if not self.event_latest.winfo_manager():
+            self.event_latest.pack(side="right")
+
+    def _follow_latest_events(self):
+        self._event_follow = True
+        self._event_signature = None
+        self.event_latest.pack_forget()
+        self._display_event_page()
+
+    def _sync_event_feed(self, seconds, *, force=False):
+        if self._event_catalog is None or not self.clean:
+            return
+        if not isinstance(seconds, (int, float)):
+            return
+        moved_back = seconds < self._event_current_position - .005
+        self._event_current_position = max(0., float(seconds))
+        if self._journal_detail:
+            return
+        if moved_back:
+            self._event_follow = True
+            self.event_latest.pack_forget()
+        self.journal_timestamp.configure(
+            text=f"На момент {_clock(self._event_current_position)}")
+        model = self._event_catalog.at(
+            self._event_current_position,
+            important=self._event_mode == "important", limit=40)
+        signature = (self._event_mode, model["total"], model["last_sequence"])
+        # No Tk row destruction/rebuild on clock ticks without new events.
+        if not force and signature == self._event_signature:
+            return
+        if not self._event_follow and not force and not moved_back:
+            if not self.event_latest.winfo_manager():
+                self.event_latest.pack(side="right")
+            return
+        self._event_signature = signature
+        self.event_list.delete(0, tk.END)
+        self._visible_event_rows = model["items"]
+        for marker in model["items"]:
+            tone = ("error" if marker.code in ("PENA", "COLL")
+                    else "warning" if marker.code in ("RTMT", "SCAR")
+                    else "success" if marker.code == "SPTP" else "accent")
+            index = self.event_list.size()
+            self.event_list.insert(
+                tk.END, f"{_clock(marker.game_seconds - self._event_origin)}"
+                        f"     ● {marker.code}     {marker.label}")
+            self.event_list.itemconfig(index, fg=PALETTE[tone])
+        if not model["items"]:
+            self.event_list.insert(
+                tk.END, ("Важных событий до этого момента не обнаружено"
+                         if self._event_mode == "important"
+                         else "До этого момента событий нет"))
+        self.event_page_info.configure(
+            text=f"Последние {len(model['items'])} из {model['total']}"
+                 f" сообщений на {_clock(seconds)}")
+        self.event_list.yview_moveto(1.0)
+
+    def _toggle_event_search(self):
+        """Full verified message archive is a deliberate secondary view."""
+        self._journal_detail = not self._journal_detail
+        self._event_page = 0
+        self.event_search_toggle.configure(
+            text=("Скрыть поиск" if self._journal_detail
+                  else "Поиск по всей истории"))
+        if self._journal_detail:
+            self.advanced_events.pack(fill="x", before=self.event_list.master)
+            self.event_prev.pack(side="right", padx=(7, 0))
+            self.event_next.pack(side="right", padx=(7, 0))
+            self.event_latest.pack_forget()
+        else:
+            for widget in (self.advanced_events, self.event_prev, self.event_next):
+                widget.pack_forget()
+            self._event_signature = None
+        self._display_event_page()
+
     def _select_event_category(self, codes, label):
-        """Category chips/menu only change an in-memory verified message view."""
         self._journal_codes = tuple(codes) if codes is not None else None
-        self._journal_detail = codes is not None
+        self._journal_detail = True
         self._event_page = 0
         self.event_category.configure(text=label + " ▾")
-        # Keep the legacy QA filter readback consistent; not user-visible.
         if codes is not None and len(codes) == 1:
             self.event_filter.current(1 + tuple(EVENT_LABELS_090).index(codes[0]))
         else:
@@ -244,16 +360,16 @@ class ReplayPlayerPanel090(tk.Frame):
         self._display_event_page()
 
     def _filter_events(self, _event):
-        """Legacy test/keyboard selection shares the public journal engine."""
+        # Legacy QA entrypoint deliberately requests the full history.
         i = self.event_filter.current()
         self._journal_codes = (tuple(EVENT_LABELS_090)[i-1],) if i > 0 else None
-        self._journal_detail = i > 0 or bool(self._journal_search)
+        self._journal_detail = True
         self._event_page = 0
         self._display_event_page()
 
     def _search_events(self, _event=None):
         self._journal_search = self.event_query.get().strip()[:80]
-        self._journal_detail = bool(self._journal_search) or self._journal_codes is not None
+        self._journal_detail = True
         self._event_page = 0
         self._display_event_page()
 
@@ -262,10 +378,8 @@ class ReplayPlayerPanel090(tk.Frame):
             return
         candidate = self._event_page + direction
         if candidate < 0:
-            # Return to grouped overview on the first-page Back action.
-            self._select_event_category(None, "Все категории")
             return
-        rows, total = search_event_messages_090(
+        rows, _total = search_event_messages_090(
             self._event_catalog.markers, codes=self._journal_codes,
             text=self._journal_search, offset=candidate * 12)
         if candidate > 0 and not rows:
@@ -276,46 +390,29 @@ class ReplayPlayerPanel090(tk.Frame):
     def _display_event_page(self):
         if not self.clean or self._event_catalog is None:
             return
-        self.event_list.delete(0, tk.END)
-        markers = self._event_catalog.markers
-        if not self._journal_detail and not self._journal_search:
-            # Default digest: no 1,668 raw lines / 84-page report.
-            # Each line = counted *messages*, NOT unique racing incidents.
-            groups = event_digest_090(markers)
-            self._visible_event_rows = tuple(group.first for group in groups)
-            for group in groups:
-                title = group.title.upper()
-                count = f"{group.count:,}".replace(",", " ")
-                self.event_list.insert(
-                    tk.END, f"{_clock(group.first.game_seconds)}"
-                            f"    {title}    ·    {count} сообщений")
-            if not groups:
-                self.event_list.insert(tk.END, "Нет подтверждённых событий")
-            total = len(markers)
-            self.event_page_info.configure(
-                text=f"{len(groups)} категорий · "
-                     f"{total:,} сообщений (не уникальные манёвры)")
-            self.event_prev.configure(state="disabled")
-            self.event_next.configure(state="disabled")
+        if not self._journal_detail:
+            self._sync_event_feed(self._event_current_position, force=True)
             return
-        offset = self._event_page * 12
+        self.event_list.delete(0, tk.END)
         selected, total = search_event_messages_090(
-            markers, codes=self._journal_codes,
-            text=self._journal_search, offset=offset)
+            self._event_catalog.markers, codes=self._journal_codes,
+            text=self._journal_search, offset=self._event_page * 12)
         self._visible_event_rows = selected
         for marker in selected:
             self.event_list.insert(
-                tk.END, f"{_clock(marker.game_seconds)}"
+                tk.END, f"{_clock(marker.game_seconds - self._event_origin)}"
                         f"    {marker.label}    ·    {marker.code}")
         if not selected:
             self.event_list.insert(tk.END, "Подтверждённых сообщений не найдено")
-        end = offset + len(selected)
+        offset = self._event_page * 12
         self.event_page_info.configure(
-            text=(f"Показано {offset + 1}–{end} из {total:,} сообщений"
+            text=(f"Показано {offset+1}–{offset+len(selected)} из {total} сообщений"
                   if selected else f"Найдено {total} сообщений"))
-        self.event_prev.configure(state="normal")
-        self.event_next.configure(
-            state="normal" if end < total else "disabled")
+        if self.event_prev.winfo_manager():
+            self.event_prev.configure(
+                state="normal" if offset else "disabled")
+            self.event_next.configure(
+                state="normal" if offset+len(selected) < total else "disabled")
 
     def _jump_event(self, _event=None):
         if not self.clean or not self._ready:
@@ -336,6 +433,8 @@ class ReplayPlayerPanel090(tk.Frame):
         self.play_button.configure(
             image=self._control_images["play"], text=" Пуск")
         if self.transport.seek(seconds):
+            self._event_follow = True
+            self._event_signature = None
             self._last_tick = monotonic()
             self.event.configure(
                 text="Перемотка: " + (reason or _clock(seconds)) + "…")
@@ -357,6 +456,7 @@ class ReplayPlayerPanel090(tk.Frame):
         self._request_seek(self._timeline_model.seconds_at_fraction(fraction))
 
     def _timeline_draw(self):
+        """One calm scrub track; events live in the separate time-linked feed."""
         if not self.clean or self._timeline_model is None:
             return
         width = self._timeline_width
@@ -366,25 +466,19 @@ class ReplayPlayerPanel090(tk.Frame):
         c.delete("all")
         left, right, baseline = 24, width-24, 35
         span = right-left
-        model = self._timeline_model
-        c.create_line(left, baseline, right, baseline,
-                      fill=PALETTE["divider"], width=6, capstyle="round")
-        maximum = max(1, model.maximum)
-        for bucket in model.buckets:
-            if not bucket.count:
-                continue
-            x = left + span * ((bucket.index + .5) / model.bins)
-            high = 8 + 14 * (bucket.count / maximum) ** .45
-            color = (PALETTE["warning"] if bucket.dominant_code in
-                     ("PENA", "COLL", "SCAR", "RTMT")
-                     else PALETTE["success"] if bucket.dominant_code == "SPTP"
-                     else PALETTE["accent"])
-            c.create_line(x, baseline-high/2, x, baseline+high/2,
-                          fill=color, width=3, capstyle="round")
         fraction = min(1., max(
-            0., self._timeline_position / model.duration_seconds))
+            0., self._timeline_position /
+            max(0.001, self._timeline_model.duration_seconds)))
         cursor = left + span * fraction
-        c.create_line(cursor, 10, cursor, 52,
+        c.create_line(left, baseline, right, baseline,
+                      fill=PALETTE["divider"], width=8, capstyle="round")
+        if cursor > left:
+            c.create_line(left, baseline, cursor, baseline,
+                          fill=PALETTE["accent"], width=6, capstyle="round")
+        for tick in (0., .25, .5, .75, 1.):
+            x = left + tick * span
+            c.create_line(x, 29, x, 41, fill=PALETTE["muted"], width=1)
+        c.create_line(cursor, 9, cursor, 52,
                       fill=PALETTE["text"], width=2)
         c.create_oval(cursor-5, baseline-5, cursor+5, baseline+5,
                       fill=PALETTE["text"], outline="")

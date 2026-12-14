@@ -297,7 +297,7 @@ class OwnedReplayTkTests(unittest.TestCase):
 
         # G3.2 acceptance regression: clicking the REAL "К списку" button
         # must discard the session, unlike tab navigation which resumes it.
-        self.assertEqual(again.back_button.cget("text"), "◀ К списку")
+        self.assertEqual(again.back_button.cget("text"), "← К списку записей")
         again.back_button.invoke()
         self.assertTrue(session.closed)
         session.wait_closed(timeout=10)

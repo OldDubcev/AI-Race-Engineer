@@ -14,6 +14,7 @@ from live_protocol_090 import LiveAccumulator090
 from replay_index_cache_090 import load_clean_index_cached_090
 from replay_traces_090 import sample_indices_090, decode_trace_090
 from replay_events_090 import build_clean_event_markers_090
+from replay_session_context_090 import select_context_refs_090, decode_context_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090, ReplayTimelineError090
 
 
@@ -68,6 +69,10 @@ class CleanReplayTransport090:
         if result.unresolved_flashback or result.unresolved_restart or not result.references:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
         self.event_markers = build_clean_event_markers_090(result, self.cursor)
+        context_refs = select_context_refs_090(result.references)
+        context_frames = (self.cursor.read_sequences([r.sequence for r in context_refs])
+                          if context_refs else ())
+        self.session_context = decode_context_090(context_refs, context_frames)
         t_events = perf_counter()
         self.refs = result.references
         self.times = self.refs.game_times
@@ -90,6 +95,7 @@ class CleanReplayTransport090:
                 "restarts": result.game_clock_restarts,
                 "event_messages": len(self.event_markers.markers),
                 "event_catalog": self.event_markers,
+                "session_context": self.session_context,
                 "trace": initial_trace,
                 "game_origin": self.first,
                 "load_timings_ms": timings,

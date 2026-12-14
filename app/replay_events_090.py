@@ -23,6 +23,9 @@ EVENT_LABELS_090 = {
     "RCWN": "Сообщение о победителе",
 }
 MAX_MARKER_MESSAGES_090 = 12_000
+# Only actually decoded event messages. Deleted laps (DELE/DTSV etc.) are
+# NOT silently inferred; add them only with source-verified packet decoding.
+IMPORTANT_CODES_090 = frozenset(("PENA", "COLL", "SPTP", "SCAR", "RTMT"))
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,28 @@ class CleanEventMarkers090:
             marker.game_seconds - first_game_seconds for marker in self.markers)
         if any(a > b for a, b in zip(self._positions, self._positions[1:])):
             raise ReplayTimelineError090("Event markers are not game-time ordered")
+        self._important = tuple(
+            m for m in self.markers if m.code in IMPORTANT_CODES_090)
+        self._important_positions = tuple(
+            m.game_seconds - first_game_seconds for m in self._important)
+
+    def at(self, position, *, important=False, limit=40):
+        """Bounded last-N verified messages at the *clean relative* game time.
+
+        Filters before taking the last N, never reveals future events, and
+        preserves source order for equal timestamps. O(log n + limit).
+        """
+        if (type(position) not in (int, float) or not math.isfinite(position)
+                or position < 0 or type(important) is not bool
+                or type(limit) is not int or not 1 <= limit <= 40):
+            raise ValueError("Invalid Replay event feed query")
+        markers = self._important if important else self.markers
+        positions = self._important_positions if important else self._positions
+        stop = bisect_right(positions, position)
+        start = max(0, stop-limit)
+        return {"items": markers[start:stop], "total": stop,
+                "mode": "important" if important else "last40",
+                "last_sequence": markers[stop-1].sequence if stop else None}
 
     def page(self, *, code=None, page=0, page_size=20):
         """Deterministic bounded UI page; never equate messages to incidents.

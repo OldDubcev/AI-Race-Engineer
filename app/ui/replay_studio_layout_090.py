@@ -34,12 +34,27 @@ def mount_replay_studio_090(panel, *, on_back):
     clean = panel.clean
     canvas_color = PALETTE["canvas"]
     surface = PALETTE["surface"]
-    _text(panel, "REPLAY STUDIO" if clean else "REPLAY / ДИАГНОСТИКА",
-          size=21, bold=True, bg="canvas").pack(
-              fill="x", pady=(5, 3))
-    _text(panel, "История гонки · игровое время после Flashback" if clean
-          else "Внутренняя диагностика · исходное время захвата",
-          size=10, color="muted", bg="canvas").pack(fill="x", pady=(0, 9))
+    topbar = tk.Frame(panel, bg=canvas_color)
+    topbar.pack(fill="x", pady=(5, 3))
+    _text(topbar, "REPLAY STUDIO" if clean else "REPLAY / ДИАГНОСТИКА",
+          size=21, bold=True, bg="canvas").pack(side="left")
+    # Leave replay navigation outside the playback controls.
+    panel.back_button = _button(
+        topbar, "← К списку записей", on_back)
+    panel.back_button.pack(side="right", padx=(14, 0))
+    panel.session_heading = _text(
+        panel, "Сессия не определена · Трасса не определена",
+        size=14, bold=True, bg="canvas")
+    panel.session_heading.pack(fill="x", pady=(3, 5))
+    identity_row = tk.Frame(panel, bg=canvas_color)
+    identity_row.pack(fill="x", pady=(0, 7))
+    panel.driver_heading = _text(
+        identity_row, "Пилот: Не определено", color="muted", bg="canvas")
+    panel.driver_heading.pack(side="left", padx=(0, 23))
+    panel.team_heading = _text(
+        identity_row, "Команда: Не определено", color="muted", bg="canvas")
+    panel.team_heading.pack(side="left")
+    panel._session_context = None
     panel.info = _text(panel, "Проверка записи…", color="muted", bg="canvas")
     panel.info.pack(fill="x", pady=(0, 9))
 
@@ -106,12 +121,16 @@ def mount_replay_studio_090(panel, *, on_back):
         panel.readouts[key] = (value, unit)
 
     # Compact Active Aero belongs to the vehicle card, not to the journal.
+    tk.Frame(car, bg=PALETTE["divider"], height=1).pack(
+        fill="x", padx=12, pady=(4, 8))
     aero = tk.Frame(car, bg=PALETTE["surface_raised"])
     aero.pack(fill="x", padx=12, pady=(4, 12))
     head = tk.Frame(aero, bg=PALETTE["surface_raised"])
     head.pack(fill="x", padx=8, pady=(7, 0))
-    _text(head, "ACTIVE AERO", size=9, color="muted",
-          bg="surface_raised").pack(side="left")
+    panel.aero_heading = _text(
+        head, "ACTIVE AERO", size=11, color="accent",
+        bold=True, bg="surface_raised")
+    panel.aero_heading.pack(side="left")
     panel.aero_status = _text(
         head, "—", size=13, bold=True, bg="surface_raised")
     panel.aero_status.pack(side="right")
@@ -135,7 +154,7 @@ def mount_replay_studio_090(panel, *, on_back):
     title.pack(fill="x", padx=17, pady=(13, 5))
     _text(title, "ХРОНОЛОГИЯ ГОНКИ", size=12,
           bold=True).pack(side="left")
-    _text(title, "События · единая игровая ось", color="muted",
+    _text(title, "Игровое время после Flashback", color="muted",
           size=9).pack(side="right")
     panel._timeline_model = None
     panel._timeline_position = 0.0
@@ -162,17 +181,6 @@ def mount_replay_studio_090(panel, *, on_back):
         "<End>", lambda _e: panel._request_seek(
             panel.transport.duration_seconds, reason="к финишу"))
 
-    legend = tk.Frame(chronology, bg=surface)
-    panel.timeline_legend = legend
-    legend.pack(fill="x", padx=19, pady=(0, 4))
-    for label, tone in (
-        ("●  Обгоны / сообщения", "accent"),
-        ("●  Пит-стопы", "success"),
-        ("●  Инциденты и штрафы", "warning"),
-    ):
-        _text(legend, label, size=9, color=tone).pack(
-            side="left", padx=(0, 18))
-
     # Internal compatibility/readback for worker/test code. Not a second
     # visible progress bar; the player above is the sole public scrubber.
     panel.scale = ttk.Scale(panel, from_=0, to=1, orient="horizontal")
@@ -197,8 +205,7 @@ def mount_replay_studio_090(panel, *, on_back):
         highlightthickness=0, cursor="hand2",
         font=("Segoe UI", 11, "bold"))
     panel.play_button.pack(side="left")
-    panel.back_button = _button(controls, "◀ К списку", on_back)
-    panel.back_button.pack(side="left", padx=(13, 0))
+    # Back navigation lives in the page header, never in the player.
     speeds = (0.5, 1.0, 2.0, 4.0)
     panel.speed = ttk.Combobox(
         panel, state="readonly", width=5,
@@ -212,45 +219,60 @@ def mount_replay_studio_090(panel, *, on_back):
                                 size=12, bold=True)
     panel.timeline_time.pack(side="right", padx=(0, 5))
 
-    # Full-width journal: type digest first, detail via category + search.
+    # Verified event feed: two primary modes linked to this one timeline.
     journal = tk.Frame(workspace, bg=surface, highlightthickness=1,
                        highlightbackground=PALETTE["divider"])
     panel.journal_card = journal
     journal.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 16))
     journal_header = tk.Frame(journal, bg=surface)
     journal_header.pack(fill="x", padx=17, pady=(12, 6))
-    _text(journal_header, "ЖУРНАЛ ГОНКИ", size=12,
+    _text(journal_header, "СОБЫТИЯ ГОНКИ", size=12,
           bold=True).pack(side="left")
-    _text(journal_header, "Сообщения ≠ уникальные происшествия",
-          size=9, color="muted").pack(side="right")
-
-    filters = tk.Frame(journal, bg=surface)
-    filters.pack(fill="x", padx=16, pady=(0, 7))
-    panel.event_filter = ttk.Combobox(
-        panel, state="readonly", width=16,
-        values=("Все сообщения",) + tuple(EVENT_LABELS_090))
-    panel.event_filter.current(0)
-    panel.event_filter.bind("<<ComboboxSelected>>", panel._filter_events)
-    panel._journal_codes = None
-    panel._journal_search = ""
+    panel.journal_timestamp = _text(
+        journal_header, "На момент 00:00", size=9, color="muted")
+    panel.journal_timestamp.pack(side="right")
+    choices = tk.Frame(journal, bg=surface)
+    choices.pack(fill="x", padx=17, pady=(3, 7))
+    panel.event_mode_last = _button(
+        choices, "Последние 40", lambda: panel._select_event_mode("last40"),
+        strong=True)
+    panel.event_mode_last.pack(side="left")
+    panel.event_mode_important = _button(
+        choices, "Только важные", lambda: panel._select_event_mode("important"))
+    panel.event_mode_important.pack(side="left", padx=(8, 0))
+    panel.event_search_toggle = _button(
+        choices, "Поиск по всей истории",
+        lambda: panel._toggle_event_search())
+    panel.event_search_toggle.pack(side="right")
+    panel._event_mode = "last40"
+    panel._event_follow = True
+    panel._event_signature = None
+    panel._event_current_position = 0.0
     panel._event_page = 0
     panel._event_origin = 0.0
     panel._event_catalog = None
     panel._visible_event_rows = ()
     panel._journal_detail = False
+    panel._journal_search = ""
+    panel._journal_codes = None
+
+    # Advanced search is intentionally secondary, not the 84-page default.
+    panel.advanced_events = tk.Frame(journal, bg=surface)
+    panel.event_filter = ttk.Combobox(
+        panel, state="readonly", width=16,
+        values=("Все сообщения",) + tuple(EVENT_LABELS_090))
+    panel.event_filter.current(0)
+    panel.event_filter.bind("<<ComboboxSelected>>", panel._filter_events)
     panel.event_category = tk.Menubutton(
-        filters, text="Все категории ▾", relief="flat", bd=0,
+        panel.advanced_events, text="Все категории ▾", relief="flat", bd=0,
         bg=PALETTE["surface_raised"], fg=PALETTE["text"],
         activebackground=PALETTE["accent_soft"],
         activeforeground=PALETTE["text"],
         font=("Segoe UI", 10, "bold"), padx=12, pady=8)
     menu = tk.Menu(panel.event_category, tearoff=0,
-                   bg=PALETTE["surface"], fg=PALETTE["text"],
-                   activebackground=PALETTE["accent_soft"],
-                   activeforeground=PALETTE["text"])
+                   bg=PALETTE["surface"], fg=PALETTE["text"])
     for label, codes in (
-        ("Все категории", None),
-        ("Обгоны", ("OVTK",)),
+        ("Все категории", None), ("Обгоны", ("OVTK",)),
         ("Пит-стопы", ("SPTP",)),
         ("Инциденты и штрафы", ("COLL", "PENA", "RTMT", "SCAR")),
         ("Итоги сессии", ("CHQF", "SEND", "RCWN")),
@@ -258,45 +280,51 @@ def mount_replay_studio_090(panel, *, on_back):
         menu.add_command(label=label, command=lambda name=label, types=codes:
                          panel._select_event_category(types, name))
     panel.event_category.configure(menu=menu)
-    panel.event_category.pack(side="left")
-    _text(filters, "Поиск:", size=9, color="muted").pack(
-        side="left", padx=(18, 8))
+    panel.event_category.pack(side="left", padx=(17, 7), pady=6)
     panel.event_query = tk.Entry(
-        filters, bg=PALETTE["canvas"], fg=PALETTE["text"],
+        panel.advanced_events, bg=PALETTE["canvas"], fg=PALETTE["text"],
         insertbackground=PALETTE["text"], relief="flat", bd=0,
         highlightthickness=1, highlightbackground=PALETTE["divider"],
         highlightcolor=PALETTE["accent"], font=("Segoe UI", 10))
-    panel.event_query.pack(side="left", fill="x", expand=True, ipady=7)
+    panel.event_query.pack(side="left", fill="x", expand=True, ipady=7, pady=6)
     panel.event_query.bind("<Return>", panel._search_events)
-    _button(filters, "Найти", panel._search_events).pack(
-        side="left", padx=(7, 0))
+    _button(panel.advanced_events, "Найти", panel._search_events).pack(
+        side="left", padx=(7, 17), pady=6)
 
+    list_frame = tk.Frame(journal, bg=surface)
+    list_frame.pack(fill="x", padx=17, pady=(2, 8))
     panel.event_list = tk.Listbox(
-        journal, height=6, bg=surface, fg=PALETTE["text"],
+        list_frame, height=10, bg=surface, fg=PALETTE["text"],
         selectbackground=PALETTE["accent_soft"],
-        selectforeground=PALETTE["text"],
-        relief="flat", bd=0, highlightthickness=0,
-        font=("Segoe UI", 10), exportselection=False,
-        activestyle="none", cursor="hand2")
-    panel.event_list.pack(fill="x", padx=17, pady=(2, 8))
+        selectforeground=PALETTE["text"], relief="flat", bd=0,
+        highlightthickness=0, font=("Segoe UI", 10),
+        exportselection=False, activestyle="none", cursor="hand2")
+    event_scroll = ttk.Scrollbar(
+        list_frame, orient="vertical", command=panel._journal_scroll)
+    panel.event_list.configure(yscrollcommand=event_scroll.set)
+    event_scroll.pack(side="right", fill="y")
+    panel.event_list.pack(side="left", fill="both", expand=True)
     panel.event_list.bind("<Double-Button-1>", panel._jump_event)
     panel.event_list.bind("<Return>", panel._jump_event)
-
+    panel.event_list.bind("<MouseWheel>", panel._manual_journal_scroll, add="+")
+    panel.event_list.bind("<Button-4>", panel._manual_journal_scroll, add="+")
+    panel.event_list.bind("<Button-5>", panel._manual_journal_scroll, add="+")
+    panel.event_list.bind("<ButtonPress-1>", panel._manual_journal_scroll, add="+")
     footer = tk.Frame(journal, bg=surface)
     footer.pack(fill="x", padx=17, pady=(0, 10))
     panel.event_page_info = _text(
         footer, "Ожидаем подтверждённые сообщения…", color="muted", size=9)
     panel.event_page_info.pack(side="left")
+    panel.event_latest = _button(
+        footer, "К текущим событиям", panel._follow_latest_events)
     panel.event_next = _button(
         footer, "Показать ещё", lambda: panel._event_turn(1))
-    panel.event_next.pack(side="right", padx=(7, 0))
     panel.event_prev = _button(
         footer, "‹ Назад", lambda: panel._event_turn(-1))
-    panel.event_prev.pack(side="right")
-
-    panel.race_event = _text(journal, "События гонки: —",
-                            size=9, color="muted")
-    panel.race_event.pack(fill="x", padx=17, pady=(0, 5))
+    panel.race_event = _text(
+        journal, "Сообщения основаны на проверенной истории гонки",
+        size=9, color="muted")
+    panel.race_event.pack(fill="x", padx=17, pady=(0, 4))
     panel.event = _text(journal, "Ожидание подтверждённой телеметрии…",
                         size=9, color="muted")
     panel.event.pack(fill="x", padx=17, pady=(0, 12))

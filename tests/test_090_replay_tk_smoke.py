@@ -99,11 +99,11 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.assertIsNotNone(panel.chart)
         self.assertTrue(panel.journal_card.winfo_exists())
         self.assertTrue(panel.chronology_card.winfo_exists())
-        legend = [child.cget("text") for child
-                  in panel.timeline_legend.winfo_children()
-                  if isinstance(child, tk.Label)]
-        self.assertEqual(len(legend), 3)
-        self.assertTrue(any("Пит-стопы" in label for label in legend))
+        self.assertIsNot(panel.back_button.master, panel.play_button.master)
+        self.assertEqual(panel.back_button.cget("text"), "← К списку записей")
+        self.assertEqual(panel._event_mode, "last40")
+        self.assertEqual(panel.session_heading.cget("text"),
+                         "Не определено · Не определено")
         self.assertFalse(panel.scale.winfo_ismapped())  # one public timeline only
         self.assertIs(panel.aero_status.master.master, panel.aero_caption.master)
         self.assertIsNotNone(panel.chart._model)
@@ -118,7 +118,11 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.assertTrue(panel.chart.canvas.find_all())
         self.assertEqual(len(panel._event_catalog.markers), 2)
         self.assertNotIn("стр.", panel.event_page_info.cget("text"))
-        self.assertTrue(panel.event_list.get(0).strip().startswith("00:02"))
+        self.assertIn("До этого момента", panel.event_list.get(0))
+        panel._select_event_mode("important")
+        self.assertEqual(panel._event_mode, "important")
+        self.assertEqual(panel._visible_event_rows, ())
+        panel._select_event_mode("last40")
         panel._render_aero(None, ())
         self.assertEqual(panel.aero_status.cget("text"), "—")
         self.assertIn("не определена", panel.aero_availability.cget("text"))
@@ -126,13 +130,16 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.assertEqual(panel.aero_status.cget("text"), "ON")
         panel._render_aero({"mode": "corner", "available": False}, ())
         self.assertEqual(panel.aero_status.cget("text"), "OFF")
-        self.assertEqual(
-            [x.code for x in panel._visible_event_rows], ["COLL", "SPTP"])
+        self.assertEqual(panel._visible_event_rows, ())
         self.assertEqual(len(panel._timeline_model.buckets), 96)
         self.assertEqual(
             sum(x.count for x in panel._timeline_model.buckets), 2)
         self.assertAlmostEqual(panel.transport.duration_seconds, 3.0)
-        # Exact selected event: game time 2 -> clean time 1.
+        # Seek to end of clean history before selecting a visible event.
+        self.assertTrue(panel._request_seek(3.0))
+        self.spin_until(lambda: abs(panel.scale.get() - 3.0) < .02)
+        self.assertEqual(
+            [x.code for x in panel._visible_event_rows], ["COLL", "SPTP"])
         panel.event_list.selection_set(0)
         panel._jump_event()
         self.spin_until(
@@ -149,6 +156,13 @@ class CleanReplayTkSmoke(unittest.TestCase):
         panel.event_filter.current(0)
         panel._filter_events(None)
         self.assertEqual(panel.event_list.size(), 2)
+        panel._select_event_mode("important")
+        self.assertEqual(len(panel._visible_event_rows), 1)
+        panel._manual_journal_scroll(None)
+        self.assertFalse(panel._event_follow)
+        panel._follow_latest_events()
+        self.assertTrue(panel._event_follow)
+        self.assertEqual(panel.event_list.size(), 1)
         # Graphical strip can use same nonblocking exact-time navigation.
         panel._timeline_width = 500
         click = type("Click", (), {"x": 6 + (500 - 12) * .5})()
