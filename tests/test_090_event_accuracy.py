@@ -64,6 +64,18 @@ class EvidenceBoundEvents(unittest.TestCase):
         self.assertIsNone(decode_event_details_090(
             event("PENA", details=bytes((2, 4, 255, 3, 5, 11, 0)))))
 
+    def test_penalty_enum_differentiates_warning_and_deleted_lap(self):
+        names = {1:"Hamilton"}
+        warning = decode_event_details_090(
+            event("PENA", details=bytes((5, 17, 1, 255, 0, 3, 0))), names)
+        self.assertIn("Предупреждение", warning[0])
+        self.assertIn("превышение скорости на пит-лейне", warning[0])
+        invalidated = decode_event_details_090(
+            event("PENA", details=bytes((10, 25, 1, 255, 0, 3, 0))), names)
+        self.assertIn("Аннулирование круга", invalidated[0])
+        self.assertIn("аннулирован текущий круг", invalidated[0])
+        self.assertIn("Hamilton", invalidated[0])
+
     def test_speedtrap_never_pit_stop(self):
         msg = decode_event_details_090(
             event("SPTP", details=struct.pack("<Bf", 1, 303.4)),

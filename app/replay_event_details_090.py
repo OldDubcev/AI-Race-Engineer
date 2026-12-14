@@ -8,7 +8,42 @@ Official EA 2026 Season Pack Telemetry Output Structures, EventDataDetails.
 import math
 import struct
 
-UNKNOWN_CAR = "болид"
+# The official UDP appendix supplies these numeric values; do not
+# infer race-control meaning from English Event code alone.
+PENALTY_TYPES_090 = {
+    0:"проезд по пит-лейну", 1:"Stop & Go", 2:"штраф на стартовой решётке",
+    3:"напоминание о наказании", 4:"временной штраф",
+    5:"предупреждение", 6:"дисквалификация",
+    7:"исключение из прогревочного круга", 8:"превышение времени стоянки",
+    9:"нарушение правил шин",
+    10:"аннулирован текущий круг",
+    11:"аннулированы текущий и следующий круги",
+    12:"аннулирован текущий круг (без указанной причины)",
+    13:"аннулированы текущий и следующий круги (без причины)",
+    14:"аннулированы текущий и предыдущий круги",
+    15:"аннулированы текущий и предыдущий круги (без причины)",
+    16:"сход", 17:"таймер чёрного флага",
+}
+INFRINGEMENT_TYPES_090 = {
+    3:"серьёзное столкновение",4:"незначительное столкновение",
+    7:"срезка поворота с выигрышем времени",
+    8:"обгон при срезке поворота",9:"несколько обгонов при срезке",
+    10:"пересечение линии выезда с пит-лейна",
+    11:"игнорирование синих флагов",
+    12:"игнорирование жёлтых флагов",
+    17:"превышение скорости на пит-лейне",
+    25:"срезка поворота с аннулированием круга",
+    26:"выезд за пределы трассы с аннулированием круга",
+    30:"касание стены с аннулированием круга",
+    31:"использование Flashback с аннулированием круга",
+    32:"сброс болида на трассу с аннулированием круга",
+    34:"фальстарт", 35:"столкновение с Safety Car",
+    36:"незаконный обгон под Safety Car",
+    37:"нарушение темпа Safety Car",
+    38:"нарушение темпа Virtual Safety Car",
+    41:"сход из-за механической неисправности",
+    42:"сход из-за повреждений", 53:"обязательный пит-стоп",
+}
 
 def _car(index, participants):
     if type(index) is not int or not 0 <= index < 24:
@@ -48,7 +83,15 @@ def decode_event_details_090(packet, participants=None):
         one = _car(idx, participants)
         if one:
             other_name = _car(other, participants) if other != 255 else None
-            desc = f"Штраф: {one} · тип {penalty}, нарушение {infringement}"
+            # Warnings, lap invalidations and reminders are not all
+            # time penalties. The code controls the precise heading.
+            heading = ("Аннулирование круга" if 10 <= penalty <= 15
+                       else "Предупреждение" if penalty == 5
+                       else "Решение дирекции гонки")
+            decision = PENALTY_TYPES_090.get(penalty, f"код {penalty}")
+            infringement_text = INFRINGEMENT_TYPES_090.get(
+                infringement, f"код нарушения {infringement}")
+            desc = f"{heading}: {one} · {decision} · {infringement_text}"
             if other_name:
                 desc += f" · другой участник: {other_name}"
             desc += f" · круг {lap}"
