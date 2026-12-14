@@ -97,6 +97,10 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.spin_until(lambda: self.panel._ready)
         panel = self.panel
         self.assertIsNotNone(panel.chart)
+        self.assertTrue(panel.journal_card.winfo_exists())
+        self.assertTrue(panel.chronology_card.winfo_exists())
+        self.assertFalse(panel.scale.winfo_ismapped())  # one public timeline only
+        self.assertIs(panel.aero_status.master.master, panel.aero_caption.master)
         self.assertIsNotNone(panel.chart._model)
         self.assertTrue(panel.chart._model["points"])
         # G3.3: both responsive layouts retain the SAME verified time cursor.
@@ -108,6 +112,15 @@ class CleanReplayTkSmoke(unittest.TestCase):
         panel.chart._draw()
         self.assertTrue(panel.chart.canvas.find_all())
         self.assertEqual(len(panel._event_catalog.markers), 2)
+        self.assertNotIn("стр.", panel.event_page_info.cget("text"))
+        self.assertTrue(panel.event_list.get(0).strip().startswith("00:02"))
+        panel._render_aero(None, ())
+        self.assertEqual(panel.aero_status.cget("text"), "—")
+        self.assertIn("не определена", panel.aero_availability.cget("text"))
+        panel._render_aero({"mode": "straight", "available": True}, ())
+        self.assertEqual(panel.aero_status.cget("text"), "ON")
+        panel._render_aero({"mode": "corner", "available": False}, ())
+        self.assertEqual(panel.aero_status.cget("text"), "OFF")
         self.assertEqual(
             [x.code for x in panel._visible_event_rows], ["COLL", "SPTP"])
         self.assertEqual(len(panel._timeline_model.buckets), 96)

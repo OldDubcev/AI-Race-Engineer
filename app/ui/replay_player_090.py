@@ -13,7 +13,9 @@ from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
 from replay_events_090 import EVENT_LABELS_090
 from ui.replay_timeline_090 import EventTimeline090
-from ui.replay_charts_090 import ReplayCharts090
+from ui.replay_studio_layout_090 import mount_replay_studio_090
+from ui.replay_journal_090 import event_digest_090, search_event_messages_090
+from ui.replay_aero_presentation_090 import present_aero_090
 
 
 def _clock(t):
@@ -22,7 +24,7 @@ def _clock(t):
 
 
 class ReplayPlayerPanel090(tk.Frame):
-    """Child of the existing Replay screen, not an additional app/window."""
+    """One view mounted in standalone REPLAY STUDIO, no second player."""
 
     def __init__(self, parent, *, path, profile_id, authorize, on_back,
                  clean=False, session=None):
@@ -46,217 +48,7 @@ class ReplayPlayerPanel090(tk.Frame):
         self._seeking = False
         self._last_message = None
 
-        tk.Label(self, text=("REPLAY STUDIO" if self.clean
-                             else "REPLAY / ДИАГНОСТИКА RAW"),
-                 bg=PALETTE["canvas"], fg=PALETTE["text"],
-                 font=("Segoe UI", 18, "bold"), anchor="w").pack(
-                     fill="x", pady=(8, 8))
-        tk.Label(self, text=("G3 QA · игровое время · отменённые Flashback-ветки исключены"
-                             if self.clean else
-                             "G3 QA · время захвата · отменённые ветки видны"),
-                 bg=PALETTE["canvas"], fg=PALETTE["muted"],
-                 anchor="w").pack(fill="x", pady=(0, 15))
-        self.info = tk.Label(self, text="Проверка записи…",
-                             bg=PALETTE["canvas"], fg=PALETTE["text"], anchor="w")
-        self.info.pack(fill="x")
-        self._timeline_model = None
-        self._timeline_position = 0.0
-        self._timeline_width = 0
-        if self.clean:
-            strip = tk.Frame(
-                self, bg=PALETTE["surface"],
-                highlightbackground=PALETTE["divider"], highlightthickness=1)
-            strip.pack(fill="x", pady=(10, 0))
-            tk.Label(
-                strip, text="СОБЫТИЯ ГОНКИ · НАЖМИТЕ ДЛЯ ПЕРЕМОТКИ",
-                bg=PALETTE["surface"], fg=PALETTE["muted"],
-                anchor="w", font=("Segoe UI", 9, "bold")
-            ).pack(fill="x", padx=12, pady=(8, 2))
-            self.timeline = tk.Canvas(
-                strip, height=38, bg=PALETTE["surface"],
-                highlightthickness=0, bd=0, cursor="hand2")
-            self.timeline.pack(fill="x", padx=10, pady=(0, 6))
-            self.timeline.bind("<Configure>", self._timeline_resize)
-            self.timeline.bind("<Button-1>", self._timeline_click)
-        self.scale = ttk.Scale(self, from_=0, to=1, orient="horizontal")
-        self.scale.pack(fill="x", pady=(12, 8))
-        self.scale.bind("<ButtonPress-1>", self._drag_begin)
-        self.scale.bind("<ButtonRelease-1>", self._drag_end)
-        buttons = tk.Frame(self, bg=PALETTE["canvas"])
-        buttons.pack(fill="x", pady=(4, 12))
-        # Original external PNG asset, cropped once on Tk initialization.
-        # No Canvas drawing / runtime generation. PhotoImage references
-        # stay alive as long as this Replay panel exists.
-        self._control_atlas = tk.PhotoImage(
-            master=self, file=str(asset_file("replay_controls")))
-        self._control_images = {}
-        for name, x in (("play", 0), ("pause", 48)):
-            img = tk.PhotoImage(master=self, width=48, height=48)
-            self.tk.call(str(img), "copy", str(self._control_atlas),
-                         "-from", x, 0, x + 48, 48, "-to", 0, 0)
-            self._control_images[name] = img
-        self.play_button = tk.Button(
-            buttons, text=" Пуск", image=self._control_images["play"],
-            compound="left", command=self._toggle, state="disabled",
-            bg=PALETTE["canvas"], fg=PALETTE["text"],
-            activebackground=PALETTE["surface_raised"],
-            activeforeground=PALETTE["text"], relief="flat",
-            bd=0, highlightthickness=0, cursor="hand2",
-            font=("Segoe UI", 11, "bold"))
-        self.play_button.pack(side="left", padx=(0, 8))
-        ttk.Button(buttons, text="◀ К списку", command=on_back).pack(side="left")
-        tk.Label(buttons, text="Скорость:", bg=PALETTE["canvas"],
-                 fg=PALETTE["muted"]).pack(side="left", padx=(22, 7))
-        self.speed = ttk.Combobox(buttons, state="readonly", width=5,
-                                  values=("0.5×", "1×", "2×", "4×"))
-        playback_speeds = (0.5, 1.0, 2.0, 4.0)
-        self.speed.current(playback_speeds.index(self.transport.clock.speed))
-        self.speed.pack(side="left")
-        self.speed.bind("<<ComboboxSelected>>", self._change_speed)
-        # One scrollable workspace keeps controls/timeline visible even at
-        # 125–150% DPI. Charts and event rail share the same Replay worker.
-        container = tk.Frame(self, bg=PALETTE["canvas"])
-        container.pack(fill="both", expand=True)
-        self.workspace_canvas = tk.Canvas(
-            container, bg=PALETTE["canvas"], bd=0, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(
-            container, orient="vertical", command=self.workspace_canvas.yview)
-        self.workspace_canvas.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
-        self.workspace_canvas.pack(side="left", fill="both", expand=True)
-        self.workspace_frame = tk.Frame(
-            self.workspace_canvas, bg=PALETTE["canvas"])
-        self._workspace_id = self.workspace_canvas.create_window(
-            (0, 0), window=self.workspace_frame, anchor="nw")
-        self.workspace_frame.bind(
-            "<Configure>", lambda _e: self.workspace_canvas.configure(
-                scrollregion=self.workspace_canvas.bbox("all")))
-        self.workspace_canvas.bind("<Configure>", self._workspace_resize)
-        self._main_column = tk.Frame(
-            self.workspace_frame, bg=PALETTE["canvas"])
-        self._side_column = tk.Frame(
-            self.workspace_frame, bg=PALETTE["canvas"])
-        self.workspace_frame.grid_columnconfigure(0, weight=1)
-        self._main_column.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        self._side_column.grid(row=0, column=1, sticky="nsew")
-        self._narrow_layout = False
-        self.chart = None
-        if self.clean:
-            self.chart = ReplayCharts090(
-                self._main_column,
-                on_seek=lambda second: self._request_seek(
-                    second, reason="выбор момента на графике"))
-            self.chart.pack(fill="x", pady=(1, 8))
-        self.event = tk.Label(
-            self._side_column, text="Ожидание исходного RAW-потока",
-            fg=PALETTE["muted"], bg=PALETTE["surface"],
-            anchor="w", padx=12, pady=12)
-        self.event.pack(fill="x", pady=(6, 8))
-        self.race_event = tk.Label(
-            self._side_column, text="События гонки: —", bg=PALETTE["surface"],
-            fg=PALETTE["muted"], anchor="w", padx=12, pady=10)
-        self.race_event.pack(fill="x", pady=(0, 8))
-        self._event_catalog = None
-        self._event_page = 0
-        self._event_origin = 0.0
-        self._visible_event_rows = ()
-        self._event_filter_codes = (None,) + tuple(EVENT_LABELS_090)
-        if self.clean:
-            event_panel = tk.Frame(
-                self._side_column, bg=PALETTE["surface"],
-                highlightbackground=PALETTE["divider"],
-                highlightthickness=1)
-            event_panel.pack(fill="x", pady=(0, 8))
-            event_header = tk.Frame(event_panel, bg=PALETTE["surface"])
-            event_header.pack(fill="x", padx=12, pady=(8, 3))
-            tk.Label(
-                event_header, text="СОБЫТИЯ ГОНКИ · ПЕРЕХОД ПО ВРЕМЕНИ",
-                bg=PALETTE["surface"], fg=PALETTE["accent"],
-                font=("Segoe UI", 10, "bold")
-            ).pack(side="left")
-            self.event_filter = ttk.Combobox(
-                event_header, state="readonly", width=16,
-                values=("Все сообщения",) + tuple(EVENT_LABELS_090))
-            self.event_filter.current(0)
-            self.event_filter.pack(side="right")
-            self.event_filter.bind("<<ComboboxSelected>>", self._filter_events)
-            self.event_list = tk.Listbox(
-                event_panel, height=5, width=30,
-                bg=PALETTE["surface"], fg=PALETTE["text"],
-                selectbackground=PALETTE["accent"],
-                selectforeground=PALETTE["canvas"],
-                font=("Segoe UI", 10), relief="flat",
-                bd=0, highlightthickness=0, exportselection=False,
-                activestyle="none", cursor="hand2")
-            self.event_list.pack(fill="x", padx=12, pady=(2, 6))
-            self.event_list.bind("<Double-Button-1>", self._jump_event)
-            self.event_list.bind("<Return>", self._jump_event)
-            event_footer = tk.Frame(event_panel, bg=PALETTE["surface"])
-            event_footer.pack(fill="x", padx=12, pady=(0, 10))
-            self.event_page_info = tk.Label(
-                event_footer, text="События ещё загружаются…",
-                bg=PALETTE["surface"], fg=PALETTE["muted"],
-                anchor="w", font=("Segoe UI", 9))
-            self.event_page_info.pack(side="left")
-            self.event_next = tk.Button(
-                event_footer, text="След. ›", command=lambda: self._event_turn(1),
-                bg=PALETTE["surface_raised"], fg=PALETTE["text"],
-                activebackground=PALETTE["accent"],
-                relief="flat", bd=0, padx=10, pady=4)
-            self.event_next.pack(side="right", padx=(6, 0))
-            self.event_prev = tk.Button(
-                event_footer, text="‹ Пред.", command=lambda: self._event_turn(-1),
-                bg=PALETTE["surface_raised"], fg=PALETTE["text"],
-                activebackground=PALETTE["accent"],
-                relief="flat", bd=0, padx=10, pady=4)
-            self.event_prev.pack(side="right")
-        aero_card = tk.Frame(
-            self._side_column, bg=PALETTE["surface"],
-            highlightthickness=1, highlightbackground=PALETTE["divider"])
-        aero_card.pack(fill="x", pady=(2, 8))
-        tk.Label(aero_card, text="ACTIVE AERO  /  2026",
-                 bg=PALETTE["surface"], fg=PALETTE["accent"],
-                 font=("Segoe UI", 10, "bold"), anchor="w").pack(
-                     fill="x", padx=12, pady=(10, 4))
-        self.aero_status = tk.Label(
-            aero_card, text="—", bg=PALETTE["surface"],
-            fg=PALETTE["text"], font=("Segoe UI", 13, "bold"), anchor="w")
-        self.aero_status.pack(fill="x", padx=12, pady=(0, 10))
-        self.aero_switch = tk.Label(
-            aero_card, text="Переключения режима: нет наблюдений",
-            bg=PALETTE["surface"], fg=PALETTE["muted"],
-            font=("Segoe UI", 10), anchor="w")
-        self.aero_switch.pack(fill="x", padx=12, pady=(0, 10))
-        # Measured data only. The actual controls may later be replaced
-        # with original graphic assets without altering this domain model.
-        self.metrics = tk.Frame(self._main_column, bg=PALETTE["canvas"])
-        self.metrics.pack(fill="x", pady=(6, 8))
-        self.readouts = {}
-        for index, (key, title, unit) in enumerate((
-                ("speed", "СКОРОСТЬ", "км/ч"),
-                ("gear", "ПЕРЕДАЧА", ""),
-                ("rpm", "ОБОРОТЫ", "об/мин"),
-                ("lap", "КРУГ", ""),
-                ("fuel", "ТОПЛИВО", "кг"),
-                ("ers", "ERS", "%"),
-                ("throttle", "ГАЗ", "%"),
-                ("brake", "ТОРМОЗ", "%"))):
-            col = index % 4
-            row = index // 4
-            self.metrics.columnconfigure(col, weight=1, uniform="replay")
-            cell = tk.Frame(self.metrics, bg=PALETTE["surface"],
-                            highlightbackground=PALETTE["divider"],
-                            highlightthickness=1)
-            cell.grid(row=row, column=col, sticky="nsew", padx=4, pady=4)
-            tk.Label(cell, text=title, bg=PALETTE["surface"],
-                     fg=PALETTE["muted"], font=("Segoe UI", 9),
-                     anchor="w").pack(fill="x", padx=12, pady=(10, 4))
-            value = tk.Label(cell, text="—", bg=PALETTE["surface"],
-                             fg=PALETTE["text"],
-                             font=("Segoe UI", 17, "bold"),
-                             anchor="w")
-            value.pack(fill="x", padx=12, pady=(0, 10))
-            self.readouts[key] = (value, unit)
+        mount_replay_studio_090(self, on_back=on_back)
         self.bind("<Destroy>", self._on_destroy, add="+")
         try:
             self.transport.start()
@@ -269,19 +61,29 @@ class ReplayPlayerPanel090(tk.Frame):
             return
         self.workspace_canvas.itemconfigure(
             self._workspace_id, width=max(1, event.width))
-        narrow = event.width < 950
+        narrow = event.width < 850
         if narrow != self._narrow_layout:
             self._narrow_layout = narrow
-            self._side_column.grid_forget()
-            self._main_column.grid_forget()
+            for card in (self._main_column, self._side_column,
+                         self.chronology_card, self.journal_card):
+                card.grid_forget()
             if narrow:
-                self._main_column.grid(row=0, column=0, sticky="ew")
-                self._side_column.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+                self._main_column.grid(
+                    row=0, column=0, columnspan=2, sticky="ew")
+                self._side_column.grid(
+                    row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+                self.chronology_card.grid(
+                    row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+                self.journal_card.grid(
+                    row=3, column=0, columnspan=2, sticky="ew", pady=(10, 16))
             else:
                 self._main_column.grid(
-                    row=0, column=0, sticky="nsew", padx=(0, 8))
-                self._side_column.grid(
-                    row=0, column=1, sticky="nsew")
+                    row=0, column=0, sticky="new", padx=(0, 10))
+                self._side_column.grid(row=0, column=1, sticky="new")
+                self.chronology_card.grid(
+                    row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+                self.journal_card.grid(
+                    row=2, column=0, columnspan=2, sticky="ew", pady=(10, 16))
 
     def _drag_begin(self, _event):
         if self._ready:
@@ -297,6 +99,16 @@ class ReplayPlayerPanel090(tk.Frame):
     def _change_speed(self, _event):
         option = self.speed.get().replace("×", "")
         self.transport.clock.set_speed(float(option))
+        self.speed_button.configure(text=f"{self.transport.clock.speed:g}×")
+
+    def _cycle_speed(self):
+        options = (0.5, 1.0, 2.0, 4.0)
+        current = self.transport.clock.speed
+        index = options.index(current) if current in options else 1
+        chosen = options[(index + 1) % len(options)]
+        self.transport.clock.set_speed(chosen)
+        self.speed.current(options.index(chosen))
+        self.speed_button.configure(text=f"{chosen:g}×")
 
     def _toggle(self):
         if not self._ready:
@@ -337,6 +149,8 @@ class ReplayPlayerPanel090(tk.Frame):
                                 duration_seconds=duration)
                             self._timeline_draw()
                     self.scale.configure(to=max(0.001, duration))
+                    self.timeline_time.configure(
+                        text=f"{_clock(self.transport.clock.seconds)} / {_clock(duration)}")
                     if self.chart is not None:
                         if result.get("trace") is not None:
                             self.chart.set_data(result["trace"])
@@ -367,6 +181,8 @@ class ReplayPlayerPanel090(tk.Frame):
                         self._timeline_draw()
                     if not self._seeking:
                         self.scale.set(seconds)
+                    self.timeline_time.configure(
+                        text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}")
                     self.info.configure(
                         text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}"
                              f" · {self.transport.packet_count:,} пакетов" +
@@ -382,10 +198,9 @@ class ReplayPlayerPanel090(tk.Frame):
                     frame = result.get("frame")
                     if frame is not None:
                         self.event.configure(
-                            text=f"Последний пакет: ID {frame.packet[6]} · "
-                                 f"время захвата {_clock(frame.capture_seconds)}")
+                            text=f"Подтверждённая телеметрия · игровое время {_clock(seconds)}")
                     elif result.get("consumed") == 0:
-                        self.event.configure(text="В этом интервале пакетов нет")
+                        self.event.configure(text="Нет подтверждённых измерений в интервале")
                     if result.get("end"):
                         self.transport.clock.playing = False
                         self.play_button.configure(text="▶ Пуск")
@@ -415,18 +230,45 @@ class ReplayPlayerPanel090(tk.Frame):
                 self.timeline.delete("all")
         self._schedule()
 
+    def _select_event_category(self, codes, label):
+        """Category chips/menu only change an in-memory verified message view."""
+        self._journal_codes = tuple(codes) if codes is not None else None
+        self._journal_detail = codes is not None
+        self._event_page = 0
+        self.event_category.configure(text=label + " ▾")
+        # Keep the legacy QA filter readback consistent; not user-visible.
+        if codes is not None and len(codes) == 1:
+            self.event_filter.current(1 + tuple(EVENT_LABELS_090).index(codes[0]))
+        else:
+            self.event_filter.current(0)
+        self._display_event_page()
+
     def _filter_events(self, _event):
+        """Legacy test/keyboard selection shares the public journal engine."""
+        i = self.event_filter.current()
+        self._journal_codes = (tuple(EVENT_LABELS_090)[i-1],) if i > 0 else None
+        self._journal_detail = i > 0 or bool(self._journal_search)
+        self._event_page = 0
+        self._display_event_page()
+
+    def _search_events(self, _event=None):
+        self._journal_search = self.event_query.get().strip()[:80]
+        self._journal_detail = bool(self._journal_search) or self._journal_codes is not None
         self._event_page = 0
         self._display_event_page()
 
     def _event_turn(self, direction):
-        if self._event_catalog is None:
+        if self._event_catalog is None or not self._journal_detail:
             return
         candidate = self._event_page + direction
-        code = self._event_filter_codes[self.event_filter.current()]
-        try:
-            self._event_catalog.page(code=code, page=candidate)
-        except ValueError:
+        if candidate < 0:
+            # Return to grouped overview on the first-page Back action.
+            self._select_event_category(None, "Все категории")
+            return
+        rows, total = search_event_messages_090(
+            self._event_catalog.markers, codes=self._journal_codes,
+            text=self._journal_search, offset=candidate * 12)
+        if candidate > 0 and not rows:
             return
         self._event_page = candidate
         self._display_event_page()
@@ -434,19 +276,46 @@ class ReplayPlayerPanel090(tk.Frame):
     def _display_event_page(self):
         if not self.clean or self._event_catalog is None:
             return
-        code = self._event_filter_codes[self.event_filter.current()]
-        page = self._event_catalog.page(code=code, page=self._event_page)
-        self._visible_event_rows = page["items"]
         self.event_list.delete(0, tk.END)
-        for marker in self._visible_event_rows:
+        markers = self._event_catalog.markers
+        if not self._journal_detail and not self._journal_search:
+            # Default digest: no 1,668 raw lines / 84-page report.
+            # Each line = counted *messages*, NOT unique racing incidents.
+            groups = event_digest_090(markers)
+            self._visible_event_rows = tuple(group.first for group in groups)
+            for group in groups:
+                title = group.title.upper()
+                count = f"{group.count:,}".replace(",", " ")
+                self.event_list.insert(
+                    tk.END, f"{_clock(group.first.game_seconds)}"
+                            f"    {title}    ·    {count} сообщений")
+            if not groups:
+                self.event_list.insert(tk.END, "Нет подтверждённых событий")
+            total = len(markers)
+            self.event_page_info.configure(
+                text=f"{len(groups)} категорий · "
+                     f"{total:,} сообщений (не уникальные манёвры)")
+            self.event_prev.configure(state="disabled")
+            self.event_next.configure(state="disabled")
+            return
+        offset = self._event_page * 12
+        selected, total = search_event_messages_090(
+            markers, codes=self._journal_codes,
+            text=self._journal_search, offset=offset)
+        self._visible_event_rows = selected
+        for marker in selected:
             self.event_list.insert(
-                tk.END, f"{_clock(marker.game_seconds)}    {marker.code}  ·  {marker.label}")
+                tk.END, f"{_clock(marker.game_seconds)}"
+                        f"    {marker.label}    ·    {marker.code}")
+        if not selected:
+            self.event_list.insert(tk.END, "Подтверждённых сообщений не найдено")
+        end = offset + len(selected)
         self.event_page_info.configure(
-            text=f"{page['total']:,} сообщений · стр. {page['page'] + 1}/{page['page_count']}")
-        self.event_prev.configure(
-            state="normal" if page["page"] > 0 else "disabled")
+            text=(f"Показано {offset + 1}–{end} из {total:,} сообщений"
+                  if selected else f"Найдено {total} сообщений"))
+        self.event_prev.configure(state="normal")
         self.event_next.configure(
-            state="normal" if page["page"] + 1 < page["page_count"] else "disabled")
+            state="normal" if end < total else "disabled")
 
     def _jump_event(self, _event=None):
         if not self.clean or not self._ready:
@@ -484,39 +353,45 @@ class ReplayPlayerPanel090(tk.Frame):
         width = self._timeline_width
         if width < 40:
             return
-        fraction = min(1., max(0., (event.x - 6) / max(1, width - 12)))
+        fraction = min(1., max(0., (event.x - 24) / max(1, width - 48)))
         self._request_seek(self._timeline_model.seconds_at_fraction(fraction))
 
     def _timeline_draw(self):
         if not self.clean or self._timeline_model is None:
             return
         width = self._timeline_width
-        if width < 40:
+        if width < 70:
             return
-        self.timeline.delete("all")
-        left, right, baseline = 6, width - 6, 32
-        span = right - left
-        self.timeline.create_rectangle(
-            left, baseline - 3, right, baseline - 1,
-            fill=PALETTE["divider"], width=0)
+        c = self.timeline
+        c.delete("all")
+        left, right, baseline = 24, width-24, 35
+        span = right-left
         model = self._timeline_model
+        c.create_line(left, baseline, right, baseline,
+                      fill=PALETTE["divider"], width=6, capstyle="round")
         maximum = max(1, model.maximum)
         for bucket in model.buckets:
             if not bucket.count:
                 continue
             x = left + span * ((bucket.index + .5) / model.bins)
-            high = 4 + 22 * (bucket.count / maximum) ** .5
+            high = 8 + 14 * (bucket.count / maximum) ** .45
             color = (PALETTE["warning"] if bucket.dominant_code in
                      ("PENA", "COLL", "SCAR", "RTMT")
+                     else PALETTE["success"] if bucket.dominant_code == "SPTP"
                      else PALETTE["accent"])
-            self.timeline.create_rectangle(
-                x - 1.1, baseline - high, x + 1.1, baseline,
-                fill=color, width=0)
-        cursor = left + span * min(
-            1., max(0., self._timeline_position / model.duration_seconds))
-        self.timeline.create_rectangle(
-            cursor - 1, 2, cursor + 1, baseline + 2,
-            fill=PALETTE["text"], width=0)
+            c.create_line(x, baseline-high/2, x, baseline+high/2,
+                          fill=color, width=3, capstyle="round")
+        fraction = min(1., max(
+            0., self._timeline_position / model.duration_seconds))
+        cursor = left + span * fraction
+        c.create_line(cursor, 10, cursor, 52,
+                      fill=PALETTE["text"], width=2)
+        c.create_oval(cursor-5, baseline-5, cursor+5, baseline+5,
+                      fill=PALETTE["text"], outline="")
+        c.create_text(left, 66, text="СТАРТ", fill=PALETTE["muted"],
+                      anchor="w", font=("Segoe UI", 9))
+        c.create_text(right, 66, text="ФИНИШ", fill=PALETTE["muted"],
+                      anchor="e", font=("Segoe UI", 9))
 
     def _render_measured(self, car):
         for key, (label, unit) in self.readouts.items():
@@ -541,25 +416,14 @@ class ReplayPlayerPanel090(tk.Frame):
                             for e in recent))
 
     def _render_aero(self, aero, transitions):
-        if not isinstance(aero, dict) or aero.get("mode") not in ("corner", "straight"):
-            self.aero_status.configure(text="Нет подтверждённых данных",
-                                       fg=PALETTE["muted"])
-        else:
-            title = "STRAIGHT MODE" if aero["mode"] == "straight" else "CORNER MODE"
-            avail = aero.get("available")
-            title += (" · доступно" if avail is True
-                      else " · недоступно" if avail is False else "")
-            self.aero_status.configure(
-                text=title, fg=PALETTE["accent"] if aero["mode"] == "straight"
-                else PALETTE["text"])
-        if transitions:
-            edge = transitions[-1]
-            self.aero_switch.configure(
-                text="Переключение: " + edge.previous_mode.upper() +
-                     " → " + edge.current_mode.upper() + " · " +
-                     _clock(edge.capture_seconds))
-        else:
-            self.aero_switch.configure(text="Переключения: нет новых наблюдений")
+        """One compact vehicle readout. Unknown telemetry is NEVER OFF."""
+        status = present_aero_090(aero)
+        tone = (PALETTE["success"] if status.state == "ON"
+                else PALETTE["text"] if status.state == "OFF"
+                else PALETTE["muted"])
+        self.aero_status.configure(text=status.state, fg=tone)
+        self.aero_caption.configure(text=status.caption)
+        self.aero_availability.configure(text=status.availability)
 
     def _on_destroy(self, event):
         if event.widget is self:
