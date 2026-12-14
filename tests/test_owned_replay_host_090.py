@@ -4,6 +4,7 @@ Never inspect real user data; synthetic recordings are tiny temporary files.
 """
 from pathlib import Path
 import gc
+from contextlib import closing
 import sqlite3
 import struct
 import zlib
@@ -211,7 +212,9 @@ class OwnedReplayTkTests(unittest.TestCase):
         # Actual host/shell, actual read-only SQLite worker, synthetic packets.
         # This is not a test of original user telemetry.
         self.path.unlink()
-        with sqlite3.connect(self.path) as db:
+        # sqlite3.Connection.__exit__ commits but does NOT close the handle.
+        # Explicit close is essential for Windows temp-fixture cleanup.
+        with closing(sqlite3.connect(self.path)) as db:
             db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
             db.execute("CREATE TABLE packets(t REAL,b BLOB)")
             for i in range(10):
