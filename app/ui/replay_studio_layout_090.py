@@ -146,6 +146,21 @@ def mount_replay_studio_090(panel, *, on_back):
     panel.timeline.pack(fill="x", padx=14, pady=(4, 1))
     panel.timeline.bind("<Configure>", panel._timeline_resize)
     panel.timeline.bind("<Button-1>", panel._timeline_click)
+    panel.timeline.configure(takefocus=1)
+    panel.timeline.bind(
+        "<Left>", lambda _e: panel._request_seek(
+            max(0.0, panel.transport.clock.seconds-5.0),
+            reason="назад на 5 секунд"))
+    panel.timeline.bind(
+        "<Right>", lambda _e: panel._request_seek(
+            min(panel.transport.duration_seconds,
+                panel.transport.clock.seconds+5.0),
+            reason="вперёд на 5 секунд"))
+    panel.timeline.bind(
+        "<Home>", lambda _e: panel._request_seek(0., reason="к старту"))
+    panel.timeline.bind(
+        "<End>", lambda _e: panel._request_seek(
+            panel.transport.duration_seconds, reason="к финишу"))
 
     # Internal compatibility/readback for worker/test code. Not a second
     # visible progress bar; the player above is the sole public scrubber.

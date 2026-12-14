@@ -16,9 +16,11 @@ class AeroStatus090:
 def present_aero_090(value):
     """Only dicts built from verified player-specific 2026 packet #16."""
     available = value.get("available") if isinstance(value, dict) else None
-    availability = ("Доступность: подтверждена" if available is True
-                    else "Доступность: неактивна" if available is False
-                    else "Доступность: не определена")
+    availability = ("Телеметрия: подтверждена · активация: доступна"
+                    if available is True else
+                    "Телеметрия: подтверждена · активация: недоступна"
+                    if available is False else
+                    "Телеметрия: не определена")
     mode = value.get("mode") if isinstance(value, dict) else None
     if mode == "straight":
         return AeroStatus090("ON", "STRAIGHT MODE", availability)

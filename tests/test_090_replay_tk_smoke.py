@@ -138,7 +138,9 @@ class CleanReplayTkSmoke(unittest.TestCase):
         # A filtered event list must not include the abandoned OVTK.
         panel.event_filter.current(3)  # explicitly select OVTK by code
         panel._filter_events(None)
-        self.assertEqual(panel.event_list.size(), 0)
+        self.assertEqual(panel._visible_event_rows, ())
+        self.assertEqual(panel.event_list.size(), 1)
+        self.assertIn("не найдено", panel.event_list.get(0))
         panel.event_filter.current(0)
         panel._filter_events(None)
         self.assertEqual(panel.event_list.size(), 2)

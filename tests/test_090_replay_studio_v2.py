@@ -18,13 +18,13 @@ class ReplayStudioProductContractTests(unittest.TestCase):
         value = present_aero_090({"mode": "straight", "available": True})
         self.assertEqual(value.state, "ON")
         self.assertEqual(value.caption, "STRAIGHT MODE")
-        self.assertIn("подтверждена", value.availability)
+        self.assertIn("Телеметрия: подтверждена", value.availability)
 
     def test_confirmed_off_corner_not_missing_packets(self):
         value = present_aero_090({"mode": "corner", "available": False})
         self.assertEqual(value.state, "OFF")
         self.assertEqual(value.caption, "CORNER MODE")
-        self.assertIn("неактивна", value.availability)
+        self.assertIn("активация: недоступна", value.availability)
 
     def test_missing_aero_never_false_off_and_does_not_infer_availability(self):
         for sample in (None, {}, {"available": False},
