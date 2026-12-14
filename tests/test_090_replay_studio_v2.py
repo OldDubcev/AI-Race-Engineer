@@ -60,9 +60,14 @@ class ReplayStudioProductContractTests(unittest.TestCase):
                 marker(11, 2, "COLL", "Сообщение о столкновении"),
                 marker(12, 6, "SPTP", "Замер максимальной скорости (Speed Trap)"))
         digest = event_digest_090(rows)
-        self.assertEqual([x.code for x in digest], ["COLL", "SPTP"])
-        self.assertEqual(digest[1].count, 2)
-        self.assertEqual(digest[1].first, rows[0])
+        self.assertEqual([x.code for x in digest], ["COLL"])
+        self.assertEqual(digest[0].count, 1)
+        self.assertEqual(digest[0].first, rows[1])
+        all_messages, total = search_event_messages_090(rows)
+        self.assertEqual(total, 1)
+        self.assertEqual([m.code for m in all_messages], ["COLL"])
+        with self.assertRaises(ValueError):
+            search_event_messages_090(rows, codes=("SPTP",))
 
     def test_bounded_search_and_invalid_filter(self):
         rows = tuple(marker(i, i, "PENA", "Сообщение о штрафе")

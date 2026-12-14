@@ -58,6 +58,18 @@ class QAExportTests(unittest.TestCase):
         self.assertEqual(len(data["focus_examples"]), 3)
         self.assertNotIn("PRIVATE", json.dumps(data))
 
+    def test_sptp_kept_in_redacted_qa_even_when_journal_hides_it(self):
+        rows = [ReplayEventMarker090(
+            i, i*.1, 310.0+i*.1, "SPTP", "speed trap", (), (i%24,))
+            for i in range(8)]
+        catalog = CleanEventMarkers090(rows, first_game_seconds=0)
+        data = build_qa_diagnostics_090({}, catalog)
+        self.assertEqual(data["event_counts"]["SPTP"], 8)
+        self.assertEqual(data["focus_counts"]["SPTP"], 8)
+        self.assertEqual(len(data["focus_car_indices"]["SPTP"]), 8)
+        self.assertEqual(catalog.at(315.)["total"], 0)
+        self.assertEqual(catalog.page()["total"], 0)
+
     def test_empty_missing_context_safe(self):
         data = build_qa_diagnostics_090(None, None)
         self.assertEqual(data["participants_with_verified_names"], 0)

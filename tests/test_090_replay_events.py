@@ -86,7 +86,7 @@ class CleanEventTests(unittest.TestCase):
                          [2, 7, 8, 9])
         self.assertEqual(
             [x.code for x in markers.recent(3, window_seconds=1, limit=3)],
-            ["SPTP", "SCAR"])
+            ["SCAR"])
         self.assertEqual(markers.recent(7, window_seconds=.1), ())
 
     def test_zero_time_messages_during_race_are_not_fake_markers(self):
@@ -177,6 +177,27 @@ class CleanEventTests(unittest.TestCase):
         self.assertEqual(markers[0].vehicle_indices, (1, 2))
         self.assertEqual(markers[0].details,
                          ("overtaker", 1, "overtaken", 2))
+
+    def test_speedtraps_stay_in_evidence_but_not_in_race_journal(self):
+        # 618 verified speed traps are meaningful technical telemetry but
+        # NEVER shown in the 40-event feed, full journal, or incident tally.
+        from replay_events_090 import CleanEventMarkers090, ReplayEventMarker090
+        markers = [
+            ReplayEventMarker090(i, i/10, i/10, "SPTP",
+                                 f"Замер скорости машина {i % 24}")
+            for i in range(618)]
+        markers.append(ReplayEventMarker090(
+            618, 70, 70, "COLL", "Столкновение: авто 1 и авто 2"))
+        catalog = CleanEventMarkers090(markers, first_game_seconds=0)
+        self.assertEqual(len(catalog.markers), 619)
+        self.assertEqual(len(catalog.journal_markers), 1)
+        self.assertEqual([m.code for m in catalog.at(70.)["items"]], ["COLL"])
+        self.assertEqual(catalog.at(70.)["total"], 1)
+        self.assertEqual(catalog.page()["total"], 1)
+        self.assertEqual([m.code for m in catalog.recent(70.)], ["COLL"])
+        self.assertEqual(catalog.at(70., important=True)["total"], 1)
+        with self.assertRaises(ValueError):
+            catalog.page(code="SPTP")
 
     def test_repeated_code_is_multiple_messages_not_unique_incidents(self):
         self.write([packet(1, "OVTK"), packet(1.1, "OVTK"),

@@ -7,11 +7,10 @@ Never count duplicate OVTK packets as distinct overtaking manoeuvres.
 from collections import Counter
 from dataclasses import dataclass
 
-from replay_events_090 import EVENT_LABELS_090
+from replay_events_090 import JOURNAL_EVENT_CODES_090
 
 GROUPS = (
     ("OVTK", "Обгоны"),
-    ("SPTP", "Замеры скорости"),
     ("COLL", "Столкновения"),
     ("PENA", "Штрафы"),
     ("SCAR", "Safety Car"),
@@ -33,7 +32,7 @@ class EventDigest090:
 def event_digest_090(markers):
     """Bounded digest, always one representative *message* per code."""
     counts = Counter(marker.code for marker in markers
-                     if marker.code in EVENT_LABELS_090)
+                     if marker.code in JOURNAL_EVENT_CODES_090)
     first = {}
     for marker in markers:
         if marker.code in counts:
@@ -52,12 +51,14 @@ def search_event_messages_090(markers, *, codes=None, text="", offset=0,
     if type(limit) is not int or not 1 <= limit <= 40:
         raise ValueError("Invalid journal window")
     if codes is not None and (not isinstance(codes, (tuple, set, frozenset))
-                              or any(c not in EVENT_LABELS_090 for c in codes)):
+                              or any(c not in JOURNAL_EVENT_CODES_090 for c in codes)):
         raise ValueError("Unknown event category")
     query = text.strip().casefold()[:80]
     found = []
     count = 0
     for marker in markers:
+        if marker.code not in JOURNAL_EVENT_CODES_090:
+            continue
         if codes is not None and marker.code not in codes:
             continue
         if query and query not in marker.code.casefold() and query not in marker.label.casefold():

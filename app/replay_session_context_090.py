@@ -133,26 +133,30 @@ def decode_context_090(references, frames):
         and player_index is not None and player_index < count)
     names = {}
     if consistent:
-        candidates = [_participant(packet, players[0])
-                      for packet in participant_frames]
-        if candidates:
-            driver = _consensus(p.get("driver") if p else None for p in candidates)
-            team_id = _consensus(p.get("team_id") if p else None for p in candidates)
-            # All race identities (not only the player's): do not propagate
-            # any guessed driver from an absent or conflicting participant.
-            for idx in range(24):
-                values = [_participant(packet, idx)
-                          for packet in participant_frames]
-                name = _consensus(p.get("driver") if p else None for p in values)
-                if name:
-                    names[idx] = name
+        # m_numActiveCars can decrease as the race evolves (e.g. 22 -> 20).
+        # An index outside a *later* active snapshot is not a contradicting
+        # identity observation. Only compare packets in which that index
+        # was within the active range; NEVER read stale trailing slot bytes.
+        def trusted_observations(idx):
+            return [_participant(packet, idx) for packet in participant_frames
+                    if 0 <= idx < 24 and len(packet) == 1470
+                    and 0 <= packet[29] <= 24 and idx < packet[29]]
+        candidates = trusted_observations(players[0])
+        driver = _consensus(p.get("driver") if p else None for p in candidates)
+        team_id = _consensus(p.get("team_id") if p else None for p in candidates)
+        # Compare *all* verified in-range observations per car. Disagreement
+        # within the active range still fails closed, never selects a favorite.
+        for idx in range(24):
+            values = trusted_observations(idx)
+            name = _consensus(p.get("driver") if p else None for p in values)
+            if name:
+                names[idx] = name
     reason = ("Participants #4 отсутствуют в сохранённой истории"
               if not participant_frames else
               "Идентификаторы сессии / управляемой машины расходятся"
               if not consistent else
-              "Индекс управляемой машины вне списка активных участников"
-              if (any(count is not None and player_index >= count
-                      for count in active_counts)) else
+              "Индекс управляемой машины отсутствует во всех проверенных активных снимках"
+              if not player_in_active_samples else
               "Имя управляемого пилота отсутствует или противоречиво"
               if not driver else
               "Команда отсутствует, противоречива или имеет неизвестный ID"

@@ -101,7 +101,10 @@ class ReplayG33CProductTests(unittest.TestCase):
             marker(9, 103., "RTMT")]
         catalog = CleanEventMarkers090(retained, first_game_seconds=100)
         self.assertEqual([x.code for x in catalog.at(2.)["items"]],
-                         ["COLL", "SPTP"])
+                         ["COLL"])
+        self.assertEqual([x.code for x in catalog.markers],
+                         ["COLL", "SPTP", "RTMT"])
+        self.assertEqual(len(catalog.journal_markers), 2)
         self.assertEqual([x.code for x in catalog.at(1.5)["items"]], ["COLL"])
         self.assertEqual([x.code for x in catalog.at(.5)["items"]], [])
         self.assertEqual([x.code for x in catalog.at(3., important=True)["items"]],
@@ -148,7 +151,7 @@ class ReplayG33CProductTests(unittest.TestCase):
         self.assertEqual(context["player_slot_name_present_samples"], 1)
         self.assertEqual(context["driver"], UNKNOWN)
         self.assertEqual(context["team"], UNKNOWN)
-        self.assertIn("вне списка активных", context["participants_status"])
+        self.assertIn("отсутствует во всех", context["participants_status"])
         self.assertNotIn(21, context["participant_names"])
 
     def test_player_index_21_is_valid_when_22_active_slots(self):
@@ -164,6 +167,41 @@ class ReplayG33CProductTests(unittest.TestCase):
         self.assertEqual(context["driver"], "VALID SLOT")
         self.assertEqual(context["team"], "Cadillac '26")
         self.assertEqual(context["participants_status"], "Подтверждено")
+
+    def test_bahrain_22_22_20_retains_verified_identity_from_active_snapshots(self):
+        rows, frames = zip(
+            source(1, 1., 1, session_packet(1., player=21)),
+            source(2, 1.1, 4, participants_packet(
+                1.1, player=21, active=22, driver="BAHRAIN PILOT", team=484)),
+            source(3, 5., 4, participants_packet(
+                5., player=21, active=22, driver="BAHRAIN PILOT", team=484)),
+            source(4, 200., 4, participants_packet(
+                200., player=21, active=20,
+                driver="STALE SLOT VALUE MUST BE IGNORED", team=476)))
+        context = decode_context_090(rows, frames)
+        self.assertEqual(context["participants_active_counts"], (22, 22, 20))
+        self.assertEqual(context["player_index_within_active_samples"], 2)
+        self.assertEqual(context["player_slot_name_present_samples"], 3)
+        self.assertEqual(context["player_car_index"], 21)
+        self.assertEqual(context["driver"], "BAHRAIN PILOT")
+        self.assertEqual(context["team"], "McLaren '26")
+        self.assertEqual(context["participant_names"][21], "BAHRAIN PILOT")
+        self.assertEqual(context["participants_status"], "Подтверждено")
+
+    def test_conflicting_active_snapshots_still_fail_closed(self):
+        rows, frames = zip(
+            source(1, 1., 1, session_packet(1., player=21)),
+            source(2, 1.1, 4, participants_packet(
+                1.1, player=21, active=22, driver="DRIVER ONE", team=484)),
+            source(3, 4., 4, participants_packet(
+                4., player=21, active=22, driver="DRIVER TWO", team=484)),
+            source(4, 200., 4, participants_packet(
+                200., player=21, active=20, driver="STALE", team=477)))
+        context = decode_context_090(rows, frames)
+        self.assertEqual(context["driver"], UNKNOWN)
+        self.assertNotIn(21, context["participant_names"])
+        self.assertIn("противоречиво", context["participants_status"])
+        self.assertEqual(context["team"], "McLaren '26")
 
     def test_context_missing_unknown_and_conflicts_do_not_infer(self):
         missing = decode_context_090((), ())

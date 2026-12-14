@@ -12,7 +12,7 @@ from ui.design_system import PALETTE
 from ui.assets_090 import asset_file
 from ui.replay_transport_090 import ReplayTransport090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
-from replay_events_090 import EVENT_LABELS_090
+from replay_events_090 import EVENT_LABELS_090, JOURNAL_EVENT_CODES_090
 from replay_qa_diagnostics_090 import build_qa_diagnostics_090
 from ui.replay_timeline_090 import EventTimeline090
 from ui.replay_studio_layout_090 import mount_replay_studio_090
@@ -148,7 +148,7 @@ class ReplayPlayerPanel090(tk.Frame):
                         self._display_event_page()
                         if self._event_catalog is not None and duration > 0:
                             self._timeline_model = EventTimeline090(
-                                self._event_catalog.markers,
+                                self._event_catalog.journal_markers,
                                 origin_seconds=self._event_origin,
                                 duration_seconds=duration)
                             self._timeline_draw()
@@ -376,7 +376,7 @@ class ReplayPlayerPanel090(tk.Frame):
         self._event_page = 0
         self.event_category.configure(text=label + " ▾")
         if codes is not None and len(codes) == 1:
-            self.event_filter.current(1 + tuple(EVENT_LABELS_090).index(codes[0]))
+            self.event_filter.current(1 + tuple(code for code in EVENT_LABELS_090 if code in JOURNAL_EVENT_CODES_090).index(codes[0]))
         else:
             self.event_filter.current(0)
         self._display_event_page()
@@ -384,7 +384,7 @@ class ReplayPlayerPanel090(tk.Frame):
     def _filter_events(self, _event):
         # Legacy QA entrypoint deliberately requests the full history.
         i = self.event_filter.current()
-        self._journal_codes = (tuple(EVENT_LABELS_090)[i-1],) if i > 0 else None
+        self._journal_codes = (tuple(code for code in EVENT_LABELS_090 if code in JOURNAL_EVENT_CODES_090)[i-1],) if i > 0 else None
         self._journal_detail = True
         self._event_page = 0
         self._display_event_page()

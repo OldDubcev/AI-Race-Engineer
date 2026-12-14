@@ -27,6 +27,9 @@ MAX_MARKER_MESSAGES_090 = 12_000
 # Only actually decoded event messages. Deleted laps (DELE/DTSV etc.) are
 # NOT silently inferred; add them only with source-verified packet decoding.
 IMPORTANT_CODES_090 = frozenset(("PENA", "COLL", "SCAR", "RTMT"))
+# Speed Trap is retained in the verified evidence/catalogue but never appears
+# in any user-facing race-events feed, including advanced journal search.
+JOURNAL_EVENT_CODES_090 = frozenset(EVENT_LABELS_090) - {"SPTP"}
 
 
 @dataclass(frozen=True)
@@ -47,8 +50,12 @@ class CleanEventMarkers090:
             marker.game_seconds - first_game_seconds for marker in self.markers)
         if any(a > b for a, b in zip(self._positions, self._positions[1:])):
             raise ReplayTimelineError090("Event markers are not game-time ordered")
+        self.journal_markers = tuple(
+            m for m in self.markers if m.code in JOURNAL_EVENT_CODES_090)
+        self._journal_positions = tuple(
+            m.game_seconds - first_game_seconds for m in self.journal_markers)
         self._important = tuple(
-            m for m in self.markers if m.code in IMPORTANT_CODES_090)
+            m for m in self.journal_markers if m.code in IMPORTANT_CODES_090)
         self._important_positions = tuple(
             m.game_seconds - first_game_seconds for m in self._important)
 
@@ -62,8 +69,8 @@ class CleanEventMarkers090:
                 or position < 0 or type(important) is not bool
                 or type(limit) is not int or not 1 <= limit <= 40):
             raise ValueError("Invalid Replay event feed query")
-        markers = self._important if important else self.markers
-        positions = self._important_positions if important else self._positions
+        markers = self._important if important else self.journal_markers
+        positions = self._important_positions if important else self._journal_positions
         stop = bisect_right(positions, position)
         start = max(0, stop-limit)
         return {"items": markers[start:stop], "total": stop,
@@ -76,14 +83,14 @@ class CleanEventMarkers090:
         All results are from an immutable, verified, in-memory marker index.
         No synchronous SQLite IO, filesystem reads, or large Tk widget lists.
         """
-        if code is not None and code not in EVENT_LABELS_090:
+        if code is not None and code not in JOURNAL_EVENT_CODES_090:
             raise ValueError("Invalid event marker filter")
         if type(page) is not int or page < 0:
             raise ValueError("Invalid marker page")
         if type(page_size) is not int or not 1 <= page_size <= 40:
             raise ValueError("Invalid marker page size")
-        selected = (self.markers if code is None else
-                    tuple(m for m in self.markers if m.code == code))
+        selected = (self.journal_markers if code is None else
+                    tuple(m for m in self.journal_markers if m.code == code))
         count = len(selected)
         pages = max(1, (count + page_size - 1) // page_size)
         if page >= pages:
@@ -97,13 +104,13 @@ class CleanEventMarkers090:
                 or position < 0 or not 0 < window_seconds <= 600
                 or type(limit) is not int or not 1 <= limit <= 20):
             raise ValueError("Invalid marker window")
-        stop = bisect_right(self._positions, position)
+        stop = bisect_right(self._journal_positions, position)
         start = stop
         while start > 0 and stop - start < limit:
-            if position - self._positions[start - 1] > window_seconds:
+            if position - self._journal_positions[start - 1] > window_seconds:
                 break
             start -= 1
-        return self.markers[start:stop]
+        return self.journal_markers[start:stop]
 
 
 def build_clean_event_markers_090(index, cursor, *,

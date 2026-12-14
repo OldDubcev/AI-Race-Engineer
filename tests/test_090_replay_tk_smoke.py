@@ -126,6 +126,13 @@ class CleanReplayTkSmoke(unittest.TestCase):
         panel.chart._draw()
         self.assertTrue(panel.chart.canvas.find_all())
         self.assertEqual(len(panel._event_catalog.markers), 2)
+        self.assertEqual([x.code for x in panel._event_catalog.journal_markers],
+                         ["COLL"])
+        self.assertNotIn("SPTP", str(panel.event_filter.cget("values")))
+        menu = panel.event_category.cget("menu")
+        labels = [panel.tk.call(menu, "entrycget", i, "-label")
+                  for i in range(int(panel.tk.call(menu, "index", "end"))+1)]
+        self.assertNotIn("Замеры скорости", labels)
         self.assertNotIn("стр.", panel.event_page_info.cget("text"))
         self.assertIn("До этого момента", panel.event_list.get(0))
         panel._select_event_mode("important")
@@ -142,13 +149,13 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.assertEqual(panel._visible_event_rows, ())
         self.assertEqual(len(panel._timeline_model.buckets), 96)
         self.assertEqual(
-            sum(x.count for x in panel._timeline_model.buckets), 2)
+            sum(x.count for x in panel._timeline_model.buckets), 1)
         self.assertAlmostEqual(panel.transport.duration_seconds, 3.0)
         # Seek to end of clean history before selecting a visible event.
         self.assertTrue(panel._request_seek(3.0))
         self.spin_until(lambda: abs(panel.scale.get() - 3.0) < .02)
         self.assertEqual(
-            [x.code for x in panel._visible_event_rows], ["COLL", "SPTP"])
+            [x.code for x in panel._visible_event_rows], ["COLL"])
         panel.event_list.selection_set(0)
         panel._jump_event()
         self.spin_until(
@@ -164,7 +171,7 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.assertIn("не найдено", panel.event_list.get(0))
         panel.event_filter.current(0)
         panel._filter_events(None)
-        self.assertEqual(panel.event_list.size(), 2)
+        self.assertEqual(panel.event_list.size(), 1)
         panel._select_event_mode("important")
         self.assertEqual(len(panel._visible_event_rows), 1)
         panel._manual_journal_scroll(None)

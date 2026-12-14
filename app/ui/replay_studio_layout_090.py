@@ -10,7 +10,7 @@ from tkinter import ttk
 from ui.design_system import PALETTE
 from ui.assets_090 import asset_file
 from ui.replay_charts_090 import ReplayCharts090
-from replay_events_090 import EVENT_LABELS_090
+from replay_events_090 import EVENT_LABELS_090, JOURNAL_EVENT_CODES_090
 
 
 def _text(parent, value, *, size=10, color="text", bold=False, bg="surface",
@@ -267,7 +267,8 @@ def mount_replay_studio_090(panel, *, on_back):
     panel.advanced_events = tk.Frame(journal, bg=surface)
     panel.event_filter = ttk.Combobox(
         panel, state="readonly", width=16,
-        values=("Все сообщения",) + tuple(EVENT_LABELS_090))
+        values=("Все сообщения",) + tuple(
+            code for code in EVENT_LABELS_090 if code in JOURNAL_EVENT_CODES_090))
     panel.event_filter.current(0)
     panel.event_filter.bind("<<ComboboxSelected>>", panel._filter_events)
     panel.event_category = tk.Menubutton(
@@ -280,7 +281,6 @@ def mount_replay_studio_090(panel, *, on_back):
                    bg=PALETTE["surface"], fg=PALETTE["text"])
     for label, codes in (
         ("Все категории", None), ("Обгоны", ("OVTK",)),
-        ("Замеры скорости", ("SPTP",)),
         ("Инциденты и штрафы", ("COLL", "PENA", "RTMT", "SCAR")),
         ("Итоги сессии", ("CHQF", "SEND", "RCWN")),
     ):

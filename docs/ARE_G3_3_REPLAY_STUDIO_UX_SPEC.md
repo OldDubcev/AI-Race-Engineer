@@ -122,3 +122,13 @@
 
 **Acceptance gate:** user reruns QA on same Bahrain, shares redacted v2 JSON and verifies new passport reason; exact database file remains untouched. Follow-up fixes depend on real active counts and focused event evidence. G3.3C / #93 NOT USER PASS, PR #81 Draft, main/v0.8.4/Launcher unchanged.
 
+
+
+## BUGARE #93 — Bahrain real-archive QA: active Participants + journal exclusion (15.12.2026)
+
+**Owner redacted Bahrain diagnostic:** `player_car_index=21`, `participants_active_counts=[22,22,20]`, `player_index_within_active_samples=2`, `player_slot_name_present_samples=3`, three same-session Participants snapshots. Previous overly strict player-identity consensus rejected all three snapshots as soon as the late `m_numActiveCars=20` snapshot had `21 >= 20`, even though the earlier two snapshots **legitimately included index 21**. This dev change computes player/each-car consensus **only over snapshots where that specific index is within the active range**. The late out-of-range record is *not proof of a name mismatch* and is never read as authoritative identity. Two in-range snapshots must still agree; an in-range name/team conflict or no valid observations yields `Не определено`. Same UID/player index and source provenance guards still apply. The actual Bahrain driver/team may now be recovered; it MUST be verified by owner before acceptance.
+
+**Owner UX decision: REMOVE SPTP (Speed Trap) from race-event journal**, including «Последние 40», «Только важные», advanced full-history search, category menu, digest and user-visible event timeline. Speed-trap remains a verified source message in `CleanEventMarkers090.markers` and the read-only original source and is retained for **explicit QA diagnostics/future speed analytics**; the visible journal instead uses `journal_markers` and excludes `SPTP` in all its query methods. This prevents technical trap measurements from displacing meaningful race incidents in the last-40 window. Eight source SPTP messages between 05:10 and 05:15 have **eight distinct UDP car indices** (2,6,8,10,11,14,16,20); none are pit stops. Counts 618 SPTP, 990 OVTK etc are source messages, NOT unique pit stops/overtakes. No source data deleted.
+
+**Tests and acceptance:** new regression for Bahrain 22→22→20 player21, conflict among two valid observations, correct empty/fail-closed behavior, preserved source SPTP but not UI, 618-sample journal bound, advanced search/menu exclusion, redacted diagnostic preservation. Full Windows/Linux unit + packaged Windows QA and Visual Preview must pass on final HEAD. **G3.3C USER QA / P0 #93 remain OPEN** pending actual pilot/team validation and later verified pit-stop events. Main, signed v0.8.4 and Launcher unchanged.
+
