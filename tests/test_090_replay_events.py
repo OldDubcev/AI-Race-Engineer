@@ -30,6 +30,18 @@ def packet(game_time, code=None, target=None):
         raw[29:33] = code.encode("ascii")
         if code == "FLBK":
             struct.pack_into("<If", raw, 33, 5, target)
+        elif code == "COLL":
+            raw[33:36] = bytes((1, 2, 1))
+        elif code == "OVTK":
+            raw[33:35] = bytes((1, 2))
+        elif code == "SPTP":
+            struct.pack_into("<Bf", raw, 33, 1, 280.0)
+        elif code == "SCAR":
+            raw[33:35] = bytes((1, 0))
+        elif code == "RTMT":
+            raw[33:35] = bytes((1, 1))
+        elif code == "PENA":
+            raw[33:40] = bytes((1, 2, 1, 2, 5, 3, 0))
     return bytes(raw)
 
 
@@ -154,12 +166,25 @@ class CleanEventTests(unittest.TestCase):
             EventTimeline090((marker,), origin_seconds=43,
                              duration_seconds=5, bins=8)
 
+    def test_exact_duplicate_frame_and_payload_collapses_without_time_heuristic(self):
+        # Same verified frame/message received twice is one source event.
+        # Similar payload on another game-time frame remains independent.
+        self.write([packet(1), packet(2, "OVTK"), packet(2, "OVTK"),
+                    packet(3, "OVTK"), packet(4, "COLL")])
+        markers = self.collect().markers
+        self.assertEqual([x.code for x in markers], ["OVTK", "OVTK", "COLL"])
+        self.assertEqual([x.sequence for x in markers], [2, 4, 5])
+        self.assertEqual(markers[0].vehicle_indices, (1, 2))
+        self.assertEqual(markers[0].details,
+                         ("overtaker", 1, "overtaken", 2))
+
     def test_repeated_code_is_multiple_messages_not_unique_incidents(self):
         self.write([packet(1, "OVTK"), packet(1.1, "OVTK"),
                     packet(1.2, "OVTK")])
         markers = self.collect()
         self.assertEqual(len(markers.markers), 3)
-        self.assertEqual(markers.markers[0].label, "Сообщение об обгоне")
+        self.assertEqual(markers.markers[0].label,
+                         "Обгон: машина (индекс UDP 1) → машина (индекс UDP 2)")
 
 
 if __name__ == "__main__":

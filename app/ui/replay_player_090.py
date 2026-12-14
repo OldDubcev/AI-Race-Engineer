@@ -244,6 +244,8 @@ class ReplayPlayerPanel090(tk.Frame):
             text=f"Пилот: {data.get('driver', 'Не определено')}")
         self.team_heading.configure(
             text=f"Команда: {data.get('team', 'Не определено')}")
+        self.identity_status.configure(
+            text=f"Участники: {data.get('participants_status', 'Данные не загружены')}")
 
     def _select_event_mode(self, mode):
         if mode not in ("last40", "important"):

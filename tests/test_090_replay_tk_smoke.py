@@ -43,6 +43,12 @@ def event_packet(game, code, target=None):
     raw[29:33] = code.encode("ascii")
     if target is not None:
         struct.pack_into("<If", raw, 33, 2, target)
+    elif code == "COLL":
+        raw[33:36] = bytes((4, 3, 1))
+    elif code == "SPTP":
+        struct.pack_into("<Bf", raw, 33, 4, 286.5)
+    elif code == "OVTK":
+        raw[33:35] = bytes((4, 3))
     return bytes(raw)
 
 

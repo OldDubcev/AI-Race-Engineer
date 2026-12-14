@@ -10,6 +10,7 @@ import math
 import struct
 
 from replay_stream_090 import ReplayTimelineError090
+from replay_event_details_090 import decode_event_details_090
 
 EVENT_LABELS_090 = {
     "SCAR": "Сообщение Safety Car",
@@ -35,6 +36,8 @@ class ReplayEventMarker090:
     game_seconds: float
     code: str
     label: str
+    details: tuple = ()
+    vehicle_indices: tuple = ()
 
 
 class CleanEventMarkers090:
@@ -104,6 +107,7 @@ class CleanEventMarkers090:
 
 
 def build_clean_event_markers_090(index, cursor, *,
+                                  participants=None,
                                   max_messages=MAX_MARKER_MESSAGES_090):
     """Call only from the Replay worker after the clean index was verified.
 
@@ -120,6 +124,9 @@ def build_clean_event_markers_090(index, cursor, *,
     if len(chosen) > max_messages:
         raise ReplayTimelineError090("Too many event messages for bounded clean markers")
     result = []
+    # Only *identical source frame ID + payload* is safely a repeated UDP
+    # message. Two similar events at adjacent different frames remain distinct.
+    seen_frame_payloads = set()
     for offset in range(0, len(chosen), 256):
         indexes = chosen[offset:offset + 256]
         expected = [refs._sequences[i] for i in indexes]
@@ -136,10 +143,25 @@ def build_clean_event_markers_090(index, cursor, *,
             code = frame.packet[29:33].decode("ascii", "replace")
             label = EVENT_LABELS_090.get(code)
             if label is not None:
+                decoded = decode_event_details_090(
+                    frame.packet, participants)
+                if decoded is None:
+                    # No unverifiable named incident is produced for malformed
+                    # event payload. Unknown codes remain out of the catalogue.
+                    continue
+                title, indices, details = decoded
+                uid = frame.packet[7:15]
+                overall_frame = struct.unpack_from("<I", frame.packet, 23)[0]
+                fingerprint = (uid, overall_frame, game, code,
+                               frame.packet[33:45])
+                if fingerprint in seen_frame_payloads:
+                    continue
+                seen_frame_payloads.add(fingerprint)
                 result.append(ReplayEventMarker090(
                     sequence=frame.sequence,
                     capture_seconds=frame.capture_seconds,
-                    game_seconds=game, code=code, label=label))
+                    game_seconds=game, code=code, label=title,
+                    details=details, vehicle_indices=indices))
     first = index.first_game_seconds
     if first is None:
         raise ReplayTimelineError090("Missing clean game clock")

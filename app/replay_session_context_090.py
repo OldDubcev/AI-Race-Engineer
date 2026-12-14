@@ -114,18 +114,39 @@ def decode_context_090(references, frames):
     # Map ID only after consensus. Unknown fields remain truly unknown.
     from session_metadata import SESSION_TYPES, TRACKS
     driver, team_id = None, None
+    participant_frames = [
+        frame.packet for frame in frames if frame.packet[6] == 4]
+    names = {}
     if consistent:
-        candidates = [
-            _participant(frame.packet, players[0])
-            for frame in frames if frame.packet[6] == 4]
+        candidates = [_participant(packet, players[0])
+                      for packet in participant_frames]
         if candidates:
             driver = _consensus(p.get("driver") if p else None for p in candidates)
             team_id = _consensus(p.get("team_id") if p else None for p in candidates)
+            # All race identities (not only the player's): do not propagate
+            # any guessed driver from an absent or conflicting participant.
+            for idx in range(24):
+                values = [_participant(packet, idx)
+                          for packet in participant_frames]
+                name = _consensus(p.get("driver") if p else None for p in values)
+                if name:
+                    names[idx] = name
+    reason = ("Participants #4 отсутствуют в сохранённой истории"
+              if not participant_frames else
+              "Идентификаторы сессии / управляемой машины расходятся"
+              if not consistent else
+              "Имя управляемого пилота отсутствует или противоречиво"
+              if not driver else
+              "Команда отсутствует, противоречива или имеет неизвестный ID"
+              if team_id not in TEAMS_2026 else "Подтверждено")
     return {
         "session_type": SESSION_TYPES.get(session_type, UNKNOWN),
         "circuit": TRACKS.get(circuit_id, UNKNOWN),
         "driver": driver or UNKNOWN,
         "team": TEAMS_2026.get(team_id, UNKNOWN),
+        "participant_names": names,
+        "participants_status": reason,
+        "participants_samples": len(participant_frames),
         "session_type_id": session_type,
         "circuit_id": circuit_id,
         "team_id": team_id if team_id in TEAMS_2026 else None,

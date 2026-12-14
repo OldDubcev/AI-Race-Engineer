@@ -68,11 +68,15 @@ class CleanReplayTransport090:
         t_index = perf_counter()
         if result.unresolved_flashback or result.unresolved_restart or not result.references:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
-        self.event_markers = build_clean_event_markers_090(result, self.cursor)
+        # Decode a bounded trusted identity snapshot before rendering event
+        # details. Missing #4 yields explicit car indices, never fake names.
         context_refs = select_context_refs_090(result.references)
         context_frames = (self.cursor.read_sequences([r.sequence for r in context_refs])
                           if context_refs else ())
         self.session_context = decode_context_090(context_refs, context_frames)
+        self.event_markers = build_clean_event_markers_090(
+            result, self.cursor,
+            participants=self.session_context.get("participant_names", {}))
         t_events = perf_counter()
         self.refs = result.references
         self.times = self.refs.game_times

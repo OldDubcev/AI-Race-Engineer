@@ -127,13 +127,19 @@ class ReplayG33CProductTests(unittest.TestCase):
         self.assertEqual(context["driver"], "TEST PILOT")
         self.assertEqual(context["team"], "Mercedes '26")
         self.assertEqual(context["team_id"], 476)
+        self.assertEqual(context["participant_names"][4], "TEST PILOT")
+        self.assertEqual(context["participants_samples"], 1)
+        self.assertEqual(context["participants_status"], "Подтверждено")
         self.assertEqual(context["player_car_index"], 4)
         self.assertEqual(context["sources"]["participants"], (2,))
         self.assertEqual(context["sources"]["session"], (1,))
         self.assertEqual(context["session_uid"], b"RACEUID1".hex())
 
     def test_context_missing_unknown_and_conflicts_do_not_infer(self):
-        self.assertEqual(decode_context_090((), ())["driver"], UNKNOWN)
+        missing = decode_context_090((), ())
+        self.assertEqual(missing["driver"], UNKNOWN)
+        self.assertEqual(missing["participant_names"], {})
+        self.assertIn("отсутствуют", missing["participants_status"])
         rows, frames = zip(
             source(1, 1., 1, session_packet(1., session_type=255, circuit=-1)),
             source(2, 2., 4, participants_packet(2., team=65000)))

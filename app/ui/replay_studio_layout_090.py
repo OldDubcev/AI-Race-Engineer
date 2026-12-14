@@ -54,6 +54,10 @@ def mount_replay_studio_090(panel, *, on_back):
     panel.team_heading = _text(
         identity_row, "Команда: Не определено", color="muted", bg="canvas")
     panel.team_heading.pack(side="left")
+    panel.identity_status = _text(
+        panel, "Проверка данных участников…",
+        size=9, color="muted", bg="canvas")
+    panel.identity_status.pack(fill="x", pady=(0, 5))
     panel._session_context = None
     panel.info = _text(panel, "Проверка записи…", color="muted", bg="canvas")
     panel.info.pack(fill="x", pady=(0, 9))
