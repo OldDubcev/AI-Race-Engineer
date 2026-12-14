@@ -150,5 +150,11 @@ class ReplayTransport090:
         self._closed = True
         self.clock.playing = False
         # The cursor must be closed on the same thread that owns SQLite IO.
-        self._executor.submit(self._cursor.close)
+        self._close_future = self._executor.submit(self._cursor.close)
         self._executor.shutdown(wait=False, cancel_futures=False)
+
+    def wait_closed(self, timeout=None):
+        """For shutdown tests only; UI teardown itself remains nonblocking."""
+        future = getattr(self, "_close_future", None)
+        if future is not None:
+            future.result(timeout=timeout)

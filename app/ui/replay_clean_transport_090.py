@@ -211,5 +211,11 @@ class CleanReplayTransport090:
             return
         self.closed = True
         self.clock.playing = False
-        self.executor.submit(self.cursor.close)
+        self._close_future = self.executor.submit(self.cursor.close)
         self.executor.shutdown(wait=False, cancel_futures=False)
+
+    def wait_closed(self, timeout=None):
+        """For deterministic shutdown gates/tests only, never on a Tk callback."""
+        future = getattr(self, "_close_future", None)
+        if future is not None:
+            future.result(timeout=timeout)

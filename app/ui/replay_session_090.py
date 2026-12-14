@@ -179,3 +179,9 @@ class ReplaySession090:
         self._source_signature = None
         self.clock.playing = False
         self._transport.close()
+
+    def wait_closed(self, timeout=None):
+        """Drain queued cursor.close after shutdown, outside the UI thread."""
+        wait = getattr(self._transport, "wait_closed", None)
+        if callable(wait):
+            wait(timeout=timeout)

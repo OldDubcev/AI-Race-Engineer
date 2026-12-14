@@ -228,7 +228,17 @@ class OwnedReplayTkTests(unittest.TestCase):
         bridge = OwnedReplayHost090(
             shell, self.store, is_recording_active=lambda path: False,
             controller=FakeController())
-        self.addCleanup(bridge.close)
+        captured_session = [None]
+
+        def close_and_drain():
+            # UI teardown stays asynchronous. The Windows test must wait
+            # for the worker's queued SQLite cursor.close before deleting
+            # TemporaryDirectory (Windows keeps open SQLite files locked).
+            bridge.close()
+            if captured_session[0] is not None:
+                captured_session[0].wait_closed(timeout=10)
+
+        self.addCleanup(close_and_drain)
         shell.select("replay")
         browser = shell.content.winfo_children()[0]
         buttons = [w for w in browser.winfo_children()
@@ -242,6 +252,7 @@ class OwnedReplayTkTests(unittest.TestCase):
         self.assertTrue(panel._ready)
         session = bridge._session
         self.assertIsNotNone(session)
+        captured_session[0] = session
         transport = session._transport
         self.assertTrue(panel._request_seek(3.0))
         deadline = time.monotonic() + 4
