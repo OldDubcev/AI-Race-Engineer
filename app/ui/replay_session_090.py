@@ -5,6 +5,11 @@ between Tk screen changes. All ownership checks and SQLite IO execute on
 the existing transport's worker; re-attaching never rebuilds the index.
 """
 from pathlib import Path
+from time import monotonic
+
+# Re-check an idle visible session as well as on tab reattach. A paused Tk
+# panel cannot hold revoked owner data indefinitely when a writer starts.
+OWNER_CHECK_INTERVAL_SECONDS = 1.5
 
 from replay_stream_090 import ReplayTimelineError090
 from ui.replay_clean_transport_090 import CleanReplayTransport090
@@ -31,6 +36,8 @@ class ReplaySession090:
         self._attached = False
         self._checking = False
         self._check_submitted = False
+        self._heartbeat_pending = False
+        self._last_verified = monotonic()
         self._restore_queue = []
         self._open_model = None
         self._position_model = None
@@ -92,6 +99,7 @@ class ReplaySession090:
         else:
             self._checking = True
             self._check_submitted = False
+            self._heartbeat_pending = False
             self._restore_queue.clear()
         return True
 
@@ -111,6 +119,7 @@ class ReplaySession090:
             elif fingerprint != self._source_signature:
                 raise ReplayTimelineError090("Replay archive changed during opening")
             self._open_model = model
+            self._last_verified = monotonic()
         if "position" in model:
             self._position_model = model
 
@@ -143,6 +152,7 @@ class ReplaySession090:
                     raise ReplayTimelineError090("Unexpected session verification")
                 self._checking = False
                 self._check_submitted = False
+                self._last_verified = monotonic()
                 if self._open_model is not None:
                     self._restore_queue.append(dict(
                         self._open_model, session_restored=True))
@@ -150,10 +160,24 @@ class ReplaySession090:
                     self._restore_queue.append(dict(
                         self._position_model, session_restored=True))
                 return self._restore_queue.pop(0) if self._restore_queue else None
+            if self._heartbeat_pending:
+                verified = self._transport.poll()
+                if verified is None:
+                    return None
+                if verified != {"session_verified": True}:
+                    raise ReplayTimelineError090("Unexpected session heartbeat")
+                self._heartbeat_pending = False
+                self._last_verified = monotonic()
+                return None
             result = self._transport.poll()
             if result is not None:
                 self._remember(result)
-            return result
+                return result
+            if (self._open_model is not None
+                    and monotonic() - self._last_verified >= OWNER_CHECK_INTERVAL_SECONDS
+                    and self._transport._submit(self._verify_worker)):
+                self._heartbeat_pending = True
+            return None
         except Exception:
             self.close()
             raise
@@ -174,6 +198,7 @@ class ReplaySession090:
         self._closed = True
         self._attached = False
         self._restore_queue.clear()
+        self._heartbeat_pending = False
         self._open_model = None
         self._position_model = None
         self._source_signature = None

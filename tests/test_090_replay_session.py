@@ -153,6 +153,17 @@ class ReplaySessionTests(unittest.TestCase):
             self.session.poll()
         self.assertTrue(self.session.closed)
 
+    def test_paused_visible_session_detects_active_writer_revocation(self):
+        # Even without Play/Seek, no stale pilot data can stay visible forever.
+        from time import monotonic
+        self._ready()
+        self.session._last_verified = monotonic() - 3.0
+        self.allowed = False  # active writer / revoked owner
+        with self.assertRaises(ReplayTimelineError090):
+            self.session.poll()
+        self.assertTrue(self.session.closed)
+        self.assertTrue(self.fake.closed)
+
     def test_no_ticking_or_seek_while_detached(self):
         self._ready()
         self.session.detach()
