@@ -288,9 +288,45 @@ class OwnedReplayTkTests(unittest.TestCase):
         self.assertIs(again.transport, session)
         self.assertIs(session._transport, transport)
         self.assertFalse(session.clock.playing)
-        bridge._back_to_browser()
+
+        # G3.2 acceptance regression: clicking the REAL "К списку" button
+        # must discard the session, unlike tab navigation which resumes it.
+        back_buttons = [
+            w for row in again.winfo_children()
+            for w in row.winfo_children()
+            if isinstance(w, ttk.Button) and w.cget("text") == "◀ К списку"
+        ]
+        self.assertEqual(len(back_buttons), 1)
+        back_buttons[0].invoke()
         self.assertTrue(session.closed)
+        session.wait_closed(timeout=10)
         self.assertIsNone(bridge._session)
+        self.assertIsNone(bridge._player_choice)
+        self.assertEqual(shell.current_section, "replay")
+        listing = shell.content.winfo_children()[0]
+        self.assertIsInstance(listing, tk.Frame)
+        self.assertTrue(any(
+            isinstance(child, tk.Label)
+            and child.cget("text") == "Мои записи Replay"
+            for child in listing.winfo_children()))
+        buttons = [w for w in listing.winfo_children()
+                   if isinstance(w, ttk.Button)]
+        buttons[2].invoke()  # A fresh CLEAN player, NOT SESSION RESUME.
+        fresh = shell.content.winfo_children()[0]
+        new_session = bridge._session
+        self.assertIsNotNone(new_session)
+        self.assertIsNot(new_session, session)
+        self.assertIsNot(new_session._transport, transport)
+        captured_session[0] = new_session
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and not fresh._ready:
+            self.root.update()
+            time.sleep(.01)
+        self.assertTrue(fresh._ready)
+        self.assertEqual(new_session.clock.seconds, 0)
+        self.assertFalse(new_session.clock.playing)
+        self.assertNotIn("SESSION RESUME", fresh.info.cget("text"))
+        self.assertEqual(int(float(fresh.scale.get())), 0)
 
     def test_real_worker_model_reaches_approved_dashboard(self):
         shell = AppShell090(self.root)
