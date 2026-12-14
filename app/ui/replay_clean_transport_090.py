@@ -11,7 +11,7 @@ from time import perf_counter
 from aero_telemetry_090 import AeroTransitionTracker090, decode_active_aero_2026
 from live_presenters_090 import project_live
 from live_protocol_090 import LiveAccumulator090
-from replay_flashback_090 import build_clean_index_090
+from replay_index_cache_090 import load_clean_index_cached_090
 from replay_events_090 import build_clean_event_markers_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090, ReplayTimelineError090
 
@@ -54,13 +54,16 @@ class CleanReplayTransport090:
         # is written into user SQLite or global logs, and no content is sent
         # off-device. This baseline guides evidence-based cache decisions.
         t0 = perf_counter()
-        result = build_clean_index_090(
-            self._path, profile_id=self._profile_id, authorize=self._authorize)
+        # Opening the actual SQLite and checking its profile comes before any
+        # untrusted cache access; a cache hit is never an ownership bypass.
+        self.cursor.open()
+        t_cursor = perf_counter()
+        result, cache_status = load_clean_index_cached_090(
+            self._path, profile_id=self._profile_id,
+            authorize=self._authorize, cursor=self.cursor)
         t_index = perf_counter()
         if result.unresolved_flashback or result.unresolved_restart or not result.references:
             raise ReplayTimelineError090("Clean Replay cannot be verified")
-        self.cursor.open()
-        t_cursor = perf_counter()
         self.event_markers = build_clean_event_markers_090(result, self.cursor)
         t_events = perf_counter()
         self.refs = result.references
@@ -70,8 +73,8 @@ class CleanReplayTransport090:
         self.packet_count = len(self.refs)
         t_done = perf_counter()
         timings = {
-            "index_ms": (t_index - t0) * 1000.0,
-            "cursor_ms": (t_cursor - t_index) * 1000.0,
+            "index_ms": (t_index - t_cursor) * 1000.0,
+            "cursor_ms": (t_cursor - t0) * 1000.0,
             "events_ms": (t_events - t_cursor) * 1000.0,
             "setup_ms": (t_done - t_events) * 1000.0,
             "total_ms": (t_done - t0) * 1000.0,
@@ -82,7 +85,8 @@ class CleanReplayTransport090:
                 "event_messages": len(self.event_markers.markers),
                 "event_catalog": self.event_markers,
                 "game_origin": self.first,
-                "load_timings_ms": timings}
+                "load_timings_ms": timings,
+                "cache_status": cache_status}
 
     def _clear(self):
         self.acc.invalidate()

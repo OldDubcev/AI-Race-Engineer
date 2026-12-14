@@ -286,7 +286,9 @@ class ReplayPlayerPanel090(tk.Frame):
                             f" события {timing['events_ms'] / 1000:.1f} с)")
                     self.info.configure(
                         text=f"00:00 / {_clock(duration)} · {result['count']:,} RAW-пакетов"
-                             + timing_text)
+                             + timing_text
+                             + (" · CACHE " + result["cache_status"]
+                                if self.clean and result.get("cache_status") else ""))
                 if "position" in result:
                     seconds = result["position"]
                     if self.clean:
