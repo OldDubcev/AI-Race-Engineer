@@ -1,4 +1,5 @@
-name: Updater unit tests
+name: ARE · Unit Tests
+run-name: 'ARE · Unit Tests · #${{ github.run_number }}'
 on:
   push:
     branches: [main]

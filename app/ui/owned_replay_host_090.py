@@ -98,86 +98,106 @@ class OwnedReplayHost090:
             self._release_session()
             self._player_choice = None
         frame = tk.Frame(parent, bg=PALETTE["canvas"])
-        tk.Label(frame, text="Мои записи Replay",
+        tk.Label(frame, text="REPLAY STUDIO",
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
-                 font=("Segoe UI", 18, "bold"), anchor="w").pack(
-                     fill="x", pady=(8, 8))
+                 font=("Segoe UI", 22, "bold"), anchor="w").pack(
+                     fill="x", pady=(8, 3))
+        tk.Label(frame, text="МОИ ГОНКИ  /  БИБЛИОТЕКА ЗАПИСЕЙ",
+                 bg=PALETTE["canvas"], fg=PALETTE["accent"],
+                 font=("Segoe UI", 10, "bold"), anchor="w").pack(
+                     fill="x", pady=(1, 4))
         tk.Label(frame,
-                 text="Только завершённые записи текущего профиля. "
-                      "Legacy-архив подключается отдельно.",
+                 text="Одна история гонки с учётом Flashback. "
+                      "Только завершённые записи текущего пилота.",
                  bg=PALETTE["canvas"], fg=PALETTE["muted"],
                  font=("Segoe UI", 10), anchor="w").pack(
-                     fill="x", pady=(0, 16))
+                     fill="x", pady=(0, 18))
         sources = self.sources()
         self._paths = tuple(path for _, path in sources)
-        choices = [f"{i + 1:02d} / {title}" for i, (title, _) in enumerate(sources)]
-        # Keep selection owned by the Combobox itself. An unreferenced
-        # temporary StringVar would be garbage-collected when this factory
-        # returns, unset its Tcl variable and silently reset current() to -1
-        # (observed on real Windows Tk); the Open button would do nothing.
-        dropdown = ttk.Combobox(frame, values=choices,
-                                state="readonly", width=64)
-        dropdown.pack(fill="x", pady=(0, 12))
-        if choices:
-            dropdown.current(0)
+
+        card = tk.Frame(frame, bg=PALETTE["surface"],
+                        highlightbackground=PALETTE["divider"],
+                        highlightthickness=1)
+        card.pack(fill="x", pady=(0, 13))
+        tk.Label(card, text="Выберите гонку",
+                 bg=PALETTE["surface"], fg=PALETTE["text"],
+                 font=("Segoe UI", 13, "bold"), anchor="w").pack(
+                     fill="x", padx=18, pady=(16, 2))
+        tk.Label(card, text="Источники проверяются по профилю и состоянию записи.",
+                 bg=PALETTE["surface"], fg=PALETTE["muted"],
+                 font=("Segoe UI", 9), anchor="w").pack(
+                     fill="x", padx=18, pady=(0, 9))
+        chooser = tk.Frame(card, bg=PALETTE["surface"])
+        chooser.pack(fill="x", padx=18, pady=(0, 13))
+        race_list = tk.Listbox(
+            chooser, height=min(7, max(2, len(sources))),
+            bg=PALETTE["canvas"], fg=PALETTE["text"],
+            selectbackground=PALETTE["accent_soft"],
+            selectforeground=PALETTE["text"],
+            highlightthickness=1, highlightbackground=PALETTE["divider"],
+            highlightcolor=PALETTE["accent"], relief="flat",
+            font=("Segoe UI", 11), activestyle="none",
+            exportselection=False, cursor="hand2")
+        race_scroll = ttk.Scrollbar(chooser, orient="vertical",
+                                    command=race_list.yview)
+        race_list.configure(yscrollcommand=race_scroll.set)
+        race_scroll.pack(side="right", fill="y")
+        race_list.pack(side="left", fill="x", expand=True)
+        for i, (filename, _) in enumerate(sources):
+            # The archive has no trusted race/date metadata in its ledger.
+            # Do not invent track, date, number of laps or classification.
+            race_list.insert("end", f"  {i + 1:02d}    Запись гонки   ·   {filename}")
+        if sources:
+            race_list.selection_set(0)
+            race_list.activate(0)
         else:
-            tk.Label(frame, text="Доступных завершённых записей нет.",
-                     bg=PALETTE["canvas"], fg=PALETTE["muted"],
-                     anchor="w").pack(fill="x", pady=(0, 12))
+            race_list.insert("end", "  Завершённых гонок пока нет")
 
-        def open_selected():
-            index = dropdown.current()
-            if self._closed or index < 0 or index >= len(self._paths):
-                return
-            try:
-                active = self.store.active()
-                if active is None:
-                    return
-                # A profile change after the list was drawn is rejected by
-                # worker guard, not inherited from the earlier combobox.
-                self.controller.open(active.profile_id, self._paths[index])
-            except (OSError, RuntimeError, TypeError, ValueError):
-                self.shell.set_source_status("REPLAY · не удалось открыть запись")
-                return
-            self.shell.select("overview")
+        def selected_index():
+            selected = race_list.curselection()
+            return selected[0] if selected else -1
 
-        button = ttk.Button(frame, text="Открыть Replay", command=open_selected,
-                            state="normal" if choices else "disabled")
-        button.pack(anchor="w")
-
-        def play_selected(clean=False):
-            index = dropdown.current()
+        def open_in_studio(_event=None):
+            index = selected_index()
             if self._closed or index < 0 or index >= len(self._paths):
                 return
             active = self.store.active()
             if active is None:
                 return
-            # Actual writer/identity verification is performed by the worker;
-            # never open SQLite or decode RAW on this Tk callback.
+            # One canonical cleaned history; the raw archive remains on disk
+            # for provenance/diagnostics and is never a user-visible option.
             self.controller.invalidate()
             self._release_session()
             self._session = ReplaySession090(
                 self._paths[index], profile_id=active.profile_id,
-                authorize=self.guard, clean=clean)
-            self._player_choice = (active.profile_id, self._paths[index], clean)
+                authorize=self.guard, clean=True)
+            self._player_choice = (active.profile_id, self._paths[index], True)
             self.shell.select("replay")
 
-        ttk.Button(frame, text="▶ Проиграть RAW (G3 QA)",
-                   command=lambda: play_selected(False),
-                   state="normal" if choices else "disabled").pack(
-                       anchor="w", pady=(8, 0))
-        ttk.Button(frame, text="▶ Очищенный Replay (G3 QA)",
-                   command=lambda: play_selected(True),
-                   state="normal" if choices else "disabled").pack(
-                       anchor="w", pady=(8, 0))
+        open_button = tk.Button(
+            frame, text="Открыть в Replay Studio", command=open_in_studio,
+            state="normal" if sources else "disabled",
+            bg=PALETTE["accent_soft"], fg=PALETTE["text"],
+            activebackground=PALETTE["accent"], activeforeground=PALETTE["canvas"],
+            disabledforeground=PALETTE["muted"],
+            font=("Segoe UI", 11, "bold"), bd=0, relief="flat",
+            padx=18, pady=11, cursor="hand2")
+        open_button.pack(anchor="w", pady=(0, 15))
+        race_list.bind("<Double-Button-1>", open_in_studio)
+        race_list.bind("<Return>", open_in_studio)
+
         status = tk.Label(
-            frame, text="",
-            bg=PALETTE["canvas"], fg=PALETTE["muted"],
+            frame, text="", bg=PALETTE["canvas"], fg=PALETTE["muted"],
             anchor="w", justify="left")
-        status.pack(fill="x", pady=(12, 4))
-        import_button = ttk.Button(
-            frame, text="Подключить существующий SQLite (G3 QA)")
-        import_button.pack(anchor="w", pady=(4, 0))
+        status.pack(fill="x", pady=(1, 5))
+        import_button = tk.Button(
+            frame, text="Подключить существующий SQLite…",
+            bg=PALETTE["surface"], fg=PALETTE["muted"],
+            activebackground=PALETTE["surface_raised"],
+            activeforeground=PALETTE["text"],
+            font=("Segoe UI", 10), bd=0, relief="flat",
+            padx=16, pady=9, cursor="hand2")
+        import_button.pack(anchor="w", pady=(2, 0))
 
         def poll_import(epoch, future):
             if self._closed or epoch != self._import_epoch:

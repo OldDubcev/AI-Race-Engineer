@@ -1,4 +1,5 @@
-name: ARE 0.9 Windows Visual Preview
+name: ARE · Visual Preview
+run-name: 'ARE · Visual Preview · #${{ github.run_number }}'
 on:
   pull_request:
     # Only changes capable of affecting the frozen visual/UDP preview.

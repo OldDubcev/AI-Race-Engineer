@@ -138,64 +138,71 @@ class OwnedReplayTkTests(unittest.TestCase):
             self.profile.profile_id, self.path,
             session_uid="a"*16, packet_format=2025, player_car_index=0)
 
-    def test_real_shell_browser_button_feeds_existing_controller(self):
-        shell = AppShell090(self.root)
-        fake_controller = FakeController()
-        bridge = OwnedReplayHost090(
-            shell, self.store, is_recording_active=lambda path: False,
-            controller=fake_controller)
-        shell.select("replay")
-        browser = shell.content.winfo_children()[0]
-        buttons = [widget for widget in browser.winfo_children()
-                   if isinstance(widget, ttk.Button)]
-        dropdowns = [widget for widget in browser.winfo_children()
-                     if isinstance(widget, ttk.Combobox)]
-        self.assertEqual(len(buttons), 4)  # Overview, RAW, clean, import
-        self.assertEqual(len(dropdowns), 1)
-        self.assertEqual(bridge.sources(), (("one.sqlite", self.path),))
-        # Screen factories have returned. Force collection of temporary Tk
-        # variables: the selected Replay must remain selected on Windows.
-        gc.collect()
-        self.assertEqual(dropdowns[0].current(), 0)
-        self.assertFalse(buttons[0].instate(["disabled"]))
-        buttons[0].invoke()
-        self.assertEqual(len(fake_controller.open_calls), 1)
-        self.assertEqual(fake_controller.open_calls[0][0],
-                         (self.profile.profile_id, self.path))
-        self.assertEqual(shell.current_section, "overview")
-        bridge.close()
-
-    def test_browser_selection_survives_widget_lifecycle_and_screen_return(self):
-        shell = AppShell090(self.root)
-        fake_controller = FakeController()
-        bridge = OwnedReplayHost090(
-            shell, self.store, is_recording_active=lambda path: False,
-            controller=fake_controller)
-        for _ in range(3):
-            shell.select("replay")
-            browser = shell.content.winfo_children()[0]
-            box = next(w for w in browser.winfo_children()
-                       if isinstance(w, ttk.Combobox))
-            gc.collect()
-            self.assertEqual(box.current(), 0)
-            self.assertEqual(box.get(), "01 / one.sqlite")
-        bridge.close()
-
-    def test_raw_player_navigation_does_not_replace_overview(self):
+    def test_library_has_one_clean_open_action_no_raw_or_legacy_button(self):
         shell = AppShell090(self.root)
         bridge = OwnedReplayHost090(
             shell, self.store, is_recording_active=lambda path: False,
             controller=FakeController())
+        self.addCleanup(bridge.close)
         shell.select("replay")
-        browser = shell.content.winfo_children()[0]
-        buttons = [widget for widget in browser.winfo_children()
-                   if isinstance(widget, ttk.Button)]
-        buttons[1].invoke()
+        listing = shell.content.winfo_children()[0]
+        self.assertIn(("replay", "REPLAY STUDIO"), shell.sections)
+        self.assertTrue(any(isinstance(w, tk.Label)
+                            and w.cget("text") == "REPLAY STUDIO"
+                            for w in listing.winfo_children()))
+        self.assertFalse(any("RAW" in w.cget("text") for w in
+                             listing.winfo_children()
+                             if isinstance(w, (tk.Button, ttk.Button))))
+        buttons = [w for w in listing.winfo_children()
+                   if isinstance(w, tk.Button)]
+        self.assertEqual(len(buttons), 2)
+        self.assertEqual(buttons[0].cget("text"), "Открыть в Replay Studio")
+        self.assertEqual(buttons[1].cget("text"),
+                         "Подключить существующий SQLite…")
+        self.assertEqual(bridge.sources(), (("one.sqlite", self.path),))
+        buttons[0].invoke()
+        self.assertIsNotNone(bridge._session)
+        self.assertTrue(bridge._session.clean)
+        self.assertIs(bridge._session.authorize, bridge.guard)
         self.assertEqual(shell.current_section, "replay")
+        self.assertFalse(bridge.controller.open_calls)
+        bridge._back_to_browser()
+
+    def test_library_selection_survives_widget_lifecycle_and_screen_return(self):
+        shell = AppShell090(self.root)
+        bridge = OwnedReplayHost090(
+            shell, self.store, is_recording_active=lambda path: False,
+            controller=FakeController())
+        self.addCleanup(bridge.close)
+        for _ in range(3):
+            shell.select("replay")
+            listing = shell.content.winfo_children()[0]
+            card = next(w for w in listing.winfo_children()
+                        if isinstance(w, tk.Frame) and w.cget("bg") != "#101722")
+            chooser = next(w for w in card.winfo_children()
+                           if isinstance(w, tk.Frame))
+            view = next(w for w in chooser.winfo_children()
+                        if isinstance(w, tk.Listbox))
+            gc.collect()
+            self.assertEqual(view.curselection(), (0,))
+            self.assertIn("one.sqlite", view.get(0))
+
+    def test_invalid_archive_in_studio_fails_closed_not_raw_fallback(self):
+        shell = AppShell090(self.root)
+        bridge = OwnedReplayHost090(
+            shell, self.store, is_recording_active=lambda path: False,
+            controller=FakeController())
+        self.addCleanup(bridge.close)
+        shell.select("replay")
+        listing = shell.content.winfo_children()[0]
+        button = next(w for w in listing.winfo_children()
+                      if isinstance(w, tk.Button)
+                      and w.cget("text") == "Открыть в Replay Studio")
+        button.invoke()
+        self.assertTrue(bridge._session.clean)
         from ui.replay_player_090 import ReplayPlayerPanel090
         panel = shell.content.winfo_children()[0]
         self.assertIsInstance(panel, ReplayPlayerPanel090)
-        # Invalid fixture should never produce a false "loaded" status.
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             self.root.update()
@@ -206,7 +213,6 @@ class OwnedReplayTkTests(unittest.TestCase):
         bridge._back_to_browser()
         self.assertFalse(panel.winfo_exists())
         self.assertEqual(shell.current_section, "replay")
-        bridge.close()
 
     def test_clean_session_keeps_identity_and_position_after_navigation(self):
         # Actual host/shell, actual read-only SQLite worker, synthetic packets.
@@ -245,8 +251,8 @@ class OwnedReplayTkTests(unittest.TestCase):
         shell.select("replay")
         browser = shell.content.winfo_children()[0]
         buttons = [w for w in browser.winfo_children()
-                   if isinstance(w, ttk.Button)]
-        buttons[2].invoke()
+                   if isinstance(w, tk.Button)]
+        buttons[0].invoke()
         panel = shell.content.winfo_children()[0]
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline and not panel._ready:
@@ -307,11 +313,11 @@ class OwnedReplayTkTests(unittest.TestCase):
         self.assertIsInstance(listing, tk.Frame)
         self.assertTrue(any(
             isinstance(child, tk.Label)
-            and child.cget("text") == "Мои записи Replay"
+            and child.cget("text") == "REPLAY STUDIO"
             for child in listing.winfo_children()))
         buttons = [w for w in listing.winfo_children()
-                   if isinstance(w, ttk.Button)]
-        buttons[2].invoke()  # A fresh CLEAN player, NOT SESSION RESUME.
+                   if isinstance(w, tk.Button)]
+        buttons[0].invoke()  # A fresh canonical player, not SESSION RESUME.
         fresh = shell.content.winfo_children()[0]
         new_session = bridge._session
         self.assertIsNotNone(new_session)

@@ -1,4 +1,5 @@
-name: ARE 0.9 G3 QA Windows Bundle
+name: ARE · Windows QA Build
+run-name: 'ARE · Windows QA Build · #${{ github.run_number }}'
 on:
   pull_request:
     paths:
@@ -20,7 +21,7 @@ jobs:
   g2-qa:
     runs-on: windows-latest
     timeout-minutes: 18
-    name: G3 QA EXE / real Tk + RAW SQLite + graceful shutdown
+    name: G3 QA EXE / real Tk + SQLite + graceful shutdown
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
