@@ -19,6 +19,9 @@ class QAExportTests(unittest.TestCase):
             "participant_names":{5:"PRIVATE PILOT",3:"SECOND PRIVATE"},
             "participants_status":"Подтверждено",
             "participants_samples":3,
+            "participants_active_counts":(20,20,20),
+            "player_index_within_active_samples":0,
+            "player_slot_name_present_samples":1,
             "sources":{"session":(1,2), "participants":(9,)},
         }
         markers = [ReplayEventMarker090(
@@ -32,10 +35,28 @@ class QAExportTests(unittest.TestCase):
         self.assertNotIn("McLaren", text)
         self.assertEqual(data["participants_with_verified_names"], 2)
         self.assertEqual(data["participants_sample_packets"], 3)
+        self.assertEqual(data["participants_active_counts"], [20,20,20])
+        self.assertEqual(data["player_index_within_active_samples"], 0)
+        self.assertEqual(data["player_slot_name_present_samples"], 1)
         self.assertEqual(data["event_counts"]["OVTK"], 50)
         self.assertEqual(len(data["event_examples"]), 30)
         self.assertEqual(data["event_examples"][0]["car_indices"], [5,3])
         self.assertEqual(data["schema"], "ARE-G3.3C-redacted-qa-v1")
+
+    def test_focus_window_310_to_315_reports_source_counts_without_names(self):
+        rows = [
+            ReplayEventMarker090(1, 0, 309.9, "SPTP", "PRIVATE NAME", (), (17,)),
+            ReplayEventMarker090(2, 0, 310.1, "SPTP", "PRIVATE NAME", (), (17,)),
+            ReplayEventMarker090(3, 0, 310.5, "SPTP", "PRIVATE NAME", (), (4,)),
+            ReplayEventMarker090(4, 0, 315.0, "OVTK", "PRIVATE NAME", (), (2,1)),
+            ReplayEventMarker090(5, 0, 315.1, "SPTP", "PRIVATE NAME", (), (10,))]
+        data = build_qa_diagnostics_090(
+            {}, CleanEventMarkers090(rows, first_game_seconds=0))
+        self.assertEqual(data["focus_window_s"], [310., 315.])
+        self.assertEqual(data["focus_counts"], {"OVTK":1,"SPTP":2})
+        self.assertEqual(data["focus_car_indices"]["SPTP"], [4,17])
+        self.assertEqual(len(data["focus_examples"]), 3)
+        self.assertNotIn("PRIVATE", json.dumps(data))
 
     def test_empty_missing_context_safe(self):
         data = build_qa_diagnostics_090(None, None)

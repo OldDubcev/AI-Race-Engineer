@@ -30,13 +30,13 @@ def session_packet(game, *, session_type=15, circuit=3, player=4,
 
 
 def participants_packet(game, *, player=4, driver="TEST PILOT", team=476,
-                        uid=b"RACEUID1"):
+                        uid=b"RACEUID1", active=20):
     raw = bytearray(1470)
     struct.pack_into("<H", raw, 0, 2026)
     raw[5], raw[6], raw[27] = 1, 4, player
     raw[7:15] = uid
     struct.pack_into("<f", raw, 15, game)
-    raw[29] = 20
+    raw[29] = active
     pos = 30 + 60*player
     struct.pack_into("<H", raw, pos+5, team)
     encoded = driver.encode("utf-8")[:31]
@@ -134,6 +134,36 @@ class ReplayG33CProductTests(unittest.TestCase):
         self.assertEqual(context["sources"]["participants"], (2,))
         self.assertEqual(context["sources"]["session"], (1,))
         self.assertEqual(context["session_uid"], b"RACEUID1".hex())
+
+    def test_player_index_21_against_20_active_slots_is_unknown(self):
+        rows, frames = zip(
+            source(1, 1., 1, session_packet(1., player=21)),
+            source(2, 1.1, 4, participants_packet(
+                1.1, player=21, active=20, driver="UNTRUSTED SLOT",
+                team=476)))
+        context = decode_context_090(rows, frames)
+        self.assertEqual(context["player_car_index"], 21)
+        self.assertEqual(context["participants_active_counts"], (20,))
+        self.assertEqual(context["player_index_within_active_samples"], 0)
+        self.assertEqual(context["player_slot_name_present_samples"], 1)
+        self.assertEqual(context["driver"], UNKNOWN)
+        self.assertEqual(context["team"], UNKNOWN)
+        self.assertIn("вне списка активных", context["participants_status"])
+        self.assertNotIn(21, context["participant_names"])
+
+    def test_player_index_21_is_valid_when_22_active_slots(self):
+        rows, frames = zip(
+            source(1, 1., 1, session_packet(1., player=21)),
+            source(2, 1.1, 4, participants_packet(
+                1.1, player=21, active=22, driver="VALID SLOT",
+                team=486)))
+        context = decode_context_090(rows, frames)
+        self.assertEqual(context["player_car_index"], 21)
+        self.assertEqual(context["participants_active_counts"], (22,))
+        self.assertEqual(context["player_index_within_active_samples"], 1)
+        self.assertEqual(context["driver"], "VALID SLOT")
+        self.assertEqual(context["team"], "Cadillac '26")
+        self.assertEqual(context["participants_status"], "Подтверждено")
 
     def test_context_missing_unknown_and_conflicts_do_not_infer(self):
         missing = decode_context_090((), ())

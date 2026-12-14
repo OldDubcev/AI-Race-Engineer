@@ -116,6 +116,21 @@ def decode_context_090(references, frames):
     driver, team_id = None, None
     participant_frames = [
         frame.packet for frame in frames if frame.packet[6] == 4]
+    active_counts = tuple(
+        packet[29] if len(packet) == 1470 and packet[:2] == b"\xea\x07"
+        and packet[5] == 1 and packet[6] == 4 and packet[29] <= 24
+        else None for packet in participant_frames)
+    # Diagnostic only: a slot can contain non-empty bytes yet be outside
+    # m_numActiveCars; this does NOT authorize driver identity inference.
+    player_index = players[0] if consistent else None
+    player_slot_name_populated = sum(
+        1 for packet in participant_frames
+        if player_index is not None and len(packet) == 1470
+        and bool(packet[30+60*player_index+10:30+60*player_index+42]
+                 .split(b"\0", 1)[0].strip()))
+    player_in_active_samples = sum(
+        1 for count in active_counts if count is not None
+        and player_index is not None and player_index < count)
     names = {}
     if consistent:
         candidates = [_participant(packet, players[0])
@@ -135,6 +150,9 @@ def decode_context_090(references, frames):
               if not participant_frames else
               "Идентификаторы сессии / управляемой машины расходятся"
               if not consistent else
+              "Индекс управляемой машины вне списка активных участников"
+              if (any(count is not None and player_index >= count
+                      for count in active_counts)) else
               "Имя управляемого пилота отсутствует или противоречиво"
               if not driver else
               "Команда отсутствует, противоречива или имеет неизвестный ID"
@@ -147,6 +165,9 @@ def decode_context_090(references, frames):
         "participant_names": names,
         "participants_status": reason,
         "participants_samples": len(participant_frames),
+        "participants_active_counts": active_counts,
+        "player_index_within_active_samples": player_in_active_samples,
+        "player_slot_name_present_samples": player_slot_name_populated,
         "session_type_id": session_type,
         "circuit_id": circuit_id,
         "team_id": team_id if team_id in TEAMS_2026 else None,
