@@ -4,6 +4,9 @@ Never inspect real user data; synthetic recordings are tiny temporary files.
 """
 from pathlib import Path
 import gc
+import sqlite3
+import struct
+import zlib
 from tempfile import TemporaryDirectory
 import sys
 import time
@@ -203,6 +206,77 @@ class OwnedReplayTkTests(unittest.TestCase):
         self.assertFalse(panel.winfo_exists())
         self.assertEqual(shell.current_section, "replay")
         bridge.close()
+
+    def test_clean_session_keeps_identity_and_position_after_navigation(self):
+        # Actual host/shell, actual read-only SQLite worker, synthetic packets.
+        # This is not a test of original user telemetry.
+        self.path.unlink()
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
+            db.execute("CREATE TABLE packets(t REAL,b BLOB)")
+            for i in range(10):
+                raw = bytearray(1448)
+                struct.pack_into("<H", raw, 0, 2026)
+                raw[5], raw[6] = 1, 6
+                raw[7:15] = b"RACEUID1"
+                struct.pack_into("<fII", raw, 15, float(i + 1), 4, 4)
+                raw[27] = 4
+                db.execute("INSERT INTO packets VALUES (?,?)",
+                           (float(i) / 10, zlib.compress(bytes(raw))))
+            db.commit()
+        shell = AppShell090(self.root)
+        bridge = OwnedReplayHost090(
+            shell, self.store, is_recording_active=lambda path: False,
+            controller=FakeController())
+        self.addCleanup(bridge.close)
+        shell.select("replay")
+        browser = shell.content.winfo_children()[0]
+        buttons = [w for w in browser.winfo_children()
+                   if isinstance(w, ttk.Button)]
+        buttons[2].invoke()
+        panel = shell.content.winfo_children()[0]
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and not panel._ready:
+            self.root.update()
+            time.sleep(.01)
+        self.assertTrue(panel._ready)
+        session = bridge._session
+        self.assertIsNotNone(session)
+        transport = session._transport
+        self.assertTrue(panel._request_seek(3.0))
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            self.root.update()
+            if abs(float(panel.scale.get()) - 3.0) < .01:
+                break
+            time.sleep(.01)
+        self.assertAlmostEqual(float(panel.scale.get()), 3.0, places=1)
+        self.assertIsNotNone(session._position_model)
+        panel._toggle()
+        self.assertTrue(session.clock.playing)
+        shell.select("overview")
+        self.assertFalse(panel.winfo_exists())
+        self.assertFalse(session.clock.playing)
+        self.assertIs(bridge._session, session)
+        self.assertIs(session._transport, transport)
+        shell.select("replay")
+        again = shell.content.winfo_children()[0]
+        self.assertIsNot(again, panel)
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            self.root.update()
+            if again._ready and abs(float(again.scale.get()) - 3.0) < .01:
+                break
+            time.sleep(.01)
+        self.assertTrue(again._ready)
+        self.assertAlmostEqual(float(again.scale.get()), 3.0, places=1)
+        self.assertIs(bridge._session, session)
+        self.assertIs(again.transport, session)
+        self.assertIs(session._transport, transport)
+        self.assertFalse(session.clock.playing)
+        bridge._back_to_browser()
+        self.assertTrue(session.closed)
+        self.assertIsNone(bridge._session)
 
     def test_real_worker_model_reaches_approved_dashboard(self):
         shell = AppShell090(self.root)

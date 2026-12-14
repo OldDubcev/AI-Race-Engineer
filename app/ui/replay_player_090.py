@@ -23,12 +23,21 @@ def _clock(t):
 class ReplayPlayerPanel090(tk.Frame):
     """Child of the existing Replay screen, not an additional app/window."""
 
-    def __init__(self, parent, *, path, profile_id, authorize, on_back, clean=False):
+    def __init__(self, parent, *, path, profile_id, authorize, on_back,
+                 clean=False, session=None):
         super().__init__(parent, bg=PALETTE["canvas"])
         self.clean = bool(clean)
-        transport_type = CleanReplayTransport090 if self.clean else ReplayTransport090
-        self.transport = transport_type(
-            path, profile_id=profile_id, authorize=authorize)
+        self._shared_session = session
+        if session is not None:
+            if session.clean != self.clean or session.profile_id != profile_id or session.path != path:
+                raise ValueError("Replay view/session identity mismatch")
+            self.transport = session
+        else:
+            # Backward-compatible standalone QA panel; production G3.2 host
+            # always supplies a shared, host-owned transport.
+            transport_type = CleanReplayTransport090 if self.clean else ReplayTransport090
+            self.transport = transport_type(
+                path, profile_id=profile_id, authorize=authorize)
         self._closed = False
         self._after = None
         self._ready = False
@@ -99,7 +108,8 @@ class ReplayPlayerPanel090(tk.Frame):
                  fg=PALETTE["muted"]).pack(side="left", padx=(22, 7))
         self.speed = ttk.Combobox(buttons, state="readonly", width=5,
                                   values=("0.5×", "1×", "2×", "4×"))
-        self.speed.current(1)
+        playback_speeds = (0.5, 1.0, 2.0, 4.0)
+        self.speed.current(playback_speeds.index(self.transport.clock.speed))
         self.speed.pack(side="left")
         self.speed.bind("<<ComboboxSelected>>", self._change_speed)
         self.event = tk.Label(
@@ -284,11 +294,14 @@ class ReplayPlayerPanel090(tk.Frame):
                             f" · загрузка {timing['total_ms'] / 1000:.1f} с"
                             f" (индекс {timing['index_ms'] / 1000:.1f} с,"
                             f" события {timing['events_ms'] / 1000:.1f} с)")
+                    restored = bool(result.get("session_restored"))
                     self.info.configure(
-                        text=f"00:00 / {_clock(duration)} · {result['count']:,} RAW-пакетов"
-                             + timing_text
-                             + (" · CACHE " + result["cache_status"]
-                                if self.clean and result.get("cache_status") else ""))
+                        text=(f"{_clock(self.transport.clock.seconds)} / "
+                              f"{_clock(duration)} · {result['count']:,} пакетов")
+                             + (" · SESSION RESUME · без повторной индексации"
+                                if restored else timing_text
+                                + (" · CACHE " + result["cache_status"]
+                                   if self.clean and result.get("cache_status") else "")))
                 if "position" in result:
                     seconds = result["position"]
                     if self.clean:
@@ -299,6 +312,7 @@ class ReplayPlayerPanel090(tk.Frame):
                     self.info.configure(
                         text=f"{_clock(seconds)} / {_clock(self.transport.duration_seconds)}"
                              f" · {self.transport.packet_count:,} пакетов" +
+                             (" · SESSION RESUME" if result.get("session_restored") else "") +
                              (" · ограниченная предыстория" if result.get("seek_partial") else ""))
                     self._render_measured(result.get("car", {}))
                     self._render_event_messages(result.get("events", ()))
@@ -483,7 +497,10 @@ class ReplayPlayerPanel090(tk.Frame):
         if self._after is not None:
             self.after_cancel(self._after)
             self._after = None
-        self.transport.close()
+        if self._shared_session is not None:
+            self._shared_session.detach()
+        else:
+            self.transport.close()
         # Explicitly release native Tcl PhotoImage assets on the Tk/UI
         # thread. Deferred Python GC on the Replay worker must never
         # invoke a PhotoImage destructor after Tk has been torn down.

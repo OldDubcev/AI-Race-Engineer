@@ -20,6 +20,7 @@ from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
 from ui.replay_overview_controller import ReplayOverviewController
 from ui.replay_player_090 import ReplayPlayerPanel090
+from ui.replay_session_090 import ReplaySession090
 
 
 class OwnedReplayHost090:
@@ -40,6 +41,7 @@ class OwnedReplayHost090:
         self._is_recording_active = is_recording_active
         self._paths = ()
         self._player_choice = None
+        self._session = None  # G3.2 host-owned; never owned by a Tk screen
         self._import_executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="ARE-G3-import")
         self._import_future = None
@@ -85,12 +87,16 @@ class OwnedReplayHost090:
             return ()
 
     def _build_browser(self, parent):
-        if self._player_choice is not None:
-            profile_id, path, clean = self._player_choice
-            return ReplayPlayerPanel090(
-                parent, path=path, profile_id=profile_id,
-                authorize=self.guard, on_back=self._back_to_browser,
-                clean=clean)
+        if self._player_choice is not None and self._session is not None:
+            if not self._session.closed:
+                profile_id, path, clean = self._player_choice
+                return ReplayPlayerPanel090(
+                    parent, path=path, profile_id=profile_id,
+                    authorize=self.guard, on_back=self._back_to_browser,
+                    clean=clean, session=self._session)
+            # A revoked session may never be resurrected on tab return.
+            self._release_session()
+            self._player_choice = None
         frame = tk.Frame(parent, bg=PALETTE["canvas"])
         tk.Label(frame, text="Мои записи Replay",
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
@@ -149,6 +155,10 @@ class OwnedReplayHost090:
             # Actual writer/identity verification is performed by the worker;
             # never open SQLite or decode RAW on this Tk callback.
             self.controller.invalidate()
+            self._release_session()
+            self._session = ReplaySession090(
+                self._paths[index], profile_id=active.profile_id,
+                authorize=self.guard, clean=clean)
             self._player_choice = (active.profile_id, self._paths[index], clean)
             self.shell.select("replay")
 
@@ -217,7 +227,13 @@ class OwnedReplayHost090:
         import_button.configure(command=choose_existing)
         return frame
 
+    def _release_session(self):
+        session, self._session = self._session, None
+        if session is not None:
+            session.close()
+
     def _back_to_browser(self):
+        self._release_session()
         self._player_choice = None
         if not self._closed:
             self.shell.select("replay")
@@ -228,8 +244,15 @@ class OwnedReplayHost090:
             return
         self._import_epoch += 1
         self.controller.invalidate()
+        self._release_session()
         self._paths = ()
         self._player_choice = None
+        # The old panel may still contain previous-pilot measurements: remove
+        # them immediately, before the profile dialog changes store ownership.
+        if getattr(self.shell, "current_section", None) == "replay":
+            # Never reconstruct the previous pilot's library while a nested
+            # profile modal is being opened.
+            self.shell.select("live_race")
 
     def close(self):
         if self._closed:
@@ -238,6 +261,7 @@ class OwnedReplayHost090:
         self._import_epoch += 1
         self._paths = ()
         self._player_choice = None
+        self._release_session()
         self._import_executor.shutdown(wait=False, cancel_futures=True)
         self.controller.close()
         self.shell.unregister_screen("replay")
