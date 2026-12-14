@@ -338,6 +338,17 @@ class ReplayPlayerPanel090(tk.Frame):
             self._render_measured({})
             self._render_aero(None, ())
             self._render_event_messages(())
+            # An invalid/revoked session must not leave the previous owner's
+            # event labels, measured playhead or clickable timeline visible.
+            self._event_catalog = None
+            self._timeline_model = None
+            self._visible_event_rows = ()
+            self._timeline_position = 0.0
+            self.scale.set(0.0)
+            if self.clean:
+                self.event_list.delete(0, tk.END)
+                self.event_page_info.configure(text="Запись недоступна")
+                self.timeline.delete("all")
         self._schedule()
 
     def _filter_events(self, _event):
