@@ -78,10 +78,11 @@ class ReplayG33CProductTests(unittest.TestCase):
         important = []
         for j in range(42):
             # Sorted by verified game chronology, never by event code.
-            important.append(marker(1100+j, 111.0+j*.01, "PENA" if j%2 else "SPTP"))
+            important.append(marker(1100+j, 111.0+j*.01, "PENA" if j%2 else "RTMT"))
         catalog = CleanEventMarkers090(rows+important, first_game_seconds=100)
-        self.assertTrue({"PENA", "SPTP"}.issubset(IMPORTANT_CODES_090))
+        self.assertTrue({"PENA", "RTMT"}.issubset(IMPORTANT_CODES_090))
         self.assertNotIn("OVTK", IMPORTANT_CODES_090)
+        self.assertNotIn("SPTP", IMPORTANT_CODES_090)
         window = catalog.at(12., important=True)
         self.assertEqual(window["total"], 42)
         self.assertEqual([x.sequence for x in window["items"]],
@@ -104,7 +105,7 @@ class ReplayG33CProductTests(unittest.TestCase):
         self.assertEqual([x.code for x in catalog.at(1.5)["items"]], ["COLL"])
         self.assertEqual([x.code for x in catalog.at(.5)["items"]], [])
         self.assertEqual([x.code for x in catalog.at(3., important=True)["items"]],
-                         ["COLL", "SPTP", "RTMT"])
+                         ["COLL", "RTMT"])
 
     def test_validation(self):
         catalog = CleanEventMarkers090((), first_game_seconds=0)

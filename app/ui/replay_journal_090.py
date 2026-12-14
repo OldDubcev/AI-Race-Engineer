@@ -11,7 +11,7 @@ from replay_events_090 import EVENT_LABELS_090
 
 GROUPS = (
     ("OVTK", "Обгоны"),
-    ("SPTP", "Пит-стопы"),
+    ("SPTP", "Замеры скорости"),
     ("COLL", "Столкновения"),
     ("PENA", "Штрафы"),
     ("SCAR", "Safety Car"),

@@ -79,3 +79,8 @@
 6. **Приёмка**: 0/1/39/40/41 событий и фильтр important-before-limit; равные времена, seek backward, lost Flashback history; метаданные missing/unknown/changed UID/player/team, сохранение при resume; реальный Windows Tk, Windows/Linux unit, packaged QA + скриншоты Bahrain на 100/125/150% DPI. Старый код с зелёным CI **не доказывает пользовательскую приёмку нового UX**.
 
 Техническая база: [EA 2026 Season Pack UDP Specification](https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347). Детали решения также закреплены в issue #87. Документацию изменили **в одном функциональном коммите с G3.3C**, не выделяли косметический коммит для Actions.
+
+
+## 6. P0 semantic correctness gate after G3.3C Bahrain QA (15.12.2026)
+
+**15/16 PASS по UI, но owner отклонил semantic acceptance.** [BUGARE #93](https://github.com/OldDubcev/AI-Race-Engineer/issues/93) — блокер #87/G3.3: `SPTP` официально означает **Speed Trap Triggered**, НЕ `Pit-stop`; исходный G3.3C ошибочно показывал pit stop и считал SPTP важным. В первой безопасной поправке исправлены label/категория/фильтр и связанные тесты. До полного выпуска необходимо декодировать EventDataDetails (vehicle indices, penalty, collision, overtake и др.), получить достоверное сопоставление участников и сессии, сделать проверяемую нормализацию/дедупликацию по packet payload/source sequence/Flashback, реализовать настоящие pit stop events только из подтверждённых state transitions, выяснить причину отсутствия пилота/команды на исходной Bahrain. Никаких AI recommendations и заявлений об уникальных инцидентах по raw Event packet counts. Подтверждение на реальном архиве и user sign-off обязательны. `main`, v0.8.4 и Launcher не изменены.

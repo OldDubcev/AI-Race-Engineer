@@ -15,7 +15,7 @@ EVENT_LABELS_090 = {
     "SCAR": "Сообщение Safety Car",
     "COLL": "Сообщение о столкновении",
     "OVTK": "Сообщение об обгоне",
-    "SPTP": "Сообщение о пит-стопе",
+    "SPTP": "Замер максимальной скорости (Speed Trap)",
     "PENA": "Сообщение о штрафе",
     "RTMT": "Сообщение о сходе",
     "CHQF": "Клетчатый флаг",
@@ -25,7 +25,7 @@ EVENT_LABELS_090 = {
 MAX_MARKER_MESSAGES_090 = 12_000
 # Only actually decoded event messages. Deleted laps (DELE/DTSV etc.) are
 # NOT silently inferred; add them only with source-verified packet decoding.
-IMPORTANT_CODES_090 = frozenset(("PENA", "COLL", "SPTP", "SCAR", "RTMT"))
+IMPORTANT_CODES_090 = frozenset(("PENA", "COLL", "SCAR", "RTMT"))
 
 
 @dataclass(frozen=True)

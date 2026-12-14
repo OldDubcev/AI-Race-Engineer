@@ -56,9 +56,9 @@ class ReplayStudioProductContractTests(unittest.TestCase):
         self.assertEqual(last_page[-1].sequence, 1667)
 
     def test_event_digest_preserves_first_message_and_race_time_order(self):
-        rows = (marker(10, 4, "SPTP", "Сообщение о пит-стопе"),
+        rows = (marker(10, 4, "SPTP", "Замер максимальной скорости (Speed Trap)"),
                 marker(11, 2, "COLL", "Сообщение о столкновении"),
-                marker(12, 6, "SPTP", "Сообщение о пит-стопе"))
+                marker(12, 6, "SPTP", "Замер максимальной скорости (Speed Trap)"))
         digest = event_digest_090(rows)
         self.assertEqual([x.code for x in digest], ["COLL", "SPTP"])
         self.assertEqual(digest[1].count, 2)

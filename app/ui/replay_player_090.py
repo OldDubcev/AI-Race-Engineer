@@ -314,7 +314,7 @@ class ReplayPlayerPanel090(tk.Frame):
         for marker in model["items"]:
             tone = ("error" if marker.code in ("PENA", "COLL")
                     else "warning" if marker.code in ("RTMT", "SCAR")
-                    else "success" if marker.code == "SPTP" else "accent")
+                    else "accent")
             index = self.event_list.size()
             self.event_list.insert(
                 tk.END, f"{_clock(marker.game_seconds - self._event_origin)}"
