@@ -136,7 +136,7 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
             # context. Explicit opt-in; G1 starts offline by default.
             host.start_live(host=args.bind, port=args.port,
                             completed_only=qa_controls)
-            root.title("ARE v0.9.0-dev · G2 LIVE QA · НЕ РЕЛИЗ")
+            root.title("ARE v0.9.0-dev · G3 QA · LIVE/REPLAY · НЕ РЕЛИЗ")
         root.deiconify()
         root.mainloop()
         return 0
