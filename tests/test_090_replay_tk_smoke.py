@@ -99,6 +99,11 @@ class CleanReplayTkSmoke(unittest.TestCase):
         self.assertIsNotNone(panel.chart)
         self.assertTrue(panel.journal_card.winfo_exists())
         self.assertTrue(panel.chronology_card.winfo_exists())
+        legend = [child.cget("text") for child
+                  in panel.timeline_legend.winfo_children()
+                  if isinstance(child, tk.Label)]
+        self.assertEqual(len(legend), 3)
+        self.assertTrue(any("Пит-стопы" in label for label in legend))
         self.assertFalse(panel.scale.winfo_ismapped())  # one public timeline only
         self.assertIs(panel.aero_status.master.master, panel.aero_caption.master)
         self.assertIsNotNone(panel.chart._model)

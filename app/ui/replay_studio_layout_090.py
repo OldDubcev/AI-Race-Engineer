@@ -162,6 +162,17 @@ def mount_replay_studio_090(panel, *, on_back):
         "<End>", lambda _e: panel._request_seek(
             panel.transport.duration_seconds, reason="к финишу"))
 
+    legend = tk.Frame(chronology, bg=surface)
+    panel.timeline_legend = legend
+    legend.pack(fill="x", padx=19, pady=(0, 4))
+    for label, tone in (
+        ("●  Обгоны / сообщения", "accent"),
+        ("●  Пит-стопы", "success"),
+        ("●  Инциденты и штрафы", "warning"),
+    ):
+        _text(legend, label, size=9, color=tone).pack(
+            side="left", padx=(0, 18))
+
     # Internal compatibility/readback for worker/test code. Not a second
     # visible progress bar; the player above is the sole public scrubber.
     panel.scale = ttk.Scale(panel, from_=0, to=1, orient="horizontal")
