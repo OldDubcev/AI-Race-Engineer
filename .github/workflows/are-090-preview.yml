@@ -30,8 +30,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: Install frozen preview dependencies
@@ -131,7 +131,7 @@ jobs:
           Write-Host 'ARE 0.9 WINDOWS EXE + PNG + LOOPBACK UDP SMOKE: PASS'
       - name: Upload unsigned preview for manual visual QA
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ARE-090-Windows-Preview-unsigned
           path: out/windows-preview-090/dist/AI Race Engineer 0.9 Preview/

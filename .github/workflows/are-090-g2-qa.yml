@@ -22,8 +22,8 @@ jobs:
     timeout-minutes: 18
     name: G3 QA EXE / real Tk + RAW SQLite + graceful shutdown
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: Install frozen QA dependencies
@@ -143,7 +143,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Frozen original SQLite replay acceptance failed' }
       - name: Upload G3 QA portable bundle for Windows Replay acceptance
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: AI-Race-Engineer-v0.9-G3-QA-Windows-unsigned
           path: out/windows-g2-qa-090/dist/AI Race Engineer G3 QA/

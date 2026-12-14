@@ -75,7 +75,7 @@ class CleanReplayTransport090:
         timings = {
             "index_ms": (t_index - t_cursor) * 1000.0,
             "cursor_ms": (t_cursor - t0) * 1000.0,
-            "events_ms": (t_events - t_cursor) * 1000.0,
+            "events_ms": (t_events - t_index) * 1000.0,
             "setup_ms": (t_done - t_events) * 1000.0,
             "total_ms": (t_done - t0) * 1000.0,
         }

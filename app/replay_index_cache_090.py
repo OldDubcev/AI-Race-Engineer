@@ -227,7 +227,8 @@ def load_clean_index_cached_090(path, *, profile_id, authorize, cursor,
         try:
             loaded = _load(cache_file, stamp, max_refs)
             _source_edges_match(loaded, cursor)
-        except (OSError, ValueError, TypeError, IndexError, KeyError):
+        except (OSError, ValueError, TypeError, IndexError, KeyError,
+                ReplayTimelineError090):
             status = "INVALID"
             loaded = None
         else:
