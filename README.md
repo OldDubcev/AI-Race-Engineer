@@ -1087,3 +1087,5 @@ data isolation, installation/rollback on Windows, and feedback/profile
 acceptance remain unverified. The fail-closed signing guard remains active.
 See `docs/ARE_090_LAUNCHER_RELEASE_COMPATIBILITY.md` and the real PS5
 acceptance record. No 0.9 tag or public release has been created.
+
+The 0.9 frozen Launcher host dispatch now has a regression test (`tests/test_090_launcher_host_versioned_entry.py`) exercising a verified versioned source entrypoint and sibling module imports. This does not replace signed-package installation and rollback acceptance.
