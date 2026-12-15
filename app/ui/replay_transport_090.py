@@ -4,7 +4,7 @@ SQLite reads/seek/decompression run exclusively on a dedicated worker thread.
 The GUI may only poll completed futures. No UDP receiver, SQLite writes,
 profile selection or fake game-time telemetry is created by this module.
 """
-from concurrent.futures import ThreadPoolExecutor
+from ui.thread_pool_090 import ThreadPoolExecutor
 from time import monotonic
 from replay_stream_090 import ReplayPacketCursor090, ReplayPlaybackClock090
 from live_protocol_090 import LiveAccumulator090

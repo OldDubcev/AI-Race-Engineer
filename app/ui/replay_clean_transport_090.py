@@ -4,7 +4,7 @@ Only retained reference IDs from a verified clean index are replayed.
 A single worker owns SQLite; UI may only poll resulting models.
 """
 from bisect import bisect_left, bisect_right
-from concurrent.futures import ThreadPoolExecutor
+from ui.thread_pool_090 import ThreadPoolExecutor
 from math import isfinite
 from time import perf_counter
 

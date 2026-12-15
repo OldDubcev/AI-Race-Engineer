@@ -5,7 +5,7 @@ and recording path. Validation runs again immediately before reading, and
 must reject active recordings, unowned legacy paths and symlinks. The worker
 never calls Tk; only the owner (main/UI thread) calls poll().
 """
-from concurrent.futures import ThreadPoolExecutor
+from ui.thread_pool_090 import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Lock

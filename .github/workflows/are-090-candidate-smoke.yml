@@ -9,6 +9,10 @@ on:
       - 'ci/verify_090_legacy_updater_ci.py'
       - 'app/production_bootstrap_090.py'
       - 'app/ui/owned_replay_host_090.py'
+      - 'app/ui/thread_pool_090.py'
+      - 'app/ui/replay_transport_090.py'
+      - 'app/ui/replay_clean_transport_090.py'
+      - 'app/ui/replay_overview_worker.py'
       - 'tests/test_091_frozen_stdlib_imports.py'
       - '.github/workflows/are-090-candidate-smoke.yml'
 concurrency:
