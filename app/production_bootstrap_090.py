@@ -53,7 +53,7 @@ def main(argv=None):
     if destination.is_symlink() or any(p.is_symlink() for p in destination.parents):
         raise RuntimeError("Unsafe profile data directory")
 
-    import tkinter as tk
+    os.environ['ARE_DATA_ROOT'] = str(destination)\n\n    import tkinter as tk
     from tkinter import messagebox
     from profiles import ProfileError, ProfileStore
     from ui.onboarding import choose_profile
