@@ -30,7 +30,8 @@ def data_directory(localappdata):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
-    parser.add_argument("--healthcheck", action="store_true",
+    parser.add_argument("--probe-imports", action="store_true",
+                        help="Verify frozen runtime imports without opening UI or Data")\n    parser.add_argument("--healthcheck", action="store_true",
                         help="Validate production version without creating data")
     parser.add_argument("--port", type=int, default=20777)
     args = parser.parse_args(argv)
@@ -42,6 +43,17 @@ def main(argv=None):
     version = validate_version(app_root)
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
+        return 0
+    if args.probe_imports:
+        # Exercise frozen dependency collection without creating a Tk root,
+        # importing storage (which writes Data), or binding a UDP socket.
+        import tkinter
+        import PIL
+        import g1_integrated_host_090
+        import production_live_090
+        import recording_sink_090
+        import ui.onboarding
+        print("ARE_090_FROZEN_IMPORTS_OK", version)
         return 0
 
     # No QA command-line data override, CI auto-profile or QA toolbar.
