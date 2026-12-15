@@ -59,6 +59,11 @@ def main(argv=None):
             keys = tuple(key for key, _ in shell.sections)
             if not keys or keys[0] != "live_race" or "overview" not in keys:
                 raise RuntimeError("LIVE RACE and Overview navigation missing")
+            for section in ("live_race", "overview", "live_race"):
+                shell.select(section)
+                root.update_idletasks()
+                if shell.current_section != section or not shell.content.winfo_children():
+                    raise RuntimeError("Navigation failed to render: " + section)
             print("ARE_090_FROZEN_UI_OK", version)
             return 0
         finally:
