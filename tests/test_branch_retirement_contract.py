@@ -56,6 +56,7 @@ class OneTimeBranchRetirementTests(unittest.TestCase):
         self.assertIn('method="DELETE"',script)
         self.assertIn('compare_ancestor(sha, data["archive_sha"])',script)
         self.assertIn("GH_TOKEN",script)
+        self.assertIn('return f"/repos/{REPO}" + ("/" + suffix if suffix else "")',script)
 
     def test_deletion_only_after_authorized_reviewed_main_push(self):
         workflow=(ROOT/".github"/"workflows"/"branch-retirement-once-20261215.yml").read_text("utf-8")

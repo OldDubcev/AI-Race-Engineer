@@ -39,7 +39,9 @@ def api(path, method="GET"):
 
 
 def repopath(suffix):
-    return f"/repos/{REPO}/{suffix}"
+    # GitHub REST repository root must NOT end with a slash: /repos/o/r/
+    # is not the same endpoint as /repos/o/r and may return HTTP 404.
+    return f"/repos/{REPO}" + ("/" + suffix if suffix else "")
 
 
 def branch(name):

@@ -1,7 +1,7 @@
 {
   "schema": "ARE-branch-retirement-2026-12-15-v1",
   "repo": "OldDubcev/AI-Race-Engineer",
-  "expected_previous_main_sha": "858eab74d0d67b7a16c3d8cafb65761aba67113e",
+  "expected_previous_main_sha": "3f6b6cb4af6aef6bd4ba7f8fa3a57f9fcbd800ce",
   "archive_branch": "feature/are-090-candidate-manifest-20261215",
   "archive_sha": "3320d9f5b1f6ead70bdbacf3fa1d11a88d16d794",
   "expected_branch_count_before": 56,
