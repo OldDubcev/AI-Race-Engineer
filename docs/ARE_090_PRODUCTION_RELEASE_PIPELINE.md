@@ -62,3 +62,28 @@ ARE_RELEASE_090_STAGED=1 environment variable of the manual 0.9
 signing job; the published v0.8.4 pathway remains unchanged. This is not
 a waiver for genuine Ed25519 signing, Windows installation or rollback
 acceptance, and does not create acceptance evidence.
+
+
+## Mandatory compatibility bridge for already-published Launcher 1.8.1
+
+The real signed v0.8.4 update worker (as shipped in the existing installed
+Launcher) hardcodes \`entry == "race.py"\`. It CANNOT natively install a 0.9
+bundle declaring entry \`production_bootstrap_090.py\`: it will reject
+the new installed version before switching. A newly rebuilt unsigned Launcher
+smoke never proves compatibility with the previously published binary.
+
+To preserve a **one-step update from installed v0.8.4**, the approved 0.9
+signed bundle contains a deliberately tiny, reviewed compatibility entry:
+\`ci/release090_legacy_entry.py\` is substituted as \`race.py\` **only inside
+the v0.9 signed source ZIP**. It delegates to real
+\`production_bootstrap_090.main\`, and the signed v0.9 version.json declares
+\`launcher_entry="race.py"\` and the shim's exact SHA-256. The original
+tracked signed 0.8.4 \`app/race.py\` is NEVER changed.
+The newer verified worker handles both approved v0.9 entrypoints for already
+installed and current versions, allowing rollback without data mutation.
+
+CI must also validate the **actual published v0.8.4 Launcher executable** from
+official GitHub Release assets with a verified SHA-256, rather than only
+rebuilding Launcher 1.8.1 from current source. A production-signed package,
+its real upgrade, data-preserving rollback, and final user acceptance are
+still independent release gates. This bridge does not waive them.

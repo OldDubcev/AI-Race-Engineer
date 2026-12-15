@@ -28,7 +28,11 @@ def main():
     protocol=meta.get('bundle_protocol',1)
     app_names=(set(c.APP_FILES)-{'version.json'}) if protocol==1 else set(meta['sha256'])
     if protocol not in (1,2) or (protocol==2 and (not c.APP_FILES-{'version.json'} <= app_names or not all(c.safe_app_member(n) for n in app_names))):raise RuntimeError('invalid package protocol/members')
-    app={name:(APP/name).read_bytes() for name in app_names}
+    if os.environ.get('ARE_RELEASE_090_STAGED') == '1':
+        from preflight_release_090 import release_member_bytes
+        app={name:release_member_bytes(ROOT,name) for name in app_names}
+    else:
+        app={name:(APP/name).read_bytes() for name in app_names}
     if meta['product']!='AI Race Engineer' or meta.get('data_schema',1)!=1:raise RuntimeError('invalid app metadata')
     if set(meta['sha256'])!=set(app):raise RuntimeError('invalid hash list')
     if any(hashlib.sha256(b).hexdigest()!=meta['sha256'][n] for n,b in app.items()):raise RuntimeError('app source hashes mismatch')

@@ -18,11 +18,38 @@ from update_crypto import APP_FILES, MAX_MEMBERS, safe_app_member
 from guard_090_release import assert_release_ready
 from stage_release_manifest_090 import build_manifest
 
+BRIDGE = "ci/release090_legacy_entry.py"
+
+
+def release_member_bytes(root, name):
+    """Select the immutable 0.9 signed source for each whitelisted member.
+
+    The published 0.8.4 updater requires race.py as its launch entry. Only the
+    0.9 bundle substitutes the reviewed shim, never the tracked 0.8.4 file.
+    """
+    root = Path(root)
+    if name == "race.py":
+        path = root / BRIDGE
+    else:
+        path = root / "app" / name
+    if not path.is_file() or path.is_symlink():
+        raise RuntimeError("Missing or unsafe release source: " + name)
+    return path.read_bytes()
+
 
 def verify_release_source(root=ROOT):
     root = Path(root)
     app = root / "app"
     metadata = build_manifest(app)  # verifies untouched signed 0.8.4 baseline
+    # Stage a backwards-compatible entry only in the signed 0.9 source
+    # bundle. This is mandatory for old installed update_worker.py 1.8.1.
+    shim = release_member_bytes(root, "race.py")
+    compile(shim, "race.py", "exec")
+    if b"from production_bootstrap_090 import main" not in shim:
+        raise RuntimeError("Unsigned 0.9 compatibility entrypoint is invalid")
+    metadata["launcher_entry"] = "race.py"
+    metadata["sha256"]["race.py"] = hashlib.sha256(shim).hexdigest()
+    metadata["release_notes"] = "ARE 0.9.0 integrated LIVE RACE and Replay Studio"
     if metadata.get("version") != "0.9.0":
         raise RuntimeError("Only verified 0.9.0 source is releasable")
     assert_release_ready(root, metadata)  # 9 real gates, no public feedback
@@ -34,10 +61,9 @@ def verify_release_source(root=ROOT):
     if len(members) + 1 > MAX_MEMBERS:
         raise RuntimeError("Updater source member limit exceeded")
     for name, digest in members.items():
-        path = app / name
         if not safe_app_member(name) or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise RuntimeError("Invalid source inventory member: " + name)
-        if not path.is_file() or path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        if hashlib.sha256(release_member_bytes(root, name)).hexdigest() != digest:
             raise RuntimeError("Production source hash mismatch: " + name)
     notes = root / "docs" / "release-notes" / "v0.9.0.md"
     if not notes.is_file():

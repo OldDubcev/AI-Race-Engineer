@@ -32,6 +32,9 @@ class ProductionReleaseRouteTests(unittest.TestCase):
         self.assertIn("ARE_RELEASE_090_STAGED", signing)
         self.assertIn("manifest_path.read_bytes()", signing)
         self.assertIn("stage_manifest(ROOT)", signing)
+        self.assertIn("release_member_bytes(ROOT,name)", signing)
+        self.assertIn("launcher_entry",
+                      (ROOT / "ci" / "preflight_release_090.py").read_text("utf-8"))
 
     def test_manual_publication_isolated_from_legacy_084(self):
         new = (ROOT / ".github" / "workflows" /

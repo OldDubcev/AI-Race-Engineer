@@ -149,6 +149,56 @@ jobs:
           }
           Write-Host 'ARE_090_REAL_FROZEN_LAUNCHER_VERSIONED_HEALTH_PASS'
 
+      - name: Verify actual published Launcher 1.8.1 runs versioned 0.9 in isolation
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Do NOT validate 0.9 only with a freshly rebuilt Launcher: the user
+          # already has the publicly released v0.8.4 / Launcher 1.8.1 binary.
+          $download = Join-Path $env:RUNNER_TEMP 'ARE-published-launcher-084'
+          New-Item -ItemType Directory -Force $download | Out-Null
+          gh release download v0.8.4 --repo OldDubcev/AI-Race-Engineer --dir $download --pattern 'AI-Race-Launcher-v0.8.4-Windows.zip*'
+          if ($LASTEXITCODE -ne 0) { throw 'Official 0.8.4 Launcher download failed' }
+          $zip = Join-Path $download 'AI-Race-Launcher-v0.8.4-Windows.zip'
+          $sum = Get-Content (Join-Path $download 'AI-Race-Launcher-v0.8.4-Windows.zip.sha256') -Raw
+          if ($sum -match '(?i)^([0-9a-f]{64})\s+AI-Race-Launcher-v0\.8\.4-Windows\.zip') {
+            $expected = $Matches[1]
+          } else {
+            throw 'Invalid official Launcher checksum'
+          }
+          $real = (Get-FileHash -Path $zip -Algorithm SHA256).Hash
+          if ($real -ne $expected) { throw 'Published Launcher SHA256 mismatch' }
+          $unpack = Join-Path $download 'unpacked'
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $executables = @(Get-ChildItem -LiteralPath $unpack -Filter 'AI Race Launcher.exe' -Recurse -File)
+          if ($executables.Count -ne 1) { throw 'Official Launcher executable not unique' }
+          $exe = $executables[0].FullName
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-launcher-e2e'
+          $base = Join-Path $env:LOCALAPPDATA 'AI Race Engineer'
+          $key = (Get-Content (Join-Path $base 'active-version.txt') -Raw).Trim()
+          if ($key -notmatch '^[a-f0-9]{20}$') { throw 'Invalid installed 0.9 source key' }
+          $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'are-published-launcher-090-error.txt'
+          foreach ($case in @(@('--healthcheck'), @('--manager-healthcheck'), @('--run-version',$key,'--healthcheck'))) {
+            Remove-Item $env:ARE_HEALTHCHECK_ERROR_PATH -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $process.WaitForExit(40000)) { throw "Published 1.8.1 Launcher timed out: $($case -join ' ')" }
+              if ($process.ExitCode -ne 0) {
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Published 1.8.1 Launcher failed: $($case -join ' ') / $($process.ExitCode)"
+              }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          if (Test-Path (Join-Path $base 'Data')) { throw 'Published Launcher accessed old Data' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw 'Published Launcher startup probes created new Data'
+          }
+          Write-Host 'ARE_090_PUBLISHED_181_LAUNCHER_HEALTH_PASS'
+
       - name: Record test executable SHA256
         shell: pwsh
         run: |
