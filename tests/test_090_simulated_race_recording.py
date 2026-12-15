@@ -1,5 +1,6 @@
 """Simulated race terminal evidence -> real SQLite Replay library; no PS5."""
 import sqlite3
+from contextlib import closing
 import struct
 import sys
 import tempfile
@@ -72,11 +73,11 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertEqual(list(stage.glob("*.sqlite")), [])
             saved = list(root.glob("*.sqlite"))
             self.assertEqual(len(saved), 1)
-            with sqlite3.connect(saved[0]) as db:
+            with closing(sqlite3.connect(saved[0])) as db:
                 self.assertGreater(db.execute("select count(*) from packets").fetchone()[0], 0)
                 self.assertGreater(db.execute("select count(*) from snapshots").fetchone()[0], 0)
             self.assertEqual(len(load(saved[0])), 1)
-            with sqlite3.connect(store.db_path) as registry:
+            with closing(sqlite3.connect(store.db_path)) as registry:
                 self.assertEqual(registry.execute("select count(*) from sessions where profile_id=?", (identity.profile_id,)).fetchone()[0], 1)
             sink.close()
 
