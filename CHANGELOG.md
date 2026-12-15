@@ -1,3 +1,14 @@
+## 15.12.2026 — Architecture Foundation Freeze (docs/process, no binary release)
+
+- Зафиксированы разрешение начать G4/G5, границы четырёх целевых разделов и один источник Telemetry/Session/Analytics/AI Engineer; создан [документ](docs/ARCHITECTURE_FOUNDATION_FREEZE_20261215.md).
+- Документирован реестр архитектурных рисков с приоритетами и отдельными задачами: #34, #87, #88, #90, #91, #92, #93, #102. Не объявлять их закрытыми по одному документу.
+- Основание: squash-merged PR #109/#110 (CI) и #111 (synthetic REPLAY STUDIO baseline), CI main #703 PASS. Договорённости о подписании, личных записях и Launcher 1.8.2 не менялись.
+- **Это не версия приложения, не новая сборка и не доказательство производительности или приёмки v1.0.**
+
+---
+
+
+
 ## v0.8.4 — ARE Quality of Life & Identity (grouped feature release)
 
 - FEAT-005: Replay bookmarks create/rename/seek/delete, safe sidecar storage and compatible v3 ZIP export/import only for bookmarks.
