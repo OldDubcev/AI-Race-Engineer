@@ -96,7 +96,6 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertTrue(clocks, "Clean Replay must retain valid timeline")
             self.assertEqual(clocks, sorted(clocks))
             self.assertNotIn(40.0, clocks)
-            self.assertTrue(all(clock < 40.0 or clock > 40.0 for clock in clocks))
             sink.close()
 
     def test_early_exit_does_not_publish_incomplete_race(self):
