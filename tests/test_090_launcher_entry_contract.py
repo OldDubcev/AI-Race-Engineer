@@ -19,7 +19,11 @@ class Launcher090EntrypointTests(unittest.TestCase):
         ast.parse(source)
         self.assertIn("tag.startswith('v0.9.')",source)
         self.assertIn("m['entry']!=expected",source)
-        self.assertIn("'entry':('production_bootstrap_090.py'",source)
+        # Existing installed v0.8.4 worker requires race.py; the new
+        # worker accepts an authenticated v0.9 launcher_entry for bridging.
+        self.assertIn("entry=manifest.get('launcher_entry',default_entry)",source)
+        self.assertIn("'entry':entry",source)
+        self.assertIn("if expected=='race.py'",source)
 
     def test_signed_bundle_still_requires_verified_release_gate(self):
         source=(ROOT/'ci'/'build_release.py').read_text(encoding='utf-8')

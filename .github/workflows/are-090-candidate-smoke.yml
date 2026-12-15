@@ -6,6 +6,7 @@ on:
       - 'ci/build_windows_candidate_090.py'
       - 'ci/stage_candidate_manifest_090.py'
       - 'ci/stage_candidate_launcher_090.py'
+      - 'ci/verify_090_legacy_updater_ci.py'
       - 'app/production_bootstrap_090.py'
       - '.github/workflows/are-090-candidate-smoke.yml'
 concurrency:
@@ -198,6 +199,19 @@ jobs:
             throw 'Published Launcher startup probes created new Data'
           }
           Write-Host 'ARE_090_PUBLISHED_181_LAUNCHER_HEALTH_PASS'
+
+      - name: Check out the actual published v0.8.4 updater source for migration QA
+        uses: actions/checkout@v5
+        with:
+          ref: v0.8.4
+          path: out/are-v084-updater
+
+      - name: Test-key signed 0.8.4 updater to 0.9 bridge, real rollback and Data preservation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python ci/verify_090_legacy_updater_ci.py --test-key --old-root out/are-v084-updater
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy signed upgrade/rollback test failed' }
 
       - name: Record test executable SHA256
         shell: pwsh
