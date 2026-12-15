@@ -1,3 +1,12 @@
+## Planned Launcher maintenance for ARE 0.9.1 — BUGARE #14/#37/#39/#51 (unreleased)
+
+- Improved **desktop shortcut repair**: current frozen launcher EXE target, explicit Windows `.lnk` icon resource, working directory, saved-target verification and hidden PowerShell process (CREATE_NO_WINDOW). Does not silently rewrite existing shortcuts or touch profiles.
+- Verified existing gh update subprocess already passes CREATE_NO_WINDOW; this patch does **not** claim to solve all startup console flashes without Windows process tracing. Existing frozen EXE branding already passes VERSIONINFO/icon builder arguments, but real Explorer acceptance is pending.
+- Legacy manager v1.7 upgrade currently has opt-in signed repair and tests; real old-install Windows upgrade/rollback acceptance still pending. [Audit](docs/ARE_091_LAUNCHER_BUG_AUDIT_20261216.md).
+- **Not a Launcher release or an app 0.9.1 release.** A changed frozen Launcher must be versioned separately; do not replace installed Launcher 1.8.2 files in place.
+
+---
+
 ## Planned 0.9.1 — unified LOCALAPPDATA storage (#120; not released)
 
 - Fixed clean-install app bootstrap creating `%LOCALAPPDATA%/AI Race Engineer 0.9/AI Race Engineer/Data` separately from the launcher's canonical `%LOCALAPPDATA%/AI Race Engineer` root. Fresh installations now use the launcher's `Data` sibling directory without changing Launcher 1.8.2.
