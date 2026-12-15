@@ -57,10 +57,15 @@ class G1IntegratedWindowsTests(unittest.TestCase):
                       self.host.shell.identity_text.cget("text"))
         self.assertEqual(self.host.shell.current_section,"live_race")
 
-    def test_feedback_button_calls_original_v084_dialog(self):
-        with patch("ui.legacy_actions_port_090.show_report_dialog") as send:
-            self.host.shell.report_button.invoke()
-            send.assert_called_once_with(self.root,"v0.9.0-dev")
+    def test_feedback_button_calls_local_only_dialog_with_warning(self):
+        # The real 0.9 form intentionally warns that public GitHub uploads
+        # are blocked. Mock the modal warning in headless CI to prevent
+        # a hidden Tk messagebox from deadlocking the Windows runner.
+        with patch("ui.legacy_actions_port_090.messagebox.showwarning") as warn:
+            with patch("ui.legacy_actions_port_090.show_report_dialog") as send:
+                self.host.shell.report_button.invoke()
+                send.assert_called_once_with(self.root,"v0.9.0-dev")
+                warn.assert_called_once()
 
     def test_replay_browser_is_built_from_original_profile_ledger(self):
         self.host.shell.select("replay")

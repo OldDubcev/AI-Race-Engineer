@@ -45,3 +45,20 @@ report or attachment to the public repository, while local offline report
 storage remains usable. No feedback network acceptance evidence is required
 for publication, and no document may claim remote feedback works.
 All other signed-release and Windows/PS5 acceptance requirements remain.
+
+
+## Immutable baseline release packaging (15 Dec 2026)
+
+The production 0.9.0 packager no longer requires overwriting
+app/version.json with metadata incompatible with historical signed 0.8.4
+tests. Instead, ci/stage_release_manifest_090.py enumerates **all**
+allowlisted 0.9 modules and verifies unchanged original 0.8.4 source hashes;
+ci/preflight_release_090.py rejects missing or unverified acceptance,
+unfinished release notes and every incorrect checksum. Only after passing does
+it stage a temporary v0.9 metadata file under ignored out/release-090/.
+ci/build_windows_release_090.py embeds this file into the production EXE.
+ci/build_release.py accepts this staging **only** via the explicit
+ARE_RELEASE_090_STAGED=1 environment variable of the manual 0.9
+signing job; the published v0.8.4 pathway remains unchanged. This is not
+a waiver for genuine Ed25519 signing, Windows installation or rollback
+acceptance, and does not create acceptance evidence.

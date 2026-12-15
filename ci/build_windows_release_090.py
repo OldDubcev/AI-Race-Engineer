@@ -4,12 +4,13 @@ May only execute after the complete compact release contract and source
 manifest pass preflight. EXE itself is not Authenticode signed; the separately
 published source update bundle is Ed25519 signed by ci/build_release.py.
 """
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 
-from preflight_release_090 import ROOT, verify_release_source
+from preflight_release_090 import ROOT, stage_manifest
 from ui_assets_manifest_090 import pyinstaller_preview_asset_args
 from generate_brand_assets import build as build_brand_icon
 from windows_version_info import build_version_file
@@ -22,7 +23,8 @@ def command(root=ROOT):
     if os.name != "nt":
         raise RuntimeError("Release EXE must be built on Windows")
     root = Path(root)
-    meta = verify_release_source(root)
+    metadata_file = stage_manifest(root)
+    meta = json.loads(metadata_file.read_text(encoding="utf-8"))
     app = root / "app"
     icon = build_brand_icon()
     version_file = build_version_file(
@@ -46,7 +48,7 @@ def command(root=ROOT):
         "--hidden-import", "ui.bug_report",
         "--hidden-import", "PIL._tkinter_finder",
         "--collect-submodules", "ui",
-        "--add-data", str(app / "version.json") + os.pathsep + ".",
+        "--add-data", str(metadata_file) + os.pathsep + ".",
         *pyinstaller_preview_asset_args(root),
         str(app / "production_bootstrap_090.py"),
     ]

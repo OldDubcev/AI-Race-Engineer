@@ -12,7 +12,14 @@ sys.path.insert(0,str(CLIENT))
 import update_crypto as c
 
 def main():
-    meta=json.loads((APP/'version.json').read_text('utf-8'))
+    # The approved 0.9.0 workflow stages ephemeral production metadata.
+    # Never overwrite the signed 0.8.4 baseline app/version.json.
+    if os.environ.get('ARE_RELEASE_090_STAGED') == '1':
+        from preflight_release_090 import stage_manifest
+        manifest_path = stage_manifest(ROOT)
+    else:
+        manifest_path = APP/'version.json'
+    meta=json.loads(manifest_path.read_text('utf-8'))
     # v0.9 must not ship a green *Preview* as a full production release.
     # Check before any output directories, signed bytes, or secrets are used.
     from guard_090_release import assert_release_ready
@@ -27,7 +34,7 @@ def main():
     if any(hashlib.sha256(b).hexdigest()!=meta['sha256'][n] for n,b in app.items()):raise RuntimeError('app source hashes mismatch')
     version=meta['version'];tag='v'+version
     if not __import__('re').fullmatch(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)',tag):raise RuntimeError('version')
-    app['version.json']=(APP/'version.json').read_bytes()
+    app['version.json']=manifest_path.read_bytes()
     b=io.BytesIO()
     with zipfile.ZipFile(b,'w',compression=zipfile.ZIP_DEFLATED) as z:
         for n in sorted(app):z.writestr(n,app[n])

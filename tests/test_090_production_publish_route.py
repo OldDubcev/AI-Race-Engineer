@@ -14,17 +14,24 @@ SPEC.loader.exec_module(module)
 
 class ProductionReleaseRouteTests(unittest.TestCase):
     def test_baseline_084_never_passes_090_publication(self):
-        with self.assertRaisesRegex(RuntimeError, "refuses v0.8.x"):
+        # The original signed 0.8.4 metadata stays immutable.
+        # Staged 0.9 manifest cannot bypass missing owner evidence.
+        with self.assertRaisesRegex(RuntimeError, "missing compact production acceptance"):
             module.verify_release_source(ROOT)
 
     def test_builder_uses_production_entry_and_acceptance(self):
         source = (ROOT / "ci" / "build_windows_release_090.py").read_text("utf-8")
         ast.parse(source)
-        self.assertIn("verify_release_source(root)", source)
+        self.assertIn("stage_manifest(root)", source)
         self.assertIn("production_bootstrap_090.py", source)
-        self.assertIn("app / \"version.json\"", source)
+        self.assertIn("str(metadata_file) + os.pathsep", source)
+        self.assertNotIn("str(app / \"version.json\") + os.pathsep", source)
         self.assertNotIn("stage_candidate_manifest_090", source)
         self.assertNotIn("candidate-metadata", source)
+        signing=(ROOT / "ci" / "build_release.py").read_text("utf-8")
+        self.assertIn("ARE_RELEASE_090_STAGED", signing)
+        self.assertIn("manifest_path.read_bytes()", signing)
+        self.assertIn("stage_manifest(ROOT)", signing)
 
     def test_manual_publication_isolated_from_legacy_084(self):
         new = (ROOT / ".github" / "workflows" /
