@@ -1,3 +1,7 @@
+> **ДЕЙСТВУЮЩАЯ ПОЛИТИКА — 15.12.2026:** утверждён переход от монолитной 0.9.0 к компактной 0.9.0 и последующим 0.9.x. Актуальные правила, границы и реестр устаревших утверждений: **[DEVELOPMENT_AND_RELEASE_POLICY.md](docs/DEVELOPMENT_AND_RELEASE_POLICY.md)**. Исторические планы/QA-блоки ниже сохраняются как свидетельства, но не определяют новый release scope. Не merge/release без parity и приёмки.
+
+---
+
 ## BUGARE #93 — Bahrain real-archive QA: active Participants + journal exclusion (15.12.2026)
 
 **Owner redacted Bahrain diagnostic:** `player_car_index=21`, `participants_active_counts=[22,22,20]`, `player_index_within_active_samples=2`, `player_slot_name_present_samples=3`, three same-session Participants snapshots. Previous overly strict player-identity consensus rejected all three snapshots as soon as the late `m_numActiveCars=20` snapshot had `21 >= 20`, even though the earlier two snapshots **legitimately included index 21**. This dev change computes player/each-car consensus **only over snapshots where that specific index is within the active range**. The late out-of-range record is *not proof of a name mismatch* and is never read as authoritative identity. Two in-range snapshots must still agree; an in-range name/team conflict or no valid observations yields `Не определено`. Same UID/player index and source provenance guards still apply. The actual Bahrain driver/team may now be recovered; it MUST be verified by owner before acceptance.
