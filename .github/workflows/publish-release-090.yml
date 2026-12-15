@@ -123,9 +123,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  signed-install:
+    name: Verify actual production Ed25519 upgrade and rollback (Windows)
+    needs: [verify, sign]
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - uses: actions/checkout@v5
+        with:
+          ref: v0.8.4
+          path: out/are-v084-updater
+      - uses: actions/download-artifact@v4
+        with:
+          name: approved-are-090-signed-update
+          path: out/release-090
+      - name: Validate authentic production-signed package against old published updater
+        run: python ci/verify_090_production_signed_ci.py --ci-production --old-root out/are-v084-updater --bundle out/release-090/AI-Race-Engineer.bundle.zip --manifest out/release-090/are-release.json
+
   publish:
     name: Publish new immutable v0.9.0 release
-    needs: [verify, windows, sign]
+    needs: [verify, windows, sign, signed-install]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

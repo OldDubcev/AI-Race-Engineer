@@ -87,3 +87,25 @@ official GitHub Release assets with a verified SHA-256, rather than only
 rebuilding Launcher 1.8.1 from current source. A production-signed package,
 its real upgrade, data-preserving rollback, and final user acceptance are
 still independent release gates. This bridge does not waive them.
+
+
+## Mandatory production-signature acceptance before GitHub Release
+
+The manual \`publish-release-090.yml\` workflow now has a dedicated Windows
+\`signed-install\` job. **After** the production Actions signing job creates
+the authentic Ed25519-signed 0.9 source bundle, the job downloads that exact
+signed artifact and verifies the signature with the tracked production
+public key (not a disposable test key). It checks out the **published**
+\`v0.8.4\` source and uses its original update_worker.py to install the new
+0.9 bridge in an isolated temporary installation, launches
+\`race.py --healthcheck\`, then calls the signed new updater's rollback to
+v0.8.4. It asserts the old manager source modules and Data sentinel were
+unchanged. No real user AppData is used or modified. Failure prevents the
+\`publish\` job from running at all through
+\`needs: [verify, windows, sign, signed-install]\`.
+
+The earlier test-key signature/rollback in Candidate Frozen Smoke proves
+compatibility with the published v0.8.4 update worker, but **does not**
+replace this required real production-signed Windows check. Neither these
+checks nor the planned publication job have yet confirmed a release without
+a successful Actions run: acceptance must reference the actual CI result.
