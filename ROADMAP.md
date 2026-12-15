@@ -1,3 +1,7 @@
+> **АКТУАЛЬНОЕ РЕШЕНИЕ ВЛАДЕЛЬЦА ПРОДУКТА — 15.12.2026.** Монолитный scope ARE 0.9.0 отменён: 0.9.0 готовится как компактный релиз единого стабильного приложения, остальной ранее утверждённый функционал разрешено переносить в 0.9.x без потери задач. Политика процесса, CI, приёмки, реестр устаревших планов и предварительная разбивка: **[docs/DEVELOPMENT_AND_RELEASE_POLICY.md](docs/DEVELOPMENT_AND_RELEASE_POLICY.md)**. Текст ниже содержит исторические планы и статусы; при противоречии действует новый документ. Production 0.8.4 / Launcher 1.8.1 не изменены.
+
+---
+
 ## NEXT APPROVED PRODUCT SCOPE — ARE 0.9.0 (PLANNING ONLY)
 
 **Confirmed by user, 12 December 2026.** This is the next **AI Race Engineer (ARE) application** target, not a release already built/published. The project delivery version, ARE version and AI Race Launcher EXE version remain independent. **No implementation or binary release has begun.**
