@@ -1025,4 +1025,4 @@ The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a de
 
 ### Черновой манифест 0.9.0 (без выпуска)
 
-`python ci/stage_candidate_manifest_090.py` формирует **неподписанный** `out/windows-090-candidate/candidate-version.json`, проверяя SHA-256 исходных файлов 0.8.4 и добавляя контрольные суммы новых модулей. `app/version.json` 0.8.4 не изменяется. Это только подготовительный артефакт для ревью: текущий упаковщик пока **не использует** его автоматически; до отдельной интеграции, Windows smoke и утверждения релиз заблокирован.
+`python ci/stage_candidate_manifest_090.py` формирует **неподписанный** `out/windows-090-candidate/candidate-version.json`, проверяя SHA-256 исходных файлов 0.8.4 и добавляя контрольные суммы новых модулей. `app/version.json` 0.8.4 не изменяется. Windows-упаковщик теперь формирует отдельную копию `candidate-metadata/version.json` и включает её в неподписанный onedir EXE вместо старого `app/version.json`. Это **не** изменяет подписанные исходники 0.8.4. До Windows frozen smoke, проверки Launcher и отдельного утверждения релиз заблокирован.
