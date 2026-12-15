@@ -92,6 +92,8 @@ class LauncherMigrationTests(unittest.TestCase):
         archive.write_bytes(b'disposable test bundle')
         manifest = self.base / 'manifest.json'
         manifest.write_text('{}')
+        (self.base/'versions'/('a'*20)).mkdir(parents=True)
+        (self.base/'versions'/('a'*20)/'version.json').write_text('{\"version\":\"0.8.3\"}',encoding='utf-8')
         events = []
 
         def validate(*args):
@@ -110,6 +112,7 @@ class LauncherMigrationTests(unittest.TestCase):
              mock.patch.object(host, 'packaged_source', return_value=trust), \
              mock.patch.object(update_center, 'stage_download', return_value=(archive, manifest)), \
              mock.patch.object(update_crypto, 'validate_bundle', side_effect=validate), \
+             mock.patch.object(update_worker, 'verify_present', return_value='a'*20), \
              mock.patch.object(update_worker, 'apply', side_effect=install):
             host._repair_legacy_manager()
         self.assertEqual(events, ['signed-verify', 'install'])
