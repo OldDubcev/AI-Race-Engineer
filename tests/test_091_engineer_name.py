@@ -6,11 +6,13 @@ from pathlib import Path
 from types import SimpleNamespace
 import sys
 import tempfile
+import hashlib
+import json
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from profiles import ProfileError, ProfileStore
-from ui.onboarding import initial_engineer_name
+from ui.onboarding_091 import initial_engineer_name
 
 
 class EngineerNameDefault091Tests(unittest.TestCase):
@@ -36,9 +38,16 @@ class EngineerNameDefault091Tests(unittest.TestCase):
         self.assertEqual(initial_engineer_name(another), "Александр")
         self.assertEqual(initial_engineer_name(existing), "Владимир")
 
+    def test_immutable_084_baseline_is_unchanged(self):
+        app = Path(__file__).resolve().parents[1] / 'app'
+        signed = json.loads((app / 'version.json').read_text('utf-8'))
+        old = (app / 'ui' / 'onboarding.py').read_bytes()
+        self.assertEqual(hashlib.sha256(old).hexdigest(),
+                         signed['sha256']['ui/onboarding.py'])
+
     def test_gui_entry_uses_pure_default_policy(self):
         src = (Path(__file__).resolve().parents[1] /
-               "app" / "ui" / "onboarding.py").read_text("utf-8")
+               "app" / "ui" / "onboarding_091.py").read_text("utf-8")
         self.assertIn("eng.insert(0, initial_engineer_name(existing))", src)
         self.assertNotIn("'Владимир' if not profiles", src)
 
