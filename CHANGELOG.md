@@ -1,3 +1,12 @@
+## Planned 0.9.1 — Replay Studio burst-seek integrity (#118; unreleased)
+
+- Fixed race where a completed but **unconsumed** Replay worker Future could be overwritten by a rapid seek/tick before the UI polled the prior result. A pending owner verification could then misinterpret the new position model as a revoked recording.
+- Both Flashback-clean and RAW internal transports now serialize work until the prior Future is actually consumed. Busy seeks do not mutate the clock; owner/source verification stays fail-closed.
+- Added synthetic temporary-SQLite regression for completed heartbeat + rapid seeks, stable session, unchanged recording SHA and real authorization revocation.
+- **No release publication or real Bahrain user acceptance yet.**
+
+---
+
 ## Planned v0.9.1 — BUGARE-0068 engineer name (not released)
 
 - Removed automatic `Владимир` default in **versioned `ui/onboarding_091.py`**, routed production startup/profile switching through it; preserved historical **signed 0.8.4 `ui/onboarding.py` SHA** unchanged. Existing profiles keep their explicitly saved engineer name on edit.

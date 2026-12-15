@@ -45,7 +45,9 @@ class CleanReplayTransport090:
     def _submit(self, task, *args):
         if self.closed:
             raise RuntimeError("Replay closed")
-        if self.future is not None and not self.future.done():
+        # A completed Future is still unconsumed until poll() clears it.
+        # Never overwrite an owner-heartbeat result with a rapid seek.
+        if self.future is not None:
             return False
         self.future = self.executor.submit(task, *args)
         return True
@@ -212,7 +214,7 @@ class CleanReplayTransport090:
         if (type(seconds) not in (int, float) or not isfinite(seconds)
                 or seconds < 0 or seconds > self.duration_seconds):
             raise ValueError("Invalid game-time seek")
-        if self.future is not None and not self.future.done():
+        if self.future is not None:
             return False
         ok = self._submit(self._seek, seconds)
         if ok:
@@ -240,7 +242,7 @@ class CleanReplayTransport090:
             return False
         if type(dt) not in (int, float) or not isfinite(dt) or dt < 0:
             raise ValueError("Invalid elapsed real time")
-        if self.future is not None and not self.future.done():
+        if self.future is not None:
             return False
         return self._submit(self._step,
                             min(self.duration_seconds, self.clock.advance(dt)))
