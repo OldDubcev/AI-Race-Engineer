@@ -20,7 +20,7 @@ class Signed090UpdateRollbackTests(TestAutoUpdate):
         tag='v0.9.0'
         root=Path(__file__).resolve().parents[1]
         app={name:(root/'app'/name).read_bytes() for name in uc.APP_FILES}
-        app['production_bootstrap_090.py']=b'def main(): return 0\\n'
+        app['production_bootstrap_090.py']=b'def main(): return 0\n'
         app['version.json']=json.dumps({
             'product':'AI Race Engineer','version':'0.9.0',
             'data_schema':1,'bundle_protocol':2,
