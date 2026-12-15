@@ -9,11 +9,6 @@ from ui.theme import COLORS
 from ui.profile_transfer import export_pilot, import_pilot
 
 
-def initial_engineer_name(existing):
-    """New profiles start blank; editing preserves the stored engineer identity."""
-    return existing.engineer_name if existing is not None else ''
-
-
 def choose_profile(root, store, initial=False, protected_profile_id=None):
     """Choose one pilot. Deletion is reversible and never touches race files.
 
@@ -162,9 +157,8 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
         eng = tk.Entry(form, font=('Segoe UI', 12),
                        bg=c['surface'], fg=c['text'],
                        insertbackground=c['text'], relief='flat', bd=8)
-        # Do not silently assign an engineer to a new pilot (BUGARE-0068).
-        # Editing an existing profile must retain its chosen engineer name.
-        eng.insert(0, initial_engineer_name(existing))
+        eng.insert(0, existing.engineer_name if existing else
+                   ('Владимир' if not profiles else ''))
         eng.pack(fill='x')
 
         tk.Label(form, text='Характер инженера', bg=c['background'],
