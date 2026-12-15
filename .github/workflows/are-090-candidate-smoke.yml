@@ -8,6 +8,8 @@ on:
       - 'ci/stage_candidate_launcher_090.py'
       - 'ci/verify_090_legacy_updater_ci.py'
       - 'app/production_bootstrap_090.py'
+      - 'app/ui/owned_replay_host_090.py'
+      - 'tests/test_091_frozen_stdlib_imports.py'
       - '.github/workflows/are-090-candidate-smoke.yml'
 concurrency:
   group: candidate-frozen-${{ github.event.pull_request.number || github.ref }}
@@ -16,7 +18,7 @@ permissions:
   contents: read
 jobs:
   unsigned-candidate:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/are-090-candidate-manifest-')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/are-090-candidate-manifest-') || startsWith(github.head_ref, 'hotfix/are-091-frozen-launcher-imports-')
     runs-on: windows-latest
     timeout-minutes: 19
     steps:
