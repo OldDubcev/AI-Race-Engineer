@@ -1016,3 +1016,8 @@ Never commit pilot telemetry, SQLite race recordings, profiles, voice/memory dat
 The private GitHub Releases pipeline signs app/manager bundles and Version Manager can install them through authorized GitHub CLI. Use the already installed Version Manager; do not download raw source into the installed app directory. Stable status depends on actual user acceptance.
 
 The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a dependency of the free offline release.
+
+
+### 0.9.0: отдельный упаковщик кандидата (не релиз)
+
+Добавлен `ci/build_windows_candidate_090.py`: **только неподписанная Windows onedir-сборка**, отдельная от G3 QA и от стабильной 0.8.4. Пока `app/version.json` содержит 0.8.4, сборка намеренно блокируется до подготовки проверенного 0.9.x-манифеста. Упаковщик не публикует релизы, не устанавливает обновления и не изменяет Launcher. Нужны CI, Windows smoke и отдельное разрешение на выпуск.
