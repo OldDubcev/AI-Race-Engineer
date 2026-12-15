@@ -125,22 +125,7 @@ jobs:
           $output = @(python ci/stage_candidate_launcher_090.py --ci-unsigned)
           if ($LASTEXITCODE -ne 0) { throw 'Isolated Launcher staging failed' }
           $key = ($output | Select-Object -Last 1).Trim()
-          if ($key -notmatch '^[a-f0-9]{20}
-        shell: pwsh
-        run: |
-          $folder = 'out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate'
-          $exe = Join-Path $folder 'AI Race Engineer 0.9 Candidate.exe'
-          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
-          Set-Content -Path (Join-Path $folder 'EXE-SHA256.txt') -Value "$hash  AI Race Engineer 0.9 Candidate.exe"
-          Write-Host "ARE_090_CANDIDATE_EXE_SHA256=$hash"
-      - name: Publish isolated unsigned 0.9 test build
-        uses: actions/upload-artifact@v4
-        with:
-          name: AI-Race-Engineer-0.9.0-Windows-Candidate-Unsigned
-          path: out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate/
-          if-no-files-found: error
-          retention-days: 14
-) { throw 'Invalid staged version key' }
+          if ($key -notmatch '^[a-f0-9]{20}$') { throw 'Invalid staged version key' }
           $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
           $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'are-090-launcher-smoke-error.txt'
           foreach ($case in @(@('--healthcheck'), @('--manager-healthcheck'), @('--run-version',$key,'--healthcheck'))) {
