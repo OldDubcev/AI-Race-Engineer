@@ -1,0 +1,84 @@
+"""Simulated race terminal evidence -> real SQLite Replay library; no PS5."""
+import sqlite3
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from profiles import ProfileStore
+from replay import Archive, load
+from recording_sink_090 import RecordingSink090
+
+
+UID = 0x123456789ABC
+
+
+def frame(packet_id, *, size, event=None):
+    raw = bytearray(size)
+    struct.pack_into("<H", raw, 0, 2026)
+    raw[5] = 1
+    raw[6] = packet_id
+    struct.pack_into("<Q", raw, 7, UID)
+    raw[27] = 0
+    if packet_id == 1:
+        raw[35] = 15  # Race
+        raw[36] = 3   # Bahrain
+    if packet_id == 6:
+        struct.pack_into("<H", raw, 29, 285)
+    if packet_id == 2:
+        raw[62] = 1  # player position
+        raw[63] = 2  # lap
+    if event:
+        raw[29:33] = event
+    return bytes(raw)
+
+
+class SimulatedRaceRecording090Tests(unittest.TestCase):
+    def test_pending_not_published_until_verified_finish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProfileStore(Path(directory) / "Data")
+            identity = store.create("Smoke Pilot", "Smoke Engineer")
+            identity = store.choose(identity.profile_id)
+            root = store.recording_dir(identity.profile_id, create=True)
+            stage = root / ".pending"
+            stage.mkdir()
+            sink = RecordingSink090(
+                store=store, identity=identity, archive=Archive(stage),
+                completed_only=True)
+            now = 1000.0
+            snapshot = SimpleNamespace(
+                status="LIVE", session_uid=UID.to_bytes(8, "little").hex(),
+                player_car_index=0,
+                data={"speed": 285, "lap": 2}, field={})
+            def accept(payload, state=None):
+                nonlocal now
+                now += 0.1
+                return sink.accept(payload, now, snapshot=state)
+
+            accept(frame(1, size=926))
+            accept(frame(6, size=1448), snapshot)
+            accept(frame(3, size=45, event=b"SEND"))
+            self.assertEqual(sink.completed_count, 0)
+            self.assertEqual(list(root.glob("*.sqlite")), [])
+            self.assertEqual(len(list(stage.glob("*.sqlite"))), 1)
+
+            accept(frame(3, size=45, event=b"CHQF"))
+            self.assertEqual(sink.completed_count, 0)
+            accept(frame(8, size=1134))
+            self.assertEqual(sink.completed_count, 1)
+            self.assertEqual(list(stage.glob("*.sqlite")), [])
+            saved = list(root.glob("*.sqlite"))
+            self.assertEqual(len(saved), 1)
+            with sqlite3.connect(saved[0]) as db:
+                self.assertGreater(db.execute("select count(*) from packets").fetchone()[0], 0)
+                self.assertGreater(db.execute("select count(*) from snapshots").fetchone()[0], 0)
+            self.assertEqual(len(load(saved[0])), 1)
+            self.assertEqual(len(store.list_recordings(identity.profile_id)), 1)
+            sink.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
