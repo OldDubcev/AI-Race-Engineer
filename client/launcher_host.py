@@ -151,14 +151,14 @@ def _repair_legacy_manager():
     window.withdraw()
     try:
         approved = messagebox.askyesno(
-            'Launcher 1.8.1 — восстановление обновления',
+            'Launcher — восстановление менеджера',
             'Обнаружен старый менеджер Launcher 1.7.\\n\\n'
-            'Для установки AI Race Engineer 0.8.4 необходимо сначала обновить '
-            'его подписанные модули.\\n\\n'
+            'Для корректного обновления приложения нужно восстановить '
+            'подписанные модули менеджера.\\n\\n'
             'Будет загружен официальный релиз v0.8.4 и проверена подпись '
             'Ed25519. Перед заменой файлов будет создана резервная копия. '
             'Данные профилей и записи гонок не затрагиваются.\\n\\n'
-            'Установить совместимый менеджер и AI Race Engineer 0.8.4?')
+            'Восстановить совместимый менеджер? Установленная версия гонки не будет понижена.')
     finally:
         window.destroy()
     if not approved:
@@ -169,15 +169,25 @@ def _repair_legacy_manager():
     # to the old installed source. Never execute an unverified download.
     from update_center import stage_download
     from update_crypto import validate_bundle, load_trusted_keys
-    from update_worker import apply
+    from update_worker import apply, repair_manager_only, verify_present
     trusted = load_trusted_keys(packaged_source('release-public.json'))
     installed_trust = load_trusted_keys(BASE/'update_trust.json')
     if trusted != installed_trust:
         raise RuntimeError('Ключ доверия не соответствует встроенному. Обновление запрещено.')
-    tag = 'v0.8.4'
+    active=verify_present(BASE)
+    version=json.loads((BASE/'versions'/active/'version.json').read_text(encoding='utf-8'))['version']
+    from update_center import version as parse_version
+    # An older application needs a genuine signed upgrade. A current app
+    # (including v0.9.0) needs ONLY a signed manager repair: apply() correctly
+    # rejects same-version installs, and we must not downgrade the app.
+    same_version=parse_version(version)>=parse_version('0.8.4')
+    tag='v'+version if same_version else 'v0.8.4'
     archive, manifest = stage_download(tag, BASE)
     validate_bundle(archive, manifest.read_bytes(), trusted, tag)
-    apply(BASE, archive, manifest, tag)
+    if same_version:
+        repair_manager_only(BASE, archive, manifest, tag)
+    else:
+        apply(BASE, archive, manifest, tag)
     if _installed_manager_version() < (1, 8, 0):
         raise RuntimeError('Новый менеджер не установлен. Проверьте резервную копию.')
 
