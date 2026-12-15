@@ -11,6 +11,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ci"))
 sys.path.insert(0, str(ROOT / "client"))
 from update_crypto import APP_FILES, MAX_MEMBERS, safe_app_member
 from guard_090_release import assert_release_ready
