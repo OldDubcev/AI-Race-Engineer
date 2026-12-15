@@ -1045,3 +1045,8 @@ The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a de
 Интеграционный тест `tests/test_090_simulated_race_recording.py` моделирует окончание гонки F1 25 без PS5: сессия Race, LIVE snapshot, SEND, CHQF и Final Classification. Он проверяет, что незавершённая запись остаётся в `.pending`, а только подтверждённый финиш переносит SQLite в профильную библиотеку Replay и регистрирует владельца. Это тестовый сценарий, не замена QA на реальной консоли.
 
 Интеграционный тест `tests/test_090_simulated_race_recording.py` без PS5 проверяет запись синтетических F1 25 пакетов в реальный SQLite Archive: событие SEND не публикует незавершённую гонку, только совокупность SEND, CHQF и FinalClassification переносит файл из `.pending` в библиотеку профиля, где он читается Replay. На Windows тест явно закрывает SQLite readers перед удалением временного каталога.
+
+
+### ARE 0.9 · UDP → Replay Studio integration QA (unreleased)
+
+`tests/test_090_udp_to_replay_studio_integration.py` exercises a localhost F1 25 UDP race without a PS5: the single `ProductionLive090` receiver writes a profile-owned `.pending` SQLite, verifies a LIVE telemetry snapshot and the CHQF/SEND/FinalClassification terminal evidence, promotes the completed archive into the profile Replay library, then opens it through the real `ReplayAccessGuard` and `CleanReplayTransport090` background worker and seeks in game time. It checks profile ownership and SQLite snapshots; it does not claim to validate Tk rendering or real-console terminal-event fidelity. Production v0.8.4 remains unchanged.
