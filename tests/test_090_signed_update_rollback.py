@@ -50,12 +50,22 @@ class Signed090UpdateRollbackTests(TestAutoUpdate):
         manifest=json.dumps({'signed':signed,'signature':signature}).encode('utf-8')
         self.pkpath.write_bytes(payload)
         self.mfpath.write_bytes(manifest)
-        # Production verifier requires the v2 baseline modules. A minimal
-        # payload is rejected; never weaken the real validator to fit the test.
-        with self.assertRaises(uc.UpdateError):
-            uc.validate_bundle(self.pkpath,manifest,{'primary':self.pub},tag)
-        self.assertEqual((self.base/'active-version.txt').read_text(),self.old)
+        verified=uc.validate_bundle(self.pkpath,manifest,{'primary':self.pub},tag)
+        self.assertEqual(verified['signed']['tag'],tag)
+        with mock.patch.object(worker,'selftest_manager',return_value=None):
+            result=worker.apply(self.base,self.pkpath,self.mfpath,tag)
+            self.assertEqual(result['tag'],tag)
+            active=worker.verify_present(self.base)
+            self.assertNotEqual(active,self.old)
+            self.assertEqual(worker.verify_code_folder(self.base/'versions'/active)['entry'],
+                             'production_bootstrap_090.py')
+            self.assert_data()
+            restored=worker.rollback(self.base)
+        self.assertEqual(restored,self.old)
+        self.assertEqual(worker.verify_present(self.base),self.old)
         self.assert_data()
+        with self.assertRaises(worker.UpdateError):
+            worker.rollback(self.base)
 
 
 if __name__=='__main__':
