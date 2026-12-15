@@ -1091,3 +1091,5 @@ acceptance record. No 0.9 tag or public release has been created.
 The 0.9 frozen Launcher host dispatch now has a regression test (`tests/test_090_launcher_host_versioned_entry.py`) exercising a verified versioned source entrypoint and sibling module imports. This does not replace signed-package installation and rollback acceptance.
 
 The disposable 0.9 Launcher source-install/rollback regression (`tests/test_090_launcher_install_rollback.py`) verifies versioned staging, entrypoint integrity, one-time rollback to 0.8.4, and byte-preservation of race data. It uses an already-verified-file test double; it does **not** prove real release signing, GitHub download, or an installed Windows Launcher end-to-end update.
+
+The signed-update test (`tests/test_090_signed_update_rollback.py`) builds a **test-key Ed25519-signed** v2 source bundle, validates its signature and hashes with the real verifier, stages it using the updater and rolls back in a disposable directory, checking preserved user data. This is not a production-key signature, full 0.9 source manifest, installed Launcher GUI acceptance, or public release.
