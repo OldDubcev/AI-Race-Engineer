@@ -111,5 +111,14 @@ class LegacyActionsPort090:
         return True
 
     def report_bug(self):
-        """Use the verified existing opt-in feedback UI unchanged."""
+        """Use local legacy form without ever sending to the public repository."""
+        from ui.feedback_privacy_090 import enforce_local_only_feedback
+        enforce_local_only_feedback()
+        messagebox.showwarning(
+            "Обратная связь: только локальное сохранение",
+            "Основной GitHub-репозиторий теперь публичный. Отправка отчётов "
+            "и скриншотов временно отключена; их можно сохранить на ПК "
+            "и просмотреть в локальной очереди. Для приватной отправки "
+            "требуется отдельный защищённый получатель.",
+            parent=self.root)
         return show_report_dialog(self.root, self.app_version)

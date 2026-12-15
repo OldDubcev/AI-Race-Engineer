@@ -23,6 +23,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Reject 0.9.x from historical 0.8.x publisher
+        run: |
+          python -c "import json; from pathlib import Path; v=json.loads(Path('app/version.json').read_text(encoding='utf-8'))['version']; assert v.startswith('0.8.'), 'Legacy 0.8.x workflow refuses 0.9.x releases'"
       - run: python -m compileall -q app client updater ci tests
       - run: python -m unittest discover -s tests -v
   publish:

@@ -127,11 +127,21 @@ class LegacyActionsPortTests(unittest.TestCase):
         self.assertEqual(self.store.active().profile_id, self.first.profile_id)
         self.assertEqual(self.transition, [])
 
-    def test_report_uses_original_v084_dialog_not_new_network_api(self):
-        with patch("ui.legacy_actions_port_090.show_report_dialog",
-                   return_value="dialog") as report:
-            self.assertEqual(self.port.report_bug(), "dialog")
-            report.assert_called_once_with(self.root, "v0.9.0")
+    def test_report_uses_local_form_and_disables_public_submission(self):
+        import bug_reports
+        from ui import bug_report
+        original=bug_reports.submit_report
+        original_dialog=bug_report.submit_report
+        self.addCleanup(setattr,bug_reports,"submit_report",original)
+        self.addCleanup(setattr,bug_report,"submit_report",original_dialog)
+        with patch("ui.legacy_actions_port_090.messagebox.showwarning") as warn:
+            with patch("ui.legacy_actions_port_090.show_report_dialog",
+                       return_value="dialog") as report:
+                self.assertEqual(self.port.report_bug(), "dialog")
+                report.assert_called_once_with(self.root, "v0.9.0")
+                warn.assert_called_once()
+                with self.assertRaises(bug_reports.ReportError):
+                    bug_report.submit_report("REPORT-123456789ABC")
 
 
 if __name__ == "__main__":

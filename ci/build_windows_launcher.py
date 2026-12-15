@@ -58,7 +58,7 @@ def command():
         'qol','bookmarks','diagnostics','screenshots',
         'session_metadata','replay','storage','strategy','profiles',
         'profile_portability','ui.theme','ui.onboarding','ui.profile_transfer',
-        'ui.bug_report',
+        'ui.bug_report','ui.feedback_privacy_090',
         'PIL.Image','PIL.ImageGrab','PIL.ImageTk', 'PIL.ImageOps',
         'tkinter.simpledialog',
         # 0.9 is delivered as verified source and imports these dynamically.

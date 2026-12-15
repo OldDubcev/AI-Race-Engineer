@@ -18,7 +18,7 @@ class FrozenLauncher090Imports(unittest.TestCase):
             'recording_sink_090','live_service_090','live_protocol_090',
             'ui.app_shell_090','ui.live_screens_090',
             'ui.owned_replay_host_090','ui.legacy_actions_port_090',
-            'ui.qa_theme_090',
+            'ui.qa_theme_090','ui.feedback_privacy_090',
         }
         self.assertFalse(required-literals,required-literals)
         for module in required:
