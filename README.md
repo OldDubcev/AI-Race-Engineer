@@ -1073,3 +1073,17 @@ packets needed to publish a recording from `.pending`; that remains a
 manual release-blocking QA case. Test LIVE RACE, complete a race through the
 results screen, verify a completed Replay recording, and reopen it. Do not
 publish v0.9.0 until that real-console check passes.
+
+
+### ARE 0.9 Launcher source-update integration (unreleased, 2026-12-15)
+
+The existing signed `app.areupdate` delivery path installs source modules,
+not the tested standalone Candidate EXE. Candidate-only Launcher changes now
+select `production_bootstrap_090.py` as the entrypoint for 0.9.x source
+installations in both `client/manager.py` and `client/update_worker.py`;
+0.8.x continues using `race.py`. This is a **partial integration**, not a
+release: the signed 0.9 manifest, frozen Launcher `--run-version` behavior,
+data isolation, installation/rollback on Windows, and feedback/profile
+acceptance remain unverified. The fail-closed signing guard remains active.
+See `docs/ARE_090_LAUNCHER_RELEASE_COMPATIBILITY.md` and the real PS5
+acceptance record. No 0.9 tag or public release has been created.
