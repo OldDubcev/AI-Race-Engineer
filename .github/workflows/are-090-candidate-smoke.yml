@@ -61,3 +61,17 @@ jobs:
             throw '0.9 candidate import probe touched candidate Data'
           }
           Write-Host 'ARE_090_FROZEN_IMPORT_PROBE_PASS'
+          $ui = Start-Process -FilePath $exe -ArgumentList '--probe-ui' -PassThru
+          try {
+            if (-not $ui.WaitForExit(40000)) { throw '0.9 candidate UI probe timed out' }
+            if ($ui.ExitCode -ne 0) { throw "0.9 candidate UI probe failed: $($ui.ExitCode)" }
+          } finally {
+            if (-not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw '0.9 candidate UI probe touched legacy Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw '0.9 candidate UI probe touched candidate Data'
+          }
+          Write-Host 'ARE_090_FROZEN_UI_PROBE_PASS'
