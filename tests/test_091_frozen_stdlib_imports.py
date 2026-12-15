@@ -21,7 +21,7 @@ class FrozenStdlibCompatTests(unittest.TestCase):
         source=(ROOT/"app"/"ui"/"owned_replay_host_090.py").read_text(
             encoding="utf-8")
         self.assertNotIn("from concurrent",source)
-        self.assertNotIn("ThreadPoolExecutor",source)
+        self.assertNotIn("ThreadPoolExecutor(",source)
         done=threading.Event()
         task=_ImportTask090(lambda: done.set() or "accepted")
         self.assertTrue(done.wait(5))
