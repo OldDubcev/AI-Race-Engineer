@@ -110,3 +110,11 @@ jobs:
             throw 'Candidate host probe touched legacy user Data'
           }
           Write-Host 'ARE_090_FROZEN_HOST_PASS'
+
+      - name: Publish isolated unsigned 0.9 test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Race-Engineer-0.9.0-Windows-Candidate-Unsigned
+          path: out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate/
+          if-no-files-found: error
+          retention-days: 14
