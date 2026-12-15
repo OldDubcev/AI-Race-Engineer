@@ -162,6 +162,57 @@ def apply(base,bundle,manifest,tag):
         return {'tag':tag,'backup':str(backup)}
 
 
+
+def repair_manager_only(base, bundle, manifest, tag):
+    """Replace a legacy manager from the SAME signed app release, without
+    touching active app version, profiles or recordings.
+
+    A normal apply() deliberately rejects same-version installations. That
+    protects app updates but must not prevent repairing an old manager.
+    """
+    base=pathlib.Path(base)
+    keys=load_trusted_keys(base/'update_trust.json')
+    verified=validate_bundle(bundle,manifest.read_bytes(),keys,tag)
+    with ExclusiveLock(base):
+        verified=validate_bundle(bundle,manifest.read_bytes(),keys,tag)
+        active=verify_present(base)
+        version=json.loads((base/'versions'/active/'version.json').read_text(encoding='utf-8'))
+        if tag != 'v'+version['version'] or version.get('data_schema',1)!=1:
+            raise UpdateError('Ремонт менеджера разрешён только для текущей версии приложения')
+        from update_center import version as parse_version
+        if parse_version(tag)<(0,8,4):
+            raise UpdateError('Старая версия не поддерживает безопасный ремонт менеджера')
+        if not verified.get('manager_files'):
+            raise UpdateError('Подписанный пакет не содержит менеджер')
+        backup=backup_copy(base,active)
+        try:
+            for name,data in verified['manager_files'].items():
+                atomic_write(base/name,data)
+            selftest_manager(base)
+            # Must NOT call prepare_new_version or touch active-version.txt.
+            if verify_present(base)!=active:
+                raise UpdateError('Активная версия изменилась при ремонте менеджера')
+            meta={'from':active,'to':active,'tag':tag,
+                  'kind':'manager-only-repair','backup':str(backup),
+                  'applied':datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  'rolled_back':False}
+            atomic_write(backup/'update.json',
+                         json.dumps(meta,ensure_ascii=False,indent=2).encode())
+        except Exception:
+            for name in ('manager.py','update_center.py','update_worker.py',
+                         'update_crypto.py','release_history.json'):
+                orig=backup/name
+                if orig.exists():
+                    atomic_write(base/name,orig.read_bytes())
+                else:
+                    (base/name).unlink(missing_ok=True)
+            # active-version remains exactly the same; restore nevertheless
+            # if a concurrent or external process altered it.
+            atomic_write(base/'active-version.txt',active.encode())
+            raise
+        return {'tag':tag,'backup':str(backup),'manager_only':True}
+
+
 def rollback(base):
     base=pathlib.Path(base)
     with ExclusiveLock(base):
