@@ -17,10 +17,12 @@ OUT = ROOT / "out" / "windows-090-candidate"
 NAME = "AI Race Engineer 0.9 Candidate"
 
 
-def validate_candidate_metadata(root=ROOT):
+def validate_candidate_metadata(root=ROOT, manifest_path=None):
     from production_bootstrap_090 import validate_version
-    version = validate_version(Path(root) / "app")
-    metadata = json.loads((Path(root) / "app" / "version.json").read_text("utf-8"))
+    app = Path(root) / "app"
+    manifest_path = Path(manifest_path) if manifest_path is not None else app / "version.json"
+    version = validate_version(manifest_path.parent)
+    metadata = json.loads(manifest_path.read_text("utf-8"))
     members = metadata.get("sha256")
     if not isinstance(members, dict) or not members:
         raise RuntimeError("Candidate requires a complete 0.9 manifest")
@@ -33,7 +35,7 @@ def validate_candidate_metadata(root=ROOT):
         if (rel.is_absolute() or ".." in rel.parts or not isinstance(digest, str)
                 or len(digest) != 64):
             raise RuntimeError("Invalid candidate manifest member")
-        file = Path(root) / "app" / rel
+        file = app / rel
         if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
             raise RuntimeError("Candidate manifest hash mismatch: " + name)
     return version
@@ -43,7 +45,12 @@ def command(root=ROOT):
     if os.name != "nt":
         raise RuntimeError("0.9 candidate EXE must be built on Windows")
     root = Path(root)
-    validate_candidate_metadata(root)
+    from stage_candidate_manifest_090 import build_manifest
+    staged = root / "out" / "windows-090-candidate" / "candidate-metadata"
+    staged.mkdir(parents=True, exist_ok=True)
+    metadata_file = staged / "version.json"
+    metadata_file.write_text(json.dumps(build_manifest(root / "app"), ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    validate_candidate_metadata(root, metadata_file)
     assets = pyinstaller_preview_asset_args(root)
     return [
         sys.executable, "-m", "PyInstaller",
@@ -60,7 +67,7 @@ def command(root=ROOT):
         "--hidden-import", "ui.bug_report",
         "--hidden-import", "PIL._tkinter_finder",
         "--collect-submodules", "ui",
-        "--add-data", str(root / "app" / "version.json") + os.pathsep + ".",
+        "--add-data", str(metadata_file) + os.pathsep + ".",
         *assets,
         str(root / "app" / "production_bootstrap_090.py"),
     ]
