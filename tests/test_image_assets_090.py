@@ -84,7 +84,8 @@ class AssetTkTests(unittest.TestCase):
                             for w in shell.content.winfo_children()))
         self.assertTrue(all(w.image_ref is not None
                             for w in shell._nav_icons.values()))
-        shell.select("pace")
+        shell.select("replay")
+        self.assertEqual(shell.current_section, "replay")
         shell.select("overview")
         shell.unregister_screen("overview")
         self.assertTrue(any(isinstance(w, RaceDashboard090)

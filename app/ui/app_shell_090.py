@@ -16,8 +16,7 @@ from ui.section_registry_090 import (Section090, SectionRegistry090,
 # LIVE RACE is first and has its own stable route. The Replay-enabled
 # overview stays second; never overwrite it with an online screen.
 # Standalone A/B lap comparison is intentionally absent.
-APPROVED_NAV = ("live_race", "overview", "pace", "debrief",
-                "tyres", "replay", "profiles")
+APPROVED_NAV = ("live_race", "overview", "replay", "profiles")
 
 
 class AppShell090(tk.Frame):

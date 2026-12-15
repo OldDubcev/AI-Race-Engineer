@@ -24,12 +24,12 @@ class AppShellSkeletonTests(unittest.TestCase):
     def test_navigation_has_key_user_sections(self):
         keys = [key for key, _ in SECTIONS]
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertTrue({"overview", "peloton", "pace",
+        self.assertTrue({"overview", "peloton",
                          "replay", "profiles", "diagnostics"} <= set(keys))
         self.assertEqual(keys[:2], ["live_race","overview"])
         self.assertEqual(dict(SECTIONS)["live_race"], "LIVE RACE")
         self.assertEqual(dict(SECTIONS)["overview"], "Обзор")
-        self.assertNotIn("compare", keys)
+        self.assertTrue({"pace", "debrief", "tyres", "compare"}.isdisjoint(keys))
 
     def test_new_renderer_can_register_without_changing_shell(self):
         selected = []
