@@ -1,0 +1,262 @@
+{
+  "schema": "ARE-branch-retirement-2026-12-15-v1",
+  "repo": "OldDubcev/AI-Race-Engineer",
+  "expected_previous_main_sha": "858eab74d0d67b7a16c3d8cafb65761aba67113e",
+  "archive_branch": "feature/are-090-candidate-manifest-20261215",
+  "archive_sha": "3320d9f5b1f6ead70bdbacf3fa1d11a88d16d794",
+  "expected_branch_count_before": 56,
+  "expected_deletions": 38,
+  "safety": "All matching exact SHA only; open PR head/base, protected/default branch, missing archival proof and repository drift fail closed; no force pushes; do not touch files/tags/releases.",
+  "preserve": [
+    "main",
+    "feature/are-090-candidate-manifest-20261215",
+    "feature/are-090-race-control-peloton-fidelity",
+    "feature/are-090-image-assets",
+    "feedback-attachments",
+    "ci/limit-wasteful-windows-pr-builds",
+    "audit/feat-011-replay-baseline",
+    "feat/batched-update-ux-diagnostics",
+    "release/v0.8.4-clean-final",
+    "release/v0.8.4-integrated",
+    "feature/are-090-modular-ui-contract",
+    "integration/are-090-release-candidate",
+    "integration/are-v084-ci-validation",
+    "docs/release-strategy-small-batches-20261215",
+    "fix/are-090-explicit-data-root-20261215",
+    "fix/are-090-release-guard-scope-20261215",
+    "fix/are-090-storage-lazy-20261215",
+    "fix/windows-exe-version-metadata"
+  ],
+  "retire": [
+    {
+      "name": "docs/detailed-github-release-notes",
+      "sha": "2caa4979af99bed9edf0e4c7885a6ed0d4a777d9",
+      "proof": "merged_pr",
+      "pr": 7
+    },
+    {
+      "name": "feat/v0.8.0-race-control-windows-exe",
+      "sha": "bdd2a3d57baa6939adeb40533a0d18b6b3522ce2",
+      "proof": "merged_pr",
+      "pr": 12
+    },
+    {
+      "name": "feat/v0.8.x-launcher-feedback-foundation",
+      "sha": "f3216015747e2ca3d79e5e99c704a212fe493e28",
+      "proof": "merged_pr",
+      "pr": 13
+    },
+    {
+      "name": "feature/are-090-approved-dashboard-visual",
+      "sha": "309287ec765942f380a4330da3f6827c8584a11e",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-appshell-skeleton",
+      "sha": "80f4d42bc595bc1643346684f3eab7ae18263b45",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-lap-comparison-core",
+      "sha": "ec6d313f4434c12cf63f8f146e4c7bf0a9e86b7c",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-lap-pace-core",
+      "sha": "8d13f22036bd217f304501706896dfff37ea6a1d",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-live-consumer-screens",
+      "sha": "098a9cd0364a9158d013bf1d53fa7e077360aa85",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-live-host-preview",
+      "sha": "b5649ae2ee63c49c66970a774260146099ccf590",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-live-telemetry-core",
+      "sha": "775f6d38ec59baa5513dba14333e7ca4d3621d96",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-measured-lap-selector",
+      "sha": "7c84e6557608d68e3c9da6d947c2681395a5ffc4",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-modular-screen-registry",
+      "sha": "557aa939047025efe43d9d03f1b609f3fa84c7ec",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-offline-replay-preview",
+      "sha": "1b89f38a54200c8560ae49b6bea4a7a4b6249361",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-overview-renderer",
+      "sha": "fadc37de752a3e4c9b76b8fc6b664a550401c084",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-owned-replay-host",
+      "sha": "d7c25a6fd8968a62f7475740d892d2367419e3f5",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-production-bootstrap-20261215",
+      "sha": "056e0a194971216ff785b617002c55df7a2867a9",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-replay-access-guard",
+      "sha": "9ade585f9e685e8fc9601d8d55d5460b0b0ac0fd",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-replay-worker",
+      "sha": "a54ba39584810240349b5eba23b3735c86bbcc5f",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-simulated-udp",
+      "sha": "7fc2c049e2c2c459d13f5db17dd35f9450bf3fad",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-unsigned-candidate-build-20261215",
+      "sha": "dfd8eb933e06a253fd14949090065ecb6e8d2f25",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/are-090-visual-fidelity-pass2",
+      "sha": "cccf0caabe1cde224ba26b3fcd8bba19fcc46216",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "feature/profile-data-migration-v070",
+      "sha": "4e7d387e88e933619c916081bb21706504828c8f",
+      "proof": "merged_pr",
+      "pr": 6
+    },
+    {
+      "name": "feature/profile-delete-persona-ux-v061",
+      "sha": "11c2248046c1af72555c9a1e49fb3eab9e7201b1",
+      "proof": "merged_pr",
+      "pr": 5
+    },
+    {
+      "name": "feature/profile-identity-design-v060",
+      "sha": "7c9965e4bab280347bccac6e6783b6da3568620c",
+      "proof": "merged_pr",
+      "pr": 4
+    },
+    {
+      "name": "feature/strategy-intelligence-v050",
+      "sha": "d5cd07cd7490048318dd063d6daa33374a3197e8",
+      "proof": "merged_pr",
+      "pr": 1
+    },
+    {
+      "name": "feature/updater-compatibility-bridge-v052",
+      "sha": "2def2c3d84a81571e2ed4ce6e273e286386729f3",
+      "proof": "merged_pr",
+      "pr": 3
+    },
+    {
+      "name": "fix/are-090-preserve-signed-legacy-20261215",
+      "sha": "bdee2cc48b4eb01c49af6aa01ab7e77f0f26df53",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    },
+    {
+      "name": "fix/bug005-participant-names-v051",
+      "sha": "9f6150a3a134867cd3767e7620cdcd4370263bab",
+      "proof": "merged_pr",
+      "pr": 2
+    },
+    {
+      "name": "fix/v0.7.1-profile-transfer-ui",
+      "sha": "e6c6a4ca4ab215d4fca9573e8f3b5944f742df56",
+      "proof": "merged_pr",
+      "pr": 8
+    },
+    {
+      "name": "fix/v0.7.2-transfer-progress-profile-identity",
+      "sha": "8dab0ff122b97dab4ee1ed9957b8bd5454054264",
+      "proof": "merged_pr",
+      "pr": 9
+    },
+    {
+      "name": "fix/v0.7.3-replay-load-profile-titles",
+      "sha": "dd3a2c76efdb7e39b4f372c2762ebf6d64f3a7ef",
+      "proof": "merged_pr",
+      "pr": 10
+    },
+    {
+      "name": "fix/v0.7.4-replay-export-active-backup",
+      "sha": "95788c93218f49422770ec68b70ccf73d76f7cd7",
+      "proof": "merged_pr",
+      "pr": 11
+    },
+    {
+      "name": "fix/v0.8.2-bug013-clipboard-paste",
+      "sha": "305b726651fea2b2f754aab603fdfe56b3484243",
+      "proof": "merged_pr",
+      "pr": 18
+    },
+    {
+      "name": "fix/v0.8.3-bug014-select-all",
+      "sha": "57207f94e4d105d537fa34f158bc953199bdecb9",
+      "proof": "merged_pr",
+      "pr": 21
+    },
+    {
+      "name": "hotfix/are-091-frozen-launcher-imports-20261215",
+      "sha": "d53d33f4724a5f60e05e13ff739baa1b69d90b79",
+      "proof": "superseded_pr",
+      "pr": 103,
+      "issue": 104,
+      "release": "launcher-v1.8.2"
+    },
+    {
+      "name": "hotfix/launcher-182-full-frozen-runtime-20261215",
+      "sha": "b36ec43e5d25fd8b6cffb988a2470e5d31da0074",
+      "proof": "merged_pr",
+      "pr": 105
+    },
+    {
+      "name": "hotfix/v0.8.5-launcher-migration",
+      "sha": "6e411d0effdf4ec86709cca6e5bb25d7a5b42378",
+      "proof": "merged_pr",
+      "pr": 40
+    },
+    {
+      "name": "integration/are-090-foundation",
+      "sha": "cdfa498228586f564a89a362a1ddc00334136f54",
+      "proof": "ancestor",
+      "archive_branch": "feature/are-090-candidate-manifest-20261215"
+    }
+  ]
+}
