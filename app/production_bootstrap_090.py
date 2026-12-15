@@ -30,6 +30,8 @@ def data_directory(localappdata):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
+    parser.add_argument("--probe-host", action="store_true",
+                        help="Mount real host with isolated test profile and no UDP")
     parser.add_argument("--probe-startup-imports", action="store_true",
                         help="Import real production host and onboarding without UI or UDP")
     parser.add_argument("--probe-profiles", action="store_true",
@@ -98,6 +100,31 @@ def main(argv=None):
     # change their bytes or 0.8.4 version.json hashes. This is a temporary
     # bootstrap contract, not a migration of installed data.
     os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
+
+    if args.probe_host:
+        import tkinter as tk
+        from profiles import ProfileStore
+        from g1_integrated_host_090 import G1IntegratedHost090
+        store = ProfileStore(destination)
+        identity = store.create("Smoke Pilot", "Smoke Engineer", profile_title="Candidate Smoke")
+        identity = store.choose(identity.profile_id)
+        root = tk.Tk()
+        root.withdraw()
+        host = None
+        try:
+            host = G1IntegratedHost090(root, store=store, identity=identity,
+                                       app_version="v" + version, shell_label="HOST smoke")
+            root.update_idletasks()
+            if host.shell.current_section != "live_race" or host.live is not None:
+                raise RuntimeError("Candidate host failed to mount offline LIVE RACE")
+            print("ARE_090_FROZEN_HOST_OK", version)
+            return 0
+        finally:
+            try:
+                if host is not None:
+                    host.close()
+            finally:
+                root.destroy()
 
     if args.probe_startup_imports:
         from profiles import ProfileStore
