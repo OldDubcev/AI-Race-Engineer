@@ -143,16 +143,16 @@ class LauncherMigrationTests(unittest.TestCase):
             self.assertEqual(base,self.base)
             self.assertEqual((self.base/'active-version.txt').read_text(),old_key)
             self.assertEqual(self.recording.read_bytes(),b'NEVER TOUCH RACE RECORDINGS')
-            self.manager.write_text("LAUNCHER_VERSION='1.8.0'\\n",encoding='utf-8')
+            self.manager.write_text("LAUNCHER_VERSION='1.8.0'\n",encoding='utf-8')
             calls.append('manager-only')
 
-        with mock.patch.object(host.tk,'Tk',return_value=_FakeWindow()), \\
-             mock.patch.object(host.messagebox,'askyesno',return_value=True), \\
-             mock.patch.object(host,'packaged_source',return_value=trust), \\
-             mock.patch.object(update_worker,'verify_present',return_value=old_key), \\
-             mock.patch.object(update_center,'stage_download',return_value=(archive,manifest)) as dl, \\
-             mock.patch.object(update_crypto,'validate_bundle',return_value={'signed':{}}), \\
-             mock.patch.object(update_worker,'apply',side_effect=AssertionError('same-version app reinstall')) as app, \\
+        with mock.patch.object(host.tk,'Tk',return_value=_FakeWindow()), \
+             mock.patch.object(host.messagebox,'askyesno',return_value=True), \
+             mock.patch.object(host,'packaged_source',return_value=trust), \
+             mock.patch.object(update_worker,'verify_present',return_value=old_key), \
+             mock.patch.object(update_center,'stage_download',return_value=(archive,manifest)) as dl, \
+             mock.patch.object(update_crypto,'validate_bundle',return_value={'signed':{}}), \
+             mock.patch.object(update_worker,'apply',side_effect=AssertionError('same-version app reinstall')) as app, \
              mock.patch.object(update_worker,'repair_manager_only',side_effect=repair):
             host._repair_legacy_manager()
         dl.assert_called_once_with('v0.8.4',self.base)
@@ -178,14 +178,14 @@ class LauncherMigrationTests(unittest.TestCase):
         seen=[]
         def repair(base,pkg,mf,tag):
             seen.append(tag)
-            self.manager.write_text("LAUNCHER_VERSION='1.8.0'\\n",encoding='utf-8')
-        with mock.patch.object(host.tk,'Tk',return_value=_FakeWindow()), \\
-             mock.patch.object(host.messagebox,'askyesno',return_value=True), \\
-             mock.patch.object(host,'packaged_source',return_value=trust), \\
-             mock.patch.object(update_worker,'verify_present',return_value=old_key), \\
-             mock.patch.object(update_center,'stage_download',return_value=(archive,manifest)) as dl, \\
-             mock.patch.object(update_crypto,'validate_bundle',return_value={'signed':{}}), \\
-             mock.patch.object(update_worker,'apply',side_effect=AssertionError('downgrade')) as app, \\
+            self.manager.write_text("LAUNCHER_VERSION='1.8.0'\n",encoding='utf-8')
+        with mock.patch.object(host.tk,'Tk',return_value=_FakeWindow()), \
+             mock.patch.object(host.messagebox,'askyesno',return_value=True), \
+             mock.patch.object(host,'packaged_source',return_value=trust), \
+             mock.patch.object(update_worker,'verify_present',return_value=old_key), \
+             mock.patch.object(update_center,'stage_download',return_value=(archive,manifest)) as dl, \
+             mock.patch.object(update_crypto,'validate_bundle',return_value={'signed':{}}), \
+             mock.patch.object(update_worker,'apply',side_effect=AssertionError('downgrade')) as app, \
              mock.patch.object(update_worker,'repair_manager_only',side_effect=repair):
             host._repair_legacy_manager()
         dl.assert_called_once_with('v0.9.0',self.base)
