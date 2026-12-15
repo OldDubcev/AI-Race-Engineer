@@ -42,7 +42,8 @@ The JSON report includes cold clean-index **MISS** duration and Python allocatio
 
 - [ ] Synthetic G3 benchmark completes and emits truthful metrics.
 - [ ] Unit tests cover valid 2026 packets, FLBK timeline, cache HIT, read-only SHA unchanged and bounds.
-- [ ] Linux and Windows CI PASS (no uncompleted jobs when reporting).
+- [x] Draft CI [#701](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49640320558) succeeded on Linux and Windows (including new regression tests).
+- [ ] Non-draft packaged Windows smoke and final latest-head checks PASS before merge.
 - [ ] No changes to runtime, packaged EXE, SQLite schema or existing recordings.
 - [ ] README updated with the benchmark entrypoint.
 
