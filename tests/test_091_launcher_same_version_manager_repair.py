@@ -29,7 +29,7 @@ class SameVersionManagerRepairTests(unittest.TestCase):
         private=Ed25519PrivateKey.generate()
         public=private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)
         (self.base/'update_trust.json').write_text(json.dumps(
-            {'primary':base64.b64encode(public).decode()),encoding='utf-8')
+            {'primary':base64.b64encode(public).decode()}),encoding='utf-8')
         pkg,manifest=bundle(private)
         self.archive=self.base/'signed.bundle'
         self.manifest=self.base/'signed.json'
