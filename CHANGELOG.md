@@ -1,3 +1,12 @@
+## Planned 0.9.1 — unified LOCALAPPDATA storage (#120; not released)
+
+- Fixed clean-install app bootstrap creating `%LOCALAPPDATA%/AI Race Engineer 0.9/AI Race Engineer/Data` separately from the launcher's canonical `%LOCALAPPDATA%/AI Race Engineer` root. Fresh installations now use the launcher's `Data` sibling directory without changing Launcher 1.8.2.
+- Existing populated legacy 0.9.0 Data (registry/recordings/recovery artifacts) remains at its original path and continues to be selected. No automatic migration, deletion, copying or merging between possibly different profile registries; no user SQLite modification.
+- Added regression coverage for clean install, existing legacy data, competing roots, recovery artifacts and symlink rejection. [Dependency and acceptance contract](docs/ARE_091_LOCALAPPDATA_ROOT.md).
+- **Application release and real Windows acceptance remain pending.**
+
+---
+
 ## Planned 0.9.1 — Replay Studio burst-seek integrity (#118; unreleased)
 
 - Fixed race where a completed but **unconsumed** Replay worker Future could be overwritten by a rapid seek/tick before the UI polled the prior result. A pending owner verification could then misinterpret the new position model as a revoked recording.
