@@ -39,7 +39,7 @@ jobs:
           git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed-paths.txt"
           # Only pure Markdown changes skip packaging. Any uncertainty,
           # workflow change, code, asset or deleted path must build the EXE.
-          if grep -Ev '\\.mdx? "$RUNNER_TEMP/changed-paths.txt" | grep -q .; then
+          if grep -Ev '\.mdx?$' "$RUNNER_TEMP/changed-paths.txt" | grep -q .; then
             echo "frozen_needed=true" >> "$GITHUB_OUTPUT"
           else
             echo "frozen_needed=false" >> "$GITHUB_OUTPUT"
