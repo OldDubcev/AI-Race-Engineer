@@ -65,7 +65,7 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
 
             send(frame(1, size=926), clock=0.0)
             send(frame(6, size=1448), lap=1, clock=10.0)
-            send(frame(6, size=1448), lap=2, clock=40.0)
+            send(frame(6, size=1448), lap=99, clock=40.0)
             flashback = bytearray(frame(3, size=45, event=b"FLBK"))
             struct.pack_into("<If", flashback, 33, 5, 20.0)
             send(bytes(flashback), clock=41.0)
@@ -96,6 +96,8 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertTrue(clocks, "Clean Replay must retain valid timeline")
             self.assertEqual(clocks, sorted(clocks))
             self.assertNotIn(40.0, clocks)
+            self.assertNotIn(99, [state["data"]["lap"] for _, state in clean],
+                             "Cancelled future lap must never survive clean Replay")
             sink.close()
 
     def test_early_exit_does_not_publish_incomplete_race(self):
