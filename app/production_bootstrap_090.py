@@ -63,13 +63,26 @@ def main(argv=None):
         # though the real Replay host failed immediately on import.
         # Probe the COMPLETE production startup import graph without opening
         # Tk, binding UDP, or creating/modifying user Data.
-        from profiles import ProfileStore
-        from ui.onboarding import choose_profile
-        from ui.qa_theme_090 import configure_qa_theme
-        from g1_integrated_host_090 import G1IntegratedHost090
-        if not all((ProfileStore, choose_profile,
-                    configure_qa_theme, G1IntegratedHost090)):
-            raise RuntimeError("Production startup imports incomplete")
+        # Legacy storage.py creates a recordings directory at module import.
+        # Isolate all import-time effects in an ephemeral directory so a
+        # --healthcheck can never create/modify real LOCALAPPDATA user Data.
+        from tempfile import TemporaryDirectory
+        original_local = os.environ.get("LOCALAPPDATA")
+        try:
+            with TemporaryDirectory(prefix="ARE-090-startup-imports-") as tmp:
+                os.environ["LOCALAPPDATA"] = tmp
+                from profiles import ProfileStore
+                from ui.onboarding import choose_profile
+                from ui.qa_theme_090 import configure_qa_theme
+                from g1_integrated_host_090 import G1IntegratedHost090
+                if not all((ProfileStore, choose_profile,
+                            configure_qa_theme, G1IntegratedHost090)):
+                    raise RuntimeError("Production startup imports incomplete")
+        finally:
+            if original_local is None:
+                os.environ.pop("LOCALAPPDATA", None)
+            else:
+                os.environ["LOCALAPPDATA"] = original_local
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
         return 0
     if args.probe_ui:

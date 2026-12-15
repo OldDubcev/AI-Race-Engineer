@@ -31,11 +31,15 @@ class BootstrapLauncherRootTests(unittest.TestCase):
                  'sys.argv=[sys.argv[2],"--healthcheck"];'
                  'runpy.run_path(sys.argv[0],run_name="__main__")',
                  str(root),str(version/'production_bootstrap_090.py')]
+            user_local=root/"pretend-real-localappdata"
             result=subprocess.run(
                 cmd,capture_output=True,text=True,timeout=25,
-                env={**os.environ,"PYTHONPATH":str(ROOT/"app")})
+                env={**os.environ,"PYTHONPATH":str(ROOT/"app"),
+                     "LOCALAPPDATA":str(user_local)})
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertIn('ARE_090_PRODUCTION_BOOTSTRAP_OK 0.9.0',result.stdout)
+            self.assertFalse((user_local/"AI Race Engineer").exists(),
+                             "Healthcheck imported legacy storage into real Data")
 
 
 if __name__=='__main__':
