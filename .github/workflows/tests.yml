@@ -12,6 +12,31 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  scope:
+    name: CI changed-file scope (fail closed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      frozen_needed: ${{ steps.scope.outputs.frozen_needed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: scope
+        name: Classify changes against fixed PR SHAs
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            python ci/ci_change_scope.py --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo 'frozen_needed=true' >> "$GITHUB_OUTPUT"
+            echo 'classification=manual-or-main' >> "$GITHUB_OUTPUT"
+          fi
   unit:
     timeout-minutes: 8
     runs-on: ${{ matrix.os }}
@@ -38,10 +63,11 @@ jobs:
 
   portable-exe-pr:
     name: Portable EXE build smoke (PR only)
+    needs: scope
     # Full frozen builds are expensive. Explicit manual run on the chosen
     # integration branch, or a non-draft PR, is the release-quality gate.
     # Draft PRs still receive Linux + Windows unit tests.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.scope.outputs.frozen_needed == 'true')
     timeout-minutes: 18
     runs-on: windows-latest
     steps:

@@ -36,9 +36,9 @@ The main unit workflow is also present on that PR (e.g. [#680](https://github.co
 
 ## Scope-router prototype (not wired into Actions)
 
-`ci/ci_change_scope.py` classifies the fixed-SHA Git diff in a separate process with no shell command interpolation. It accepts **only a non-empty set of exclusively `.md`/`.mdx` changed paths** as Markdown-only; an empty diff, failed git command, unsafe path or any JSON (including release-acceptance JSON) requires frozen packaging. `tests/test_ci_change_scope.py` exercises each rule. This is intentionally **not connected to `tests.yml` yet**: the last ad hoc YAML wiring failed before job scheduling, and path-based routing must first prove itself against completed Windows/Linux unit jobs.
+`ci/ci_change_scope.py` classifies the fixed-SHA Git diff in a separate process with no shell command interpolation. It accepts **only a non-empty set of exclusively `.md`/`.mdx` changed paths** as Markdown-only; an empty diff, failed git command, unsafe path or any JSON (including release-acceptance JSON) requires frozen packaging. `tests/test_ci_change_scope.py` exercises each rule. The classifier passed the complete Linux/Windows unit suite in CI #695 and the ready-for-review packaged smoke in #696. A separate follow-up PR proposes wiring it into `tests.yml`; it is **not deployed until that PR passes**.
 
-A subsequent PR may wire this classifier into a dedicated fast scope step, but should not remove required status checks or signed release jobs. Avoid adding costly redundant checks just to validate Markdown classification: use isolated unit tests first, then verify one docs-only PR and one source-change PR.
+The follow-up PR wires the classifier into a dedicated 3-minute Linux scope job and retains the same unit check names and signed release jobs. Avoid adding costly redundant checks just to validate Markdown classification: use isolated unit tests first, then verify one docs-only PR and one source-change PR.
 
 ## Next audit work (not yet implemented)
 
@@ -56,3 +56,9 @@ A subsequent PR may wire this classifier into a dedicated fast scope step, but s
 ## Explicit scope
 
 No application runtime, GUI, telemetry, replay data, database schemas, profile formats, binaries, version numbers, signed assets, releases or tags are changed in this PR. Performance improvements are **not claimed** without before/after data. Keep #34 OPEN until the evidence-based audit is complete.
+
+## CI scope gating, phase 2 proposal
+
+The `scope` job checks out complete Git history and compares the pull request's fixed base/head SHAs with `ci/ci_change_scope.py`. The Python script only emits `frozen_needed=false` for a nonempty, exclusively Markdown set; missing commits or unexpected paths produce `true`. Manual dispatch always builds the portable Windows EXE; a non-draft code PR builds it; Draft PRs continue full Linux/Windows units but no portable EXE. `unit (ubuntu-latest)` and `unit (windows-latest)` remain independent of the scope result.
+
+Future manual acceptance still must verify a ready Markdown-only PR skips portable EXE while emitting both required unit statuses; release acceptance JSON must **not** skip. This scope gate does not disable G3 QA, Visual Preview, Candidate Smoke or any signed release workflow. Actual savings must be measured from later Actions history, not presumed.
