@@ -1,3 +1,13 @@
+## Planned v0.9.1 — BUGARE-0068 engineer name (not released)
+
+- Removed automatic `Владимир` default from **new** profile engineer input. An existing profile retains its explicitly saved engineer name during edit.
+- Added regression coverage for first and subsequent pilot creation, existing engineer preservation and ProfileStore blank-name validation. Existing user profiles, UUIDs, recordings and SQLite remain unchanged.
+- Re-triaged open and migrated BUGARE issues against current code; [audit & version ownership](docs/ARE_091_BUG_TRIAGE_20261216.md). Launcher issues require separate frozen Launcher acceptance; #93 remains P0.
+- No version bump, production release, upgrade/migration, or manual Windows approval in this PR.
+
+---
+
+
 ## Planned v0.9.1 — removal of accidental mockup sidebar sections (not released)
 
 - Removed default navigation routes `pace` («Темп»), `debrief` («Разбор гонки»), `tyres` («Шины») and orphaned `debrief` panel reference; no placeholders or replacement AI screens.
