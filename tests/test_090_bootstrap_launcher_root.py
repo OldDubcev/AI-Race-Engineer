@@ -1,5 +1,6 @@
 """Regression: frozen Launcher _MEIPASS must not shadow signed 0.9 metadata."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -30,7 +31,9 @@ class BootstrapLauncherRootTests(unittest.TestCase):
                  'sys.argv=[sys.argv[2],"--healthcheck"];'
                  'runpy.run_path(sys.argv[0],run_name="__main__")',
                  str(root),str(version/'production_bootstrap_090.py')]
-            result=subprocess.run(cmd,capture_output=True,text=True,timeout=15)
+            result=subprocess.run(
+                cmd,capture_output=True,text=True,timeout=25,
+                env={**os.environ,"PYTHONPATH":str(ROOT/"app")})
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertIn('ARE_090_PRODUCTION_BOOTSTRAP_OK 0.9.0',result.stdout)
 

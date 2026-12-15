@@ -10,7 +10,7 @@ Legacy archives intentionally remain outside this first browser stage;
 they require separate explicitly-owned, bounded async enumeration.
 """
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
+import threading
 import tkinter as tk
 from tkinter import ttk, filedialog
 
@@ -21,6 +21,44 @@ from ui.replay_access_guard_090 import ReplayAccessGuard
 from ui.replay_overview_controller import ReplayOverviewController
 from ui.replay_player_090 import ReplayPlayerPanel090
 from ui.replay_session_090 import ReplaySession090
+
+
+class _ImportTask090:
+    """Single background import, using only frozen Launcher 1.8.1 stdlib.
+
+    Unlike concurrent.futures (not bundled in the already-published launcher),
+    threading is a known trusted module in the original frozen host. Tk owns
+    the polling callback; the worker never touches a Tk widget.
+    """
+
+    def __init__(self, func, *args, **kwargs):
+        self._done = threading.Event()
+        self._exception = None
+        self._result = None
+
+        def run():
+            try:
+                self._result = func(*args, **kwargs)
+            except Exception as exc:
+                self._exception = exc
+            finally:
+                self._done.set()
+
+        # Match ThreadPoolExecutor's non-daemon worker lifetime; a source
+        # registration may already be updating the SQLite ledger.
+        self._thread = threading.Thread(
+            target=run, name="ARE-G3-import", daemon=False)
+        self._thread.start()
+
+    def done(self):
+        return self._done.is_set()
+
+    def result(self):
+        if not self.done():
+            raise RuntimeError("Import is not finished")
+        if self._exception is not None:
+            raise self._exception
+        return self._result
 
 
 class OwnedReplayHost090:
@@ -42,8 +80,6 @@ class OwnedReplayHost090:
         self._paths = ()
         self._player_choice = None
         self._session = None  # G3.2 host-owned; never owned by a Tk screen
-        self._import_executor = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="ARE-G3-import")
         self._import_future = None
         self._import_epoch = 0
         self.guard = ReplayAccessGuard(
@@ -238,7 +274,7 @@ class OwnedReplayHost090:
             import_button.configure(state="disabled")
             self._import_epoch += 1
             epoch = self._import_epoch
-            self._import_future = self._import_executor.submit(
+            self._import_future = _ImportTask090(
                 register_existing_qa_recording_090, self.store,
                 active.profile_id, Path(selected),
                 is_recording_active=self._is_recording_active)
@@ -282,6 +318,8 @@ class OwnedReplayHost090:
         self._paths = ()
         self._player_choice = None
         self._release_session()
-        self._import_executor.shutdown(wait=False, cancel_futures=True)
+        # A running import can finish its SQLite transaction. Never block
+        # the Tk thread or attempt to terminate it halfway through a write.
+        self._import_future = None
         self.controller.close()
         self.shell.unregister_screen("replay")

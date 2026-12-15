@@ -58,6 +58,18 @@ def main(argv=None):
         app_root = Path(getattr(sys, "_MEIPASS", source_root))
     version = validate_version(app_root)
     if args.healthcheck:
+        # The published Launcher 1.8.1 does not bundle every Python stdlib
+        # package. An inexpensive version-only check previously passed even
+        # though the real Replay host failed immediately on import.
+        # Probe the COMPLETE production startup import graph without opening
+        # Tk, binding UDP, or creating/modifying user Data.
+        from profiles import ProfileStore
+        from ui.onboarding import choose_profile
+        from ui.qa_theme_090 import configure_qa_theme
+        from g1_integrated_host_090 import G1IntegratedHost090
+        if not all((ProfileStore, choose_profile,
+                    configure_qa_theme, G1IntegratedHost090)):
+            raise RuntimeError("Production startup imports incomplete")
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
         return 0
     if args.probe_ui:
