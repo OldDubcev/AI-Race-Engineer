@@ -32,9 +32,9 @@ class ModularUISpecTests(unittest.TestCase):
 
     def test_panel_registry_is_unique_and_has_valid_sections(self):
         self.assertTrue(validate_registry())
-        self.assertTrue({"overview", "pace", "replay"} <=
+        self.assertTrue({"overview", "replay"} <=
                         {key for key, _ in SECTIONS})
-        self.assertNotIn("compare", {key for key, _ in SECTIONS})
+        self.assertTrue({"pace", "debrief", "tyres", "compare"}.isdisjoint({key for key, _ in SECTIONS}))
         self.assertEqual(len(PANELS), len({panel.key for panel in PANELS}))
 
     def test_panel_spec_is_immutable(self):
