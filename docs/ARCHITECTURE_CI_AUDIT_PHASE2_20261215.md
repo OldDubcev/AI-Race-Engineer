@@ -21,6 +21,25 @@ Status: **source-level inspection and first CI change proposed; performance and 
 
 This branch is unmerged. Successful Linux/Windows checks and branch-protection status names must be verified before merge; no CI PASS is asserted until jobs finish.
 
+## Evidence from GitHub Actions history (not estimated costs)
+
+For the same PR head `hotfix/are-091-frozen-launcher-imports-20261215` on 15 Dec 2026, GitHub recorded the following separate checks:
+
+| Run | Workflow | Recorded result | Unique concern |
+| --- | --- | --- | --- |
+| [49617560901](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49617560901) | G3 Windows QA | SUCCESS | Real Tk + SQLite + UDP and graceful shutdown |
+| [49617560906](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49617560906) | Visual Preview | SUCCESS | Verified PNG and preview UDP/frozen behavior |
+| [49617560914](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49617560914) | Candidate Smoke | FAILURE | Candidate installer / actual frozen and Launcher integration |
+| [49617560915](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49617560915) | No verified run | NOT EVIDENCE | Do not infer an additional job from sequence numbers |
+
+The main unit workflow is also present on that PR (e.g. [#680](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49617561015), SUCCESS). This is **four distinct workflows**, but not proof that any of the four can be removed: specialized release checks cover different behaviors. This historical comparison is a bounded example, not a complete billing or runner-minute inventory.
+
+## Scope-router prototype (not wired into Actions)
+
+`ci/ci_change_scope.py` classifies the fixed-SHA Git diff in a separate process with no shell command interpolation. It accepts **only a non-empty set of exclusively `.md`/`.mdx` changed paths** as Markdown-only; an empty diff, failed git command, unsafe path or any JSON (including release-acceptance JSON) requires frozen packaging. `tests/test_ci_change_scope.py` exercises each rule. This is intentionally **not connected to `tests.yml` yet**: the last ad hoc YAML wiring failed before job scheduling, and path-based routing must first prove itself against completed Windows/Linux unit jobs.
+
+A subsequent PR may wire this classifier into a dedicated fast scope step, but should not remove required status checks or signed release jobs. Avoid adding costly redundant checks just to validate Markdown classification: use isolated unit tests first, then verify one docs-only PR and one source-change PR.
+
 ## Next audit work (not yet implemented)
 
 | Stage | Evidence required | Decision gate |
