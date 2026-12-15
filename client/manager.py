@@ -98,9 +98,27 @@ def lock():
 def shortcut():
     if os.name!='nt': raise ValueError('Ярлык доступен только в Windows')
     env=os.environ.copy()
+    # The desktop shortcut must point to THIS frozen launcher, not a stale
+    # extracted EXE or the Python interpreter. No shell interpolation of paths.
     env['ARE_LAUNCH']=sys.executable if getattr(sys,'frozen',False) else str(BASE/'LAUNCH.bat')
-    script="$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $d=[Environment]::GetFolderPath('DesktopDirectory'); $s=$w.CreateShortcut((Join-Path $d 'AI Race Engineer.lnk')); $s.TargetPath=$env:ARE_LAUNCH; $s.WorkingDirectory=Split-Path $env:ARE_LAUNCH; $s.Save()"
-    subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',script],env=env,check=True)
+    env['ARE_LAUNCH_ICON']=env['ARE_LAUNCH']+',0' if getattr(sys,'frozen',False) else ''
+    script=("$ErrorActionPreference='Stop'; "
+            "$target=$env:ARE_LAUNCH; "
+            "if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Launcher target not found' }; "
+            "$w=New-Object -ComObject WScript.Shell; "
+            "$d=[Environment]::GetFolderPath('DesktopDirectory'); "
+            "$s=$w.CreateShortcut((Join-Path $d 'AI Race Engineer.lnk')); "
+            "$s.TargetPath=$target; "
+            "$s.WorkingDirectory=Split-Path -Parent $target; "
+            "if ($env:ARE_LAUNCH_ICON) { $s.IconLocation=$env:ARE_LAUNCH_ICON }; "
+            "$s.Save(); "
+            "$check=$w.CreateShortcut((Join-Path $d 'AI Race Engineer.lnk')); "
+            "if ($check.TargetPath -ne $target) { throw 'Shortcut target mismatch' }")
+    # PowerShell, unlike gh.exe, previously lacked console suppression.
+    flags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0
+    subprocess.run(['powershell.exe','-NoProfile','-NonInteractive',
+                    '-WindowStyle','Hidden','-Command',script],
+                   env=env,check=True,creationflags=flags)
     log('Ярлык восстановлен')
 
 def health():
