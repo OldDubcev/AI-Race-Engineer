@@ -1,3 +1,12 @@
+## Planned v0.9.1 — removal of accidental mockup sidebar sections (not released)
+
+- Removed default navigation routes `pace` («Темп»), `debrief` («Разбор гонки»), `tyres` («Шины») and orphaned `debrief` panel reference; no placeholders or replacement AI screens.
+- Preserved LIVE RACE, «Обзор» and its cards, dynamically registered «Пелотон», REPLAY STUDIO, profiles, shared tyre telemetry and signed legacy assets.
+- Added regression coverage for route absence and preserved navigation, with dependency review in [docs/ARE_091_REMOVE_MOCKUP_SECTIONS.md](docs/ARE_091_REMOVE_MOCKUP_SECTIONS.md) and [#114](https://github.com/OldDubcev/AI-Race-Engineer/issues/114).
+- This is **source preparation for a future 0.9.1 release**: no version bump, signed update, Windows user acceptance or Launcher publication in this PR.
+
+---
+
 ## 15.12.2026 — Architecture Foundation Freeze (docs/process, no binary release)
 
 - Зафиксированы разрешение начать G4/G5, границы четырёх целевых разделов и один источник Telemetry/Session/Analytics/AI Engineer; создан [документ](docs/ARCHITECTURE_FOUNDATION_FREEZE_20261215.md).
