@@ -99,3 +99,14 @@ jobs:
             throw 'Candidate startup imports touched legacy user Data'
           }
           Write-Host 'ARE_090_FROZEN_STARTUP_IMPORTS_PASS'
+          $hostProbe = Start-Process -FilePath $exe -ArgumentList '--probe-host' -PassThru
+          try {
+            if (-not $hostProbe.WaitForExit(40000)) { throw '0.9 candidate host probe timed out' }
+            if ($hostProbe.ExitCode -ne 0) { throw "0.9 candidate host probe failed: $($hostProbe.ExitCode)" }
+          } finally {
+            if (-not $hostProbe.HasExited) { Stop-Process -Id $hostProbe.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Candidate host probe touched legacy user Data'
+          }
+          Write-Host 'ARE_090_FROZEN_HOST_PASS'
