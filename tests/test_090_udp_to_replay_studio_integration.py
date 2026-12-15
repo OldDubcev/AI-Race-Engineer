@@ -1,5 +1,6 @@
 """End-to-end localhost UDP -> staged race -> Replay Studio; PS5-free."""
 import socket
+from contextlib import closing
 import sqlite3
 import struct
 import sys
@@ -136,7 +137,7 @@ class RealUdpToReplayStudio090Tests(unittest.TestCase):
                 self.assertIsNotNone(position, "Replay seek did not complete")
                 self.assertEqual(position["mode"], "clean")
                 self.assertAlmostEqual(position["position"], 1.0)
-                with sqlite3.connect(saved[0]) as db:
+                with closing(sqlite3.connect(saved[0])) as db:
                     self.assertGreater(db.execute(
                         "select count(*) from snapshots").fetchone()[0], 0)
             finally:
