@@ -24,7 +24,7 @@ def validate_version(root):
 
 def data_directory(localappdata):
     """Isolate pre-release 0.9 data from the installed 0.8.4 Data directory."""
-    return Path(localappdata) / "AI Race Engineer 0.9" / "Data"
+    return Path(localappdata) / "AI Race Engineer 0.9" / "AI Race Engineer" / "Data"
 
 
 def main(argv=None):
