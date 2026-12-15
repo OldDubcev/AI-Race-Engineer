@@ -70,8 +70,7 @@ def schema(key):
     return None
 
 def log(msg):
-    with (BASE/'operations.log').open('a',encoding='utf-8') as f: f.write(datetime.datetime.now().isoformat(timespec='seconds')+' '+msg+'
-')
+    with (BASE/'operations.log').open('a',encoding='utf-8') as f: f.write(datetime.datetime.now().isoformat(timespec='seconds')+' '+msg+'\n')
 
 def display(v):
     mapped={"0.3.0 Acceptance":"v0.3.0","0.3.0 Acceptance Build 2":"v0.3.1","0.3.0 Acceptance Build 3":"v0.3.2","0.3.0 Acceptance Build 4":"v0.3.3"}.get(v,v)
@@ -118,20 +117,15 @@ def health():
         except Exception as e: lines.append('ОШИБКА базы: '+p.name+' '+str(e))
     lines.append('Свободно: '+str(shutil.disk_usage(BASE).free//2**30)+' ГиБ')
     lines.append('Изоляция: отдельные каталоги, не системная песочница. Миграции схем не реализованы.')
-    return '
-'.join(lines)
+    return '\n'.join(lines)
 
 def release_notes(key):
     p=LIB/key; m=verify(p); v=m['version']; notes={}
     if (BASE/'release_history.json').exists(): notes=json.loads((BASE/'release_history.json').read_text(encoding='utf-8'))
     if not m['legacy']:
         meta=json.loads((p/'version.json').read_text(encoding='utf-8'))
-        if isinstance(meta.get('release_notes'),str): return display(v)+'
-
-'+meta['release_notes']
-    return display(v)+'
-
-'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
+        if isinstance(meta.get('release_notes'),str): return display(v)+'\n\n'+meta['release_notes']
+    return display(v)+'\n\n'+notes.get(v,'Паспорт релиза отсутствует. Изменения не подтверждены.')
 
 def main():
     migrate(); root=tk.Tk(); root.title(f'AI Race Engineer — Launcher v{LAUNCHER_VERSION}'); root.geometry('860x840'); root.configure(bg='#101722'); rows=[]
@@ -212,11 +206,7 @@ def main():
                         online_status.set('Доступно обновление '+data['tag'])
                         about=str(data.get('notes',''))[:1800]
                         if messagebox.askyesno('Новая версия '+data['tag'],
-                            'Найден релиз '+data['tag']+'
-
-'+about+'
-
-Скачать, проверить подпись и установить?'):
+                            'Найден релиз '+data['tag']+'\n\n'+about+'\n\nСкачать, проверить подпись и установить?'):
                             start_worker('download')
                 elif kind=='prepared':
                     pkg,mf,tag=data
@@ -264,10 +254,7 @@ def main():
     button('Диагностика файлов и записей',lambda:messagebox.showinfo('Диагностика',health()))
     def report():
         p=filedialog.asksaveasfilename(defaultextension='.txt',initialfile='ARE_diagnostics.txt')
-        if p: pathlib.Path(p).write_text(health()+'
-
-Журнал:
-'+((BASE/'operations.log').read_text(encoding='utf-8') if (BASE/'operations.log').exists() else ''),encoding='utf-8')
+        if p: pathlib.Path(p).write_text(health()+'\n\nЖурнал:\n'+((BASE/'operations.log').read_text(encoding='utf-8') if (BASE/'operations.log').exists() else ''),encoding='utf-8')
     button('Экспорт диагностического отчёта',report)
     button('Восстановить ярлык рабочего стола',shortcut)
     button('Журнал операций',lambda:messagebox.showinfo('Журнал', (BASE/'operations.log').read_text(encoding='utf-8')[-5000:] if (BASE/'operations.log').exists() else 'Пусто'))
