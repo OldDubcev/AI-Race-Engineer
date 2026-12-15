@@ -3,6 +3,7 @@
 This packager is intentionally fail-closed until a dedicated 0.9 metadata
 manifest exists. Never sign, publish, or install from this script.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,8 +21,21 @@ def validate_candidate_metadata(root=ROOT):
     from production_bootstrap_090 import validate_version
     version = validate_version(Path(root) / "app")
     metadata = json.loads((Path(root) / "app" / "version.json").read_text("utf-8"))
-    if not isinstance(metadata.get("sha256"), dict):
+    members = metadata.get("sha256")
+    if not isinstance(members, dict) or not members:
         raise RuntimeError("Candidate requires a complete 0.9 manifest")
+    required = {"storage.py", "bug_reports.py", "profiles.py",
+                "production_bootstrap_090.py", "g1_integrated_host_090.py"}
+    if not required.issubset(members):
+        raise RuntimeError("Candidate manifest is missing required modules")
+    for name, digest in members.items():
+        rel = Path(name)
+        if (rel.is_absolute() or ".." in rel.parts or not isinstance(digest, str)
+                or len(digest) != 64):
+            raise RuntimeError("Invalid candidate manifest member")
+        file = Path(root) / "app" / rel
+        if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise RuntimeError("Candidate manifest hash mismatch: " + name)
     return version
 
 
