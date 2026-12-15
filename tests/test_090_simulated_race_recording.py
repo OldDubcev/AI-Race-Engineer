@@ -11,7 +11,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from profiles import ProfileStore
 from replay import Archive, load
-from replay_clean_090 import load_clean_090
+from replay_flashback_090 import build_clean_index_090
 from recording_sink_090 import RecordingSink090
 
 
@@ -70,6 +70,7 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             flashback = bytearray(frame(3, size=45, event=b"FLBK"))
             struct.pack_into("<If", flashback, 33, 5, 20.0)
             send(bytes(flashback), clock=41.0)
+            send(frame(6, size=1448), lap=2, clock=20.5)
             send(frame(6, size=1448), lap=2, clock=22.0)
             safety = bytearray(frame(3, size=45, event=b"SCAR"))
             safety[33] = 1
@@ -90,17 +91,21 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertIn(8, raw_types)
             self.assertGreaterEqual(raw_types.count(6), 4)
             self.assertGreaterEqual(len(load(saved[0])), 3)
-            # Clean Replay must discard snapshots from the abandoned future.
-            # The 40-second pre-Flashback lap is invalid after rewind to 20s.
-            clean = load_clean_090(saved[0])
-            clocks = [clock for clock, _state in clean]
-            self.assertTrue(clocks, "Clean Replay must retain valid timeline")
-            self.assertEqual(clocks, sorted(clocks))
-            self.assertNotIn(40.0, clocks)
-            self.assertNotIn(99, [state["data"]["lap"] for _, state in clean],
-                             "Cancelled future lap must never survive clean Replay")
-            self.assertIn(3, [state["data"]["lap"] for _, state in clean],
-                          "Replay must retain replacement telemetry after Flashback")
+            # This is the actual production Replay Studio index, not the
+            # legacy snapshot loader. Verify retained RAW game chronology.
+            index = build_clean_index_090(
+                saved[0], profile_id=identity.profile_id,
+                authorize=lambda profile_id, path: (
+                    profile_id == identity.profile_id and path == saved[0]))
+            self.assertFalse(index.unresolved_flashback)
+            self.assertEqual(index.flashback_count, 1)
+            game_times = [ref.game_seconds for ref in index.references]
+            self.assertEqual(game_times, sorted(game_times))
+            self.assertNotIn(40.0, game_times)
+            self.assertIn(20.5, game_times)
+            self.assertIn(22.0, game_times)
+            self.assertIn(65.0, game_times)
+            self.assertGreater(index.discarded_references, 0)
             sink.close()
 
     def test_early_exit_does_not_publish_incomplete_race(self):
