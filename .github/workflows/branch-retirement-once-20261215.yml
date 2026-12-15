@@ -1,0 +1,30 @@
+name: Audited one-shot retirement of 2026-12-15 obsolete branches
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/maintenance/BRANCH_RETIREMENT_2026-12-15.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audited-one-time-branch-retirement-20261215
+  cancel-in-progress: false
+
+jobs:
+  branch-retirement:
+    name: Verify snapshots and retire 38 obsolete refs, preserve 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preflight exact SHAs, protected/default branches, open PRs and merged/archived evidence before deletion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python ci/retire_branches_20261215.py
