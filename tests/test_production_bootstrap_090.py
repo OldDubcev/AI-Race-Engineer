@@ -35,12 +35,12 @@ class Bootstrap090Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Unexpected application"):
             bootstrap.validate_version(self.root)
 
-    def test_isolated_data_root(self):
+    def test_single_canonical_root_for_new_install(self):
         root = bootstrap.data_directory(self.root)
-        self.assertEqual(root, self.root / "AI Race Engineer 0.9"
-                         / "AI Race Engineer" / "Data")
-        self.assertNotEqual(root, self.root / "AI Race Engineer" / "Data")
+        self.assertEqual(root, self.root / "AI Race Engineer" / "Data")
+        self.assertEqual(bootstrap.select_data_directory(self.root), root)
         self.assertFalse(root.exists())
+        self.assertFalse(bootstrap.legacy_data_directory(self.root).exists())
 
 
 if __name__ == "__main__":
