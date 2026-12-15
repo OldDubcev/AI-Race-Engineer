@@ -13,9 +13,6 @@ SECTIONS = (
     ("live_race", "LIVE RACE"),
     ("overview", "Обзор"),
     ("peloton", "Пелотон"),
-    ("pace", "Темп"),
-    ("debrief", "Разбор гонки"),
-    ("tyres", "Шины"),
     ("replay", "REPLAY STUDIO"),
     ("profiles", "Профиль"),
     ("diagnostics", "Диагностика"),
@@ -36,7 +33,6 @@ PANELS = (
     PanelSpec("pace-trend", "Темп по кругам", "overview", 10, "pace-trend", ("measured-laps",)),
     PanelSpec("current-session", "Текущая сессия", "overview", 20, "session-card", ("verified-session",)),
     PanelSpec("tyre-trend", "Шины — тренд", "overview", 40, "tyre-trend", ("verified-tyres",)),
-    PanelSpec("post-race", "Разбор гонки", "debrief", 10, "post-race", ("completed-session",)),
     PanelSpec("replay-studio-library", "Библиотека гонок", "replay", 10, "replay-browser"),
     PanelSpec("profiles", "Профили", "profiles", 10, "profiles"),
 )
