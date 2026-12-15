@@ -59,7 +59,7 @@ class ExclusiveLock:
 def verify_code_folder(folder):
     try:
         m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
-        if set(m)!={'version','legacy','entry','hashes'} or m['legacy'] or m['entry']!='race.py':raise ValueError('manifest')
+        if set(m)!={'version','legacy','entry','hashes'} or m['legacy']:raise ValueError('manifest')\n        expected='production_bootstrap_090.py' if m['version'].startswith('0.9.') else 'race.py'\n        if m['entry']!=expected or expected not in m['hashes']:raise ValueError('entrypoint')
         for name,h in m['hashes'].items():
             if not safe_app_member(name) or (folder/name).is_symlink() or digest((folder/name).read_bytes())!=h:raise ValueError('hash')
         return m
@@ -100,7 +100,7 @@ def prepare_new_version(base,verified,tag):
             target=p/name
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(bytes_)
-        (p/'manifest.json').write_text(json.dumps({'version':tag[1:],'legacy':False,'entry':'race.py','hashes':hashes}),encoding='utf8')
+        (p/'manifest.json').write_text(json.dumps({'version':tag[1:],'legacy':False,'entry':('production_bootstrap_090.py' if tag.startswith('v0.9.') else 'race.py'),'hashes':hashes}),encoding='utf8')
         verify_code_folder(p)
         p.rename(folder)
     return key
