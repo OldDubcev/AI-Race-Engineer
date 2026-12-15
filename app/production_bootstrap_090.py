@@ -24,8 +24,31 @@ def validate_version(root):
 
 
 def data_directory(localappdata):
-    """Isolate pre-release 0.9 data from the installed 0.8.4 Data directory."""
+    """One canonical Data directory shared with the verified Launcher root."""
+    return Path(localappdata) / "AI Race Engineer" / "Data"
+
+
+def legacy_data_directory(localappdata):
+    """Location used by the already released 0.9.0 bootstrap."""
     return Path(localappdata) / "AI Race Engineer 0.9" / "AI Race Engineer" / "Data"
+
+
+def select_data_directory(localappdata):
+    """Keep 0.9.0 user recordings in place; use one root on fresh installs.
+
+    Never silently merge or migrate two possibly different profile registries.
+    Legacy wins when it contains *anything*: a registry, recording or recovery
+    artifact. Empty legacy scaffolding does not redirect a fresh 0.9.1 install.
+    """
+    legacy = legacy_data_directory(localappdata)
+    if legacy.is_symlink() or any(parent.is_symlink() for parent in legacy.parents):
+        raise RuntimeError("Unsafe legacy profile data directory")
+    if legacy.exists():
+        if not legacy.is_dir():
+            raise RuntimeError("Legacy profile storage is not a directory")
+        if any(legacy.iterdir()):
+            return legacy
+    return data_directory(localappdata)
 
 
 def main(argv=None):
@@ -91,22 +114,22 @@ def main(argv=None):
         print("ARE_090_FROZEN_IMPORTS_OK", version)
         return 0
 
-    # No QA command-line data override, CI auto-profile or QA toolbar.
-    # Preserve original LOCALAPPDATA so feedback, screenshots and profile
-    # storage resolve consistently. A migration into this directory must be
-    # separately approved and implemented, never performed on first launch.
+    # The published 0.9.0 used an isolated prerelease Data directory.
+    # Fresh 0.9.1 installs share the existing verified Launcher root; a
+    # populated old 0.9.0 Data stays exactly where it is until a separately
+    # authorized migration. Never create or overwrite either registry here.
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise RuntimeError("LOCALAPPDATA is required for the Windows application")
-    destination = data_directory(base)
+    destination = select_data_directory(base)
     if destination.is_symlink() or any(p.is_symlink() for p in destination.parents):
         raise RuntimeError("Unsafe profile data directory")
 
-    # Existing signed 0.8.4 modules derive their paths from LOCALAPPDATA.
-    # Scope the override to this unreleased candidate process only; do not
-    # change their bytes or 0.8.4 version.json hashes. This is a temporary
-    # bootstrap contract, not a migration of installed data.
-    os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
+    # Signed legacy modules derive storage paths from LOCALAPPDATA at import
+    # time. Only an EXISTING legacy-0.9.0 data owner needs the old scoped
+    # override. Fresh installs use the real LOCALAPPDATA and one common root.
+    if destination == legacy_data_directory(base):
+        os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
 
     if args.probe_host:
         import tkinter as tk
