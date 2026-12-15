@@ -1089,3 +1089,5 @@ See `docs/ARE_090_LAUNCHER_RELEASE_COMPATIBILITY.md` and the real PS5
 acceptance record. No 0.9 tag or public release has been created.
 
 The 0.9 frozen Launcher host dispatch now has a regression test (`tests/test_090_launcher_host_versioned_entry.py`) exercising a verified versioned source entrypoint and sibling module imports. This does not replace signed-package installation and rollback acceptance.
+
+The disposable 0.9 Launcher source-install/rollback regression (`tests/test_090_launcher_install_rollback.py`) verifies versioned staging, entrypoint integrity, one-time rollback to 0.8.4, and byte-preservation of race data. It uses an already-verified-file test double; it does **not** prove real release signing, GitHub download, or an installed Windows Launcher end-to-end update.
