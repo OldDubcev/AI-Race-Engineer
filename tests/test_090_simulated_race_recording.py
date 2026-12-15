@@ -76,7 +76,8 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
                 self.assertGreater(db.execute("select count(*) from packets").fetchone()[0], 0)
                 self.assertGreater(db.execute("select count(*) from snapshots").fetchone()[0], 0)
             self.assertEqual(len(load(saved[0])), 1)
-            self.assertEqual(len(store.list_recordings(identity.profile_id)), 1)
+            with sqlite3.connect(store.db_path) as registry:
+                self.assertEqual(registry.execute("select count(*) from sessions where profile_id=?", (identity.profile_id,)).fetchone()[0], 1)
             sink.close()
 
 
