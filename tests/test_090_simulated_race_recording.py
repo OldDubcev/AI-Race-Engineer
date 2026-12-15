@@ -89,6 +89,14 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertIn(8, raw_types)
             self.assertGreaterEqual(raw_types.count(6), 4)
             self.assertGreaterEqual(len(load(saved[0])), 3)
+            # Clean Replay must discard snapshots from the abandoned future.
+            # The 40-second pre-Flashback lap is invalid after rewind to 20s.
+            clean = load(saved[0], clean=True)
+            clocks = [clock for clock, _state in clean]
+            self.assertTrue(clocks, "Clean Replay must retain valid timeline")
+            self.assertEqual(clocks, sorted(clocks))
+            self.assertNotIn(40.0, clocks)
+            self.assertTrue(any(clock >= 20.0 for clock in clocks))
             sink.close()
 
     def test_early_exit_does_not_publish_incomplete_race(self):
