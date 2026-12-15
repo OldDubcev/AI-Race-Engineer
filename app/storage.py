@@ -1,5 +1,6 @@
 import os,pathlib,zipfile,sqlite3,tempfile,shutil
-ROOT=(pathlib.Path(os.environ['ARE_DATA_ROOT']) if os.environ.get('ARE_DATA_ROOT')\n      else pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'/'Data')
+ROOT=(pathlib.Path(os.environ['ARE_DATA_ROOT']) if os.environ.get('ARE_DATA_ROOT')
+      else pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'/'Data')
 RECORDINGS=ROOT/'recordings'  # Lazy: importing storage must not mutate user Data.
 def export_profile(path):
  with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
