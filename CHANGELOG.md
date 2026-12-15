@@ -1,3 +1,11 @@
+## Planned Launcher maintenance — hidden child processes (#14; unreleased)
+
+- Child subprocesses for version launch, independent updater, manager healthcheck and GUI relaunch now suppress Windows console flashes with CREATE_NO_WINDOW; on other platforms process flags remain zero.
+- Existing gh.exe and PowerShell protections remain; real source of historical intermittent startup flash has not yet been confirmed on an installed Launcher. [QA scope](docs/ARE_091_LAUNCHER_CONSOLE_WORKERS.md).
+- No existing Launcher 1.8.2 EXE, signed app version or user Data was modified.
+
+---
+
 ## Planned Launcher maintenance — same-version signed legacy manager repair (#39; unreleased)
 
 - Fixed existing frozen Launcher host legacy repair attempting `v0.8.4` app update even when installed app was already 0.8.4 or newer (normal updater correctly rejects same-version or downgrade).
