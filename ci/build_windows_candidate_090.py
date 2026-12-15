@@ -18,11 +18,15 @@ NAME = "AI Race Engineer 0.9 Candidate"
 
 
 def validate_candidate_metadata(root=ROOT, manifest_path=None):
-    from production_bootstrap_090 import validate_version
-    app = Path(root) / "app"
+    # The CI script is executed from ci/, so app/ is not importable by default.\n    # Validate metadata here without importing the Tk production entrypoint.\n    app = Path(root) / "app"
     manifest_path = Path(manifest_path) if manifest_path is not None else app / "version.json"
-    version = validate_version(manifest_path.parent)
     metadata = json.loads(manifest_path.read_text("utf-8"))
+    import re
+    version = metadata.get("version")
+    if not isinstance(version, str) or re.fullmatch(r"0\\.9\\.\\d+", version) is None:
+        raise RuntimeError("ARE 0.9 production bootstrap requires 0.9.x metadata")
+    if metadata.get("product") != "AI Race Engineer":
+        raise RuntimeError("Unexpected application product")
     members = metadata.get("sha256")
     if not isinstance(members, dict) or not members:
         raise RuntimeError("Candidate requires a complete 0.9 manifest")
