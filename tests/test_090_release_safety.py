@@ -55,7 +55,9 @@ class ReleaseSafetyTests(unittest.TestCase):
         path.write_text(json.dumps(doc), encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "production modules"):
             guard.assert_release_ready(self.root, self.meta)
-        self.meta["sha256"] = {name: "placeholder"\n                               for name in guard.REQUIRED_MEMBERS}\n        guard.assert_release_ready(self.root, self.meta)
+        self.meta["sha256"] = {name: "placeholder"
+                               for name in guard.REQUIRED_MEMBERS}
+        guard.assert_release_ready(self.root, self.meta)
 
     def test_acceptance_wrong_version_still_blocks(self):
         path = self.root / "docs" / "ARE_090_RELEASE_ACCEPTANCE.json"
