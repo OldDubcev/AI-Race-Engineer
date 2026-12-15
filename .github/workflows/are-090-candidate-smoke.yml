@@ -47,3 +47,17 @@ jobs:
             throw '0.9 candidate healthcheck created candidate Data'
           }
           Write-Host 'ARE_090_FROZEN_HEALTHCHECK_PASS'
+          $probe = Start-Process -FilePath $exe -ArgumentList '--probe-imports' -PassThru
+          try {
+            if (-not $probe.WaitForExit(40000)) { throw '0.9 candidate import probe timed out' }
+            if ($probe.ExitCode -ne 0) { throw "0.9 candidate import probe failed: $($probe.ExitCode)" }
+          } finally {
+            if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw '0.9 candidate import probe touched legacy Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw '0.9 candidate import probe touched candidate Data'
+          }
+          Write-Host 'ARE_090_FROZEN_IMPORT_PROBE_PASS'
