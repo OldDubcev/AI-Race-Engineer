@@ -59,7 +59,9 @@ class ExclusiveLock:
 def verify_code_folder(folder):
     try:
         m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
-        if set(m)!={'version','legacy','entry','hashes'} or m['legacy']:raise ValueError('manifest')\n        expected='production_bootstrap_090.py' if m['version'].startswith('0.9.') else 'race.py'\n        if m['entry']!=expected or expected not in m['hashes']:raise ValueError('entrypoint')
+        if set(m)!={'version','legacy','entry','hashes'} or m['legacy']:raise ValueError('manifest')
+        expected='production_bootstrap_090.py' if m['version'].startswith('0.9.') else 'race.py'
+        if m['entry']!=expected or expected not in m['hashes']:raise ValueError('entrypoint')
         for name,h in m['hashes'].items():
             if not safe_app_member(name) or (folder/name).is_symlink() or digest((folder/name).read_bytes())!=h:raise ValueError('hash')
         return m
