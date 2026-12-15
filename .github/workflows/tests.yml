@@ -3,11 +3,9 @@ run-name: 'ARE · Unit Tests · #${{ github.run_number }}'
 on:
   push:
     branches: [main]
+  # Always publish the same unit status, including documentation-only PRs.
+  # Required branch-protection checks must not remain indefinitely pending.
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - '**/*.mdx'
-      - 'docs/**'
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -15,6 +13,37 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  scope:
+    name: Determine whether frozen packaging is needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      frozen_needed: ${{ steps.changed.outputs.frozen_needed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: changed
+        name: Fail-closed classification of documentation-only changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "frozen_needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed-paths.txt"
+          # Only pure Markdown/doc changes skip packaging. Any uncertainty,
+          # workflow change, code, asset or deleted path must build the EXE.
+          if grep -Ev '(^docs/|\\.mdx?$)' "$RUNNER_TEMP/changed-paths.txt" | grep -q .; then
+            echo "frozen_needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frozen_needed=false" >> "$GITHUB_OUTPUT"
+          fi
   unit:
     timeout-minutes: 8
     runs-on: ${{ matrix.os }}
@@ -41,10 +70,11 @@ jobs:
 
   portable-exe-pr:
     name: Portable EXE build smoke (PR only)
+    needs: scope
     # Full frozen builds are expensive. Explicit manual run on the chosen
     # integration branch, or a non-draft PR, is the release-quality gate.
     # Draft PRs still receive Linux + Windows unit tests.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.scope.outputs.frozen_needed == 'true')
     timeout-minutes: 18
     runs-on: windows-latest
     steps:
