@@ -3,11 +3,8 @@ run-name: 'ARE · Unit Tests · #${{ github.run_number }}'
 on:
   push:
     branches: [main]
+  # Unit checks always run, including docs-only PRs (required-check safety).
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - '**/*.mdx'
-      - 'docs/**'
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
