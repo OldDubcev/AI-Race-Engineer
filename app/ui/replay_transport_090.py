@@ -40,7 +40,9 @@ class ReplayTransport090:
     def _submit(self, fn, *args):
         if self._closed:
             raise RuntimeError("Transport closed")
-        if self._future is not None and not self._future.done():
+        # A completed Future is still unconsumed until poll() clears it.
+        # Preserve its result across rapid seek / tick submissions.
+        if self._future is not None:
             return False
         self._future = self._executor.submit(fn, *args)
         return True
@@ -55,7 +57,7 @@ class ReplayTransport090:
         return {"position": seconds, "frame": None, "car": {}, "aero": None, "aero_transitions": ()}
 
     def seek(self, seconds):
-        if self._future is not None and not self._future.done():
+        if self._future is not None:
             return False
         self.clock.playing = False
         accepted = self._submit(self._seek, seconds)
@@ -130,7 +132,7 @@ class ReplayTransport090:
     def tick(self, dt):
         if not self.clock.playing:
             return False
-        if self._future is not None and not self._future.done():
+        if self._future is not None:
             return False
         if dt < 0:
             raise ValueError("Invalid elapsed")
