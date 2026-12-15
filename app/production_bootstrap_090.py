@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 
 def validate_version(root):
@@ -36,7 +37,8 @@ def main(argv=None):
     if not 1 <= args.port <= 65535:
         parser.error("port must be 1..65535")
 
-    app_root = Path(__file__).resolve().parent
+    # Frozen onedir data files live in PyInstaller _MEIPASS, not beside the EXE.
+    app_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     version = validate_version(app_root)
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
