@@ -15,7 +15,16 @@ import zipfile
 from test_autoupdater import TestAutoUpdate, uc, worker
 
 
-class Signed090UpdateRollbackTests(TestAutoUpdate):
+class Signed090UpdateRollbackTests(unittest.TestCase):
+    def setUp(self):
+        TestAutoUpdate.setUp(self)
+
+    def tearDown(self):
+        TestAutoUpdate.tearDown(self)
+
+    def assert_data(self):
+        TestAutoUpdate.assert_data(self)
+
     def test_signed_090_package_install_rollback_preserves_data(self):
         tag='v0.9.0'
         root=Path(__file__).resolve().parents[1]
