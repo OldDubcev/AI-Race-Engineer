@@ -48,7 +48,14 @@ def main(argv=None):
         parser.error("port must be 1..65535")
 
     # Frozen onedir data files live in PyInstaller _MEIPASS, not beside the EXE.
-    app_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    # A frozen standalone candidate stores version.json in _MEIPASS, but a
+    # signed source update executed by the frozen Launcher lives under
+    # versions/<key>. The Launcher's _MEIPASS is NOT the app version root.
+    source_root = Path(__file__).resolve().parent
+    if source_root.parent.name == "versions" and (source_root / "manifest.json").is_file():
+        app_root = source_root
+    else:
+        app_root = Path(getattr(sys, "_MEIPASS", source_root))
     version = validate_version(app_root)
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
