@@ -98,6 +98,8 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertNotIn(40.0, clocks)
             self.assertNotIn(99, [state["data"]["lap"] for _, state in clean],
                              "Cancelled future lap must never survive clean Replay")
+            self.assertIn(3, [state["data"]["lap"] for _, state in clean],
+                          "Replay must retain replacement telemetry after Flashback")
             sink.close()
 
     def test_early_exit_does_not_publish_incomplete_race(self):
