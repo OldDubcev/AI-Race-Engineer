@@ -137,6 +137,30 @@ class RealUdpToReplayStudio090Tests(unittest.TestCase):
                 self.assertIsNotNone(position, "Replay seek did not complete")
                 self.assertEqual(position["mode"], "clean")
                 self.assertAlmostEqual(position["position"], 1.0)
+                # Close the first worker, reopen the SAME persisted recording
+                # with a new Replay worker, and verify independent seeking.
+                transport.close()
+                transport.wait_closed(timeout=5)
+                transport = CleanReplayTransport090(
+                    saved[0], profile_id=identity.profile_id,
+                    authorize=guard)
+                self.assertTrue(transport.start())
+                reopened = None
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    reopened = transport.poll()
+                    if reopened is not None:
+                        break
+                    time.sleep(0.025)
+                self.assertIsNotNone(reopened, "Saved Replay failed to reopen")
+                self.assertEqual(reopened["count"], result["count"])
+                self.assertEqual(reopened["duration"], result["duration"])
+                self.assertTrue(transport.seek(1.0))
+                self.assertTrue(await_condition(
+                    lambda: transport.future is not None
+                    and transport.future.done()))
+                reopened_position = transport.poll()
+                self.assertAlmostEqual(reopened_position["position"], 1.0)
                 with closing(sqlite3.connect(saved[0])) as db:
                     self.assertGreater(db.execute(
                         "select count(*) from snapshots").fetchone()[0], 0)
