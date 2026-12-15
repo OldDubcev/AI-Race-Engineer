@@ -1,0 +1,102 @@
+"""ARE 0.9 integrated application bootstrap, separate from the G3 QA runner.
+
+This is an *unreleased* candidate entrypoint. It deliberately refuses to start
+while the repository still carries v0.8.x metadata. Production packaging and
+Launcher integration require separate acceptance; this module is not a release.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+
+
+def validate_version(root):
+    """Reject old signed-version metadata before touching profiles or Tk."""
+    metadata = json.loads((Path(root) / "version.json").read_text("utf-8"))
+    version = metadata.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"0\.9\.\d+", version):
+        raise RuntimeError("ARE 0.9 production bootstrap requires 0.9.x metadata")
+    if metadata.get("product") != "AI Race Engineer":
+        raise RuntimeError("Unexpected application product")
+    return version
+
+
+def data_directory(localappdata):
+    """Isolate pre-release 0.9 data from the installed 0.8.4 Data directory."""
+    return Path(localappdata) / "AI Race Engineer 0.9" / "Data"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
+    parser.add_argument("--healthcheck", action="store_true",
+                        help="Validate production version without creating data")
+    parser.add_argument("--port", type=int, default=20777)
+    args = parser.parse_args(argv)
+    if not 1 <= args.port <= 65535:
+        parser.error("port must be 1..65535")
+
+    app_root = Path(__file__).resolve().parent
+    version = validate_version(app_root)
+    if args.healthcheck:
+        print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
+        return 0
+
+    # No QA command-line data override, CI auto-profile or QA toolbar.
+    # Preserve original LOCALAPPDATA so feedback, screenshots and profile
+    # storage resolve consistently. A migration into this directory must be
+    # separately approved and implemented, never performed on first launch.
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        raise RuntimeError("LOCALAPPDATA is required for the Windows application")
+    destination = data_directory(base)
+    if destination.is_symlink() or any(p.is_symlink() for p in destination.parents):
+        raise RuntimeError("Unsafe profile data directory")
+
+    import tkinter as tk
+    from tkinter import messagebox
+    from profiles import ProfileError, ProfileStore
+    from ui.onboarding import choose_profile
+    from ui.qa_theme_090 import configure_qa_theme
+    from g1_integrated_host_090 import G1IntegratedHost090
+
+    root = tk.Tk()
+    host = None
+    terminated = False
+
+    def close():
+        nonlocal terminated
+        if terminated:
+            return
+        if host is not None:
+            host.close()  # fail closed: do not destroy Tk if writer join fails
+        terminated = True
+        root.destroy()
+
+    try:
+        configure_qa_theme(root)  # shared style adapter; not QA controls
+        root.withdraw()
+        root.geometry("1400x850")
+        try:
+            store = ProfileStore(destination)
+            identity = choose_profile(root, store, initial=True)
+        except (ProfileError, OSError) as exc:
+            messagebox.showerror("Профили", str(exc), parent=root)
+            return 1
+        if identity is None:
+            return 0
+        host = G1IntegratedHost090(
+            root, store=store, identity=identity,
+            app_version="v" + version, shell_label="LIVE RACE")
+        root.protocol("WM_DELETE_WINDOW", close)
+        host.start_live(host="0.0.0.0", port=args.port, completed_only=True)
+        root.title("AI Race Engineer " + version)
+        root.deiconify()
+        root.mainloop()
+        return 0
+    finally:
+        close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
