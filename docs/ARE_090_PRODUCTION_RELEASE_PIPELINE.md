@@ -1,0 +1,36 @@
+# Production release preparation — ARE 0.9.0
+
+This release procedure is deliberately **manual** and **disabled for current
+v0.8.4**. Production v0.8.4 and Launcher 1.8.1 remain intact.
+
+## Workflow boundary
+- Legacy \`.github/workflows/publish-release.yml\` is kept for historical
+  v0.8.x packaging, but may be invoked only manually. It must not be used
+  for 0.9.x and cannot run automatically on a 0.9 version.json push.
+- \`.github/workflows/publish-release-090.yml\` is the only approved
+  publication mechanism for compact 0.9.0. It is manual-only and requires
+  \`main\`, exact version \`0.9.0\`, accepted compact scope evidence, source
+  hashes, finished release notes and green Windows/Linux tests.
+- The production EXE is packaged from \`production_bootstrap_090.py\`,
+  never \`ci/g2_qa_app_090.py\` or the unsigned Candidate tool.
+- Source updater ZIP and manifest are Ed25519-signed with the existing
+  GitHub Actions secret; the private key is never written to Git.
+- The independent Launcher 1.8.1 **is not rebuilt or renamed** for app 0.9.0.
+  It remains downloadable from the existing v0.8.4 release and installs
+  signed 0.9.0 source through its existing update mechanism.
+- The Windows portable EXE is unsigned by Authenticode, as with 0.8.x.
+- Checksummed files are downloaded into the publisher and published only
+  after the signature job and portable Windows job have succeeded.
+- Publication refuses overwriting an existing \`v0.9.0\` tag/release.
+
+## Outstanding conditions — no premature acceptance
+The branch currently retains \`app/version.json\` for signed v0.8.4. Do NOT
+write v0.9.0 metadata or claim completion until the owner-approved compact
+scope has evidence for production profiles, feedback, PS5 LIVE, recording,
+minimal Replay, signed Launcher install and rollback, Windows acceptance,
+CI and source ownership. Only then create reviewed metadata, release notes
+and \`docs/ARE_090_RELEASE_ACCEPTANCE.json\` from real evidence.
+
+The 28/28 real PS5 pass certifies the prior isolated QA candidate, not the
+newly assembled signed application package. Existing user data and the
+Bahrain recording must not be silently migrated or deleted.

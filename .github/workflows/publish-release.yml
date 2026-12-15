@@ -1,10 +1,7 @@
 name: Signed AI Race Engineer Release
 
+# v0.8.x legacy path: manually invoked only; never auto-publish on 0.9.0 merge.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "app/version.json"
   workflow_dispatch:
 
 permissions:

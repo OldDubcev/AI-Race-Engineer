@@ -1,0 +1,180 @@
+name: Publish approved ARE 0.9.0 (manual signed release)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-are-090
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify accepted source (${{ matrix.os }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Require accepted 0.9.0 source, exact hashes and release notes
+        run: python ci/preflight_release_090.py
+      - run: python -m compileall -q app client updater ci tests
+      - name: Full isolated Windows unit suite
+        if: runner.os == 'Windows'
+        run: python ci/run_windows_unit_isolated.py
+      - name: Full Linux unit suite
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests -v
+
+  windows:
+    name: Approved Windows portable 0.9.0
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - run: python ci/preflight_release_090.py
+      - name: Build production EXE (not QA Candidate)
+        run: python ci/build_windows_release_090.py
+      - name: Frozen production checks in isolated Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-release-smoke'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-090-release/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          foreach ($flag in @('--healthcheck','--probe-imports','--probe-ui','--probe-profiles','--probe-startup-imports','--probe-host')) {
+            $process = Start-Process -FilePath $exe -ArgumentList $flag -PassThru
+            try {
+              if (-not $process.WaitForExit(40000)) { throw "Production EXE timed out: $flag" }
+              if ($process.ExitCode -ne 0) { throw "Production EXE failed: $flag / $($process.ExitCode)" }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Production EXE touched 0.8.4 user Data'
+          }
+          $registry = Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9/AI Race Engineer/Data/registry.sqlite'
+          if (-not (Test-Path $registry)) { throw 'Isolated 0.9 profile probe failed' }
+      - name: Pack portable app with versioned SHA-256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '0.9.0'
+          $name = "AI-Race-Engineer-v$version-Windows-portable.zip"
+          $folder = 'out/windows-090-release/dist/AI Race Engineer'
+          @(
+            "AI Race Engineer $version - Windows 11 portable app"
+            'Extract the whole ZIP and start AI Race Engineer.exe.'
+            'The portable executable is not Authenticode signed; obtain it only from the official release.'
+            'Signed source updates and rollbacks are managed by the existing Launcher 1.8.1.'
+            'Existing version 0.8.4 and user recordings are not overwritten by extracting the ZIP.'
+          ) | Set-Content -Path (Join-Path $folder 'README-PORTABLE.txt') -Encoding UTF8
+          Compress-Archive -Path $folder -DestinationPath $name -CompressionLevel Optimal
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Path "$name.sha256" -Encoding ASCII
+          Write-Host "ARE_090_PORTABLE_OK $name SHA256=$hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: approved-are-090-portable
+          path: |
+            AI-Race-Engineer-v0.9.0-Windows-portable.zip
+            AI-Race-Engineer-v0.9.0-Windows-portable.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Produce and validate production Ed25519 bundle
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - run: python ci/preflight_release_090.py
+      - name: Sign release bundle with configured repository secret
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+        run: python ci/build_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: approved-are-090-signed-update
+          path: |
+            out/AI-Race-Engineer.bundle.zip
+            out/are-release.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish new immutable v0.9.0 release
+    needs: [verify, windows, sign]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - run: python ci/preflight_release_090.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: approved-are-090-portable
+          path: out/release-090
+      - uses: actions/download-artifact@v4
+        with:
+          name: approved-are-090-signed-update
+          path: out/release-090
+      - name: Validate downloaded checksum and release bundle before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd out/release-090
+          sha256sum --check AI-Race-Engineer-v0.9.0-Windows-portable.zip.sha256
+          python - <<'PY'
+          import json, pathlib, hashlib
+          folder=pathlib.Path('.')
+          manifest=json.loads((folder/'are-release.json').read_text('utf-8'))
+          signed=manifest['signed']
+          bundle=folder/'AI-Race-Engineer.bundle.zip'
+          if signed['tag']!='v0.9.0' or signed['sha256']!=hashlib.sha256(bundle.read_bytes()).hexdigest() or signed['size']!=bundle.stat().st_size:
+              raise SystemExit('Incorrect signed v0.9.0 source bundle')
+          print('SIGNED_BUNDLE_SHA256_MATCH')
+          PY
+      - name: Publish once; do not overwrite existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG=v0.9.0
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite $TAG"
+            exit 1
+          fi
+          NOTES="docs/release-notes/$TAG.md"
+          if [[ ! -s "$NOTES" ]]; then
+            echo "::error::Release notes required: $NOTES"
+            exit 1
+          fi
+          gh release create "$TAG" out/release-090/AI-Race-Engineer.bundle.zip out/release-090/are-release.json out/release-090/AI-Race-Engineer-v0.9.0-Windows-portable.zip out/release-090/AI-Race-Engineer-v0.9.0-Windows-portable.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Race Engineer $TAG" --notes-file "$NOTES"
