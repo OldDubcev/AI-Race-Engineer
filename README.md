@@ -1016,3 +1016,8 @@ Never commit pilot telemetry, SQLite race recordings, profiles, voice/memory dat
 The private GitHub Releases pipeline signs app/manager bundles and Version Manager can install them through authorized GitHub CLI. Use the already installed Version Manager; do not download raw source into the installed app directory. Stable status depends on actual user acceptance.
 
 The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a dependency of the free offline release.
+
+
+### Разработка 0.9.0 — изоляция данных (черновик, не релиз)
+
+В экспериментальном `app/production_bootstrap_090.py` данные 0.9.0 направляются через `ARE_DATA_ROOT` в отдельное дерево `%LOCALAPPDATA%/AI Race Engineer 0.9/AI Race Engineer/Data`. Модули `storage.py` и `bug_reports.py` учитывают явный путь, но при отсутствии переменной сохраняют прежние каталоги 0.8.4. Импорт `storage.py` больше не создаёт папку `recordings` автоматически. **Это не миграция, не production EXE и не разрешение на публикацию:** перед выпуском нужны CI, Windows/PS5 QA, Launcher/rollback и согласование владельца. См. `docs/ARE_090_PRODUCTION_BOOTSTRAP_BOUNDARY.md`.
