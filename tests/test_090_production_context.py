@@ -129,9 +129,23 @@ class ContextTests(unittest.TestCase):
                          self.pilot_b.profile_id)
         self.assertEqual(port.identity.profile_id, self.pilot_b.profile_id)
         self.assertEqual(shell.identities[-1]["pilot"], "Test B")
-        with patch("ui.legacy_actions_port_090.show_report_dialog") as report:
-            shell.actions["on_report_bug"]()
-            report.assert_called_once()
+        # Production 0.9 shows a public-repository safety warning before
+        # opening the local-only legacy form. This unit runs headless.
+        import bug_reports
+        from ui import bug_report
+        original=bug_reports.submit_report
+        original_ui=bug_report.submit_report
+        try:
+            with patch("ui.legacy_actions_port_090.messagebox.showwarning") as warn:
+                with patch("ui.legacy_actions_port_090.show_report_dialog") as report:
+                    shell.actions["on_report_bug"]()
+                    report.assert_called_once()
+                    warn.assert_called_once()
+                    with self.assertRaises(bug_reports.ReportError):
+                        bug_report.submit_report("REPORT-123456789ABC")
+        finally:
+            bug_reports.submit_report=original
+            bug_report.submit_report=original_ui
 
     def test_constructor_requires_verified_host_dependencies(self):
         with self.assertRaises(TypeError):
