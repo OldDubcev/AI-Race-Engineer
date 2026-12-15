@@ -1,41 +1,48 @@
-## Следующая техническая инициатива
-
-**[FEAT-011 #34](https://github.com/OldDubcev/AI-Race-Engineer/issues/34)** — комплексный архитектурный аудит и программа доказательной оптимизации приложения и Launcher, **BACKLOG после v0.8.4**. По итогам аудита каждый подтверждённый дефект получает самостоятельную BUG-NNN Issue, каждая согласованная функция/работа — отдельную FEAT-NNN Issue; сама FEAT-011 остаётся родительской инициативой до завершения программы.
-
-Существующие FEAT-001…011 зарезервированы; следующая свободная **FEAT-012** (перед назначением сверить Issues). Следующая свободная BUG-015, также подлежит сверке.
+> **ДЕЙСТВУЮЩАЯ ПОЛИТИКА — 15.12.2026:** утверждён переход от монолитной 0.9.0 к компактной 0.9.0 и последующим 0.9.x. Актуальные правила, границы и реестр устаревших утверждений: **[DEVELOPMENT_AND_RELEASE_POLICY.md](DEVELOPMENT_AND_RELEASE_POLICY.md)**. Исторические планы/QA-блоки ниже сохраняются как свидетельства, но не определяют новый release scope. Не merge/release без parity и приёмки.
 
 ---
 
-# GitHub Issues policy — AI Race Engineer
+# GitHub Issues — единая нумерация AI Race Engineer
 
-**Approved 12 Dec 2026.** Every confirmed defect and every agreed feature has its own persistent Issue. The unified release-tracker Issue is only an index, not a replacement for individual records.
+**Введено 14.12.2026. Применяется ко всем 45 GitHub Issues, включая закрытые.**  
+Полная проверка: [ISSUE_AUDIT_2026-12-14.md](ISSUE_AUDIT_2026-12-14.md).
 
-## Identifiers and lifecycle
-- `BUG-NNN`: permanent code, centrally assigned after checking `docs/BUG_REGISTER.md` and current Issues. Never reuse numbers, even after closure. Next free code is **BUG-015**, subject to concurrency check at assignment.
-- `FEAT-NNN`: permanent feature identifier, centrally assigned, never reused. Current FEAT-001…010 recorded; any new feature gets next free **FEAT-011** after rechecking Issues.
-- `REPORT-XXXXXXXXXXXX`: user-local receipt for bug-report intake; not a BUG code. Test reports can close without assigning BUG-NNN.
-- A GitHub Issue number is not the BUG/FEAT code. One report may be marked duplicate of existing BUG code with cross-link, without minting fake defects.
+## Коды
 
-## Required Issue template
-1. **Title:** `BUG-015: clear symptom` or `FEAT-011: user-visible outcome`.
-2. **Type and scope:** bug/feature, area (launcher, live, replay, library, support, UI, branding), severity/priority P0/P1/P2.
-3. **Actual vs expected** for a bug; **user story + exclusions** for a feature.
-4. **Reproduction/test data** or measurable acceptance criteria (not generic "works").
-5. **Compatibility and privacy**: profiles, SQLite, Replay, Windows/PS5 UDP, API/secret/network effects.
-6. **Status:** backlog / specified / implementing / CI PASS / included in release / user-accepted / deferred; link PR, commit, version, tests and user feedback.
-7. **Dependencies and release tracker** links, not version guesses as facts.
+| Префикс | Для чего | Правило |
+|---|---|---|
+| `NARE-####` | Новая функция, архитектурное улучшение, переработка продукта | `NARE-0088` для GitHub #88 |
+| `BUGARE-####` | Баг, дефект, регрессия, CI-инцидент | `BUGARE-0089` для GitHub #89 |
+| `TRACKARE-####` | Координация релиза/roadmap, release tracker | `TRACKARE-0050` для GitHub #50 |
+| `QAARE-####` | Тестовый REPORT, который не является багом | `QAARE-0042` для GitHub #42 |
 
-## Working rules
-- Assign permanent IDs when the issue is centrally created, after checking the registry and existing Issues.
-- `BUG-NNN` and `FEAT-NNN` documentation should remain even after closure; no renumbering.
-- No routine single-defect releases. Small PRs are fine; bundle multiple useful features and repairs into one signed release. Critical data-loss/security/unlaunchable app is exception with documented rationale.
-- CI PASS != installed software != Windows user PASS. Never close an item simply on successful tests if manual acceptance is required.
-- User profile data and Replay ownership/UUID are invariants. No silent uploads, no full SQLite/telemetry in support reports.
-- Native GitHub Milestone is **not configured** via current connector; use [release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) for cross-linking until authorized milestone creation is available. Do not claim a milestone exists.
-- Label basic categories with existing GitHub labels `bug` and `enhancement`. Additional area/P0 labels should be created only with appropriate permission, otherwise store area and priority in Issue body.
+`####` означает нулевое дополнение **уже присвоенного** номера GitHub Issue до 4 цифр. Пятый разряд не обрезать, если когда-либо Issue >9999. Не резервировать новые коды по порядку, не выдавать Issue с чужим номером. Привычные `FEAT-NNN`, `BUG-NNN`, `CI-001` — исторические алиасы, которые остаются в исходных телах Issue, старых коммитах, истории релизов и BUG_REGISTER, но больше не используются для новых названий.
 
-## Current release intake
-- [Release tracker #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31).
-- Open foundation: [FEAT-001 #23](https://github.com/OldDubcev/AI-Race-Engineer/issues/23), [BUG-012 #14](https://github.com/OldDubcev/AI-Race-Engineer/issues/14), [FEAT-003 #15](https://github.com/OldDubcev/AI-Race-Engineer/issues/15), [FEAT-004 #19](https://github.com/OldDubcev/AI-Race-Engineer/issues/19).
-- New agreed features: FEAT-005..010 in #25..30, individually specified.
-- Completed historic FEAT-002 #24 and BUG-013/014 #16/#20 remain closed and preserved.
+**Обычные Issue заголовки:** `NARE-0091 | Краткая цель`, `BUGARE-0092 | Конкретный воспроизводимый симптом`. При создании нового Issue номер заранее неизвестен — временный заголовок допускается лишь до получения номера, после чего при триаже нужно переименовать. `REPORT-<12 hex>` остаётся отдельной квитанцией, не постоянным баг-кодом. Тестовые сообщения не считать ошибкой.
+
+## Статусы и приоритеты
+
+- **P0:** закрывает релиз или фундаментальный сценарий (безопасность данных, broken production parity, невозможность работы AI/Replay).
+- **P1:** обязательно к релизу, заметная потеря функциональности, надёжности/производительности.
+- **P2:** UX/качество; не забывать, включать в итоговый v1.0 QA либо явно откладывать с согласием.
+- Жизненный цикл: **Backlog → Уточнено → В разработке → Code merged in dev → CI PASS → Release candidate → User PASS → Closed**. Не считать первый CI PASS пользовательской приёмкой.
+- **Superseded/Duplicate:** закрыть только со ссылкой на конкретный новый Issue, который несёт оставшиеся требования и критерии; «устарело» не значит «готово».
+- Использовать существующие GitHub labels `bug`, `enhancement`, `documentation`; права на создание новых статусных/приоритетных Labels в текущем connector не представлены, поэтому явные P0/P1/P2 и status находятся в audit/issue comments, не выдумывать label.
+
+## Обязательные поля нового Issue
+
+1. Конкретный результат для пользователя / фактическое и ожидаемое поведение (для bug).
+2. Источник/версия, детальные шаги или evidence, статус проверки.
+3. G-gate (G3 Replay Studio, G4 Analytics Engine, G5 v1.0 AI), приоритет и зависимость.
+4. Проверка data ownership/FLASHBACK/архива/Launcher/бюджета API — по применимости.
+5. Отдельные критерии **код → CI → реальная Windows/PS5 приёмка** там, где нужно.
+6. Ссылки на PR/коммит/README и результаты без выдуманных PASS.
+7. Явный статус и допустимость закрытия; редирект на преемника, если дублируется.
+
+## Операционная дисциплина
+
+- При каждом релизном gate — обзор всех открытых P0/P1 и `TRACKARE-0050`, без silent backlog deletion.
+- Сохранить `docs/BUG_REGISTER.md` с BUG-001...018 как архив; новая нумерация не «переносит» или «переприсваивает» баги.
+- Граница v0.8.4 signed / main / Launcher всегда защищена до разрешённой публикации. Реальные приватные SQLite не прикладывать к Issue.
+- **Важное ограничение:** программа bug-report пока создаёт `[Bug Report]` заголовок с квитанцией REPORT; автоматического переименования после присвоения GitHub номера в приложении сейчас нет. Требуется явный триаж и переименование, либо отдельная будущая автоматизация после оценки её стоимости; не обещать бесшовную автонумерацию, которой ещё нет.
+- **Главный актуальный релизный tracker:** [TRACKARE-0050](https://github.com/OldDubcev/AI-Race-Engineer/issues/50); [TRACKARE-0031](https://github.com/OldDubcev/AI-Race-Engineer/issues/31) — закрытый исторический.

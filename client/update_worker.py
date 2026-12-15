@@ -59,7 +59,17 @@ class ExclusiveLock:
 def verify_code_folder(folder):
     try:
         m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
-        if set(m)!={'version','legacy','entry','hashes'} or m['legacy'] or m['entry']!='race.py':raise ValueError('manifest')
+        if set(m)!={'version','legacy','entry','hashes'} or m['legacy']:raise ValueError('manifest')
+        expected='production_bootstrap_090.py' if m['version'].startswith('0.9.') else 'race.py'
+        if m['version'].startswith('0.9.'):
+            v=json.loads((folder/'version.json').read_text(encoding='utf-8'))
+            if v.get('version')!=m['version']:raise ValueError('version')
+            entry=v.get('launcher_entry',expected)
+            if entry not in ('production_bootstrap_090.py','race.py'):raise ValueError('entrypoint')
+            expected=entry
+            if expected=='race.py' and 'production_bootstrap_090.py' not in m['hashes']:
+                raise ValueError('missing integrated host')
+        if m['entry']!=expected or expected not in m['hashes']:raise ValueError('entrypoint')
         for name,h in m['hashes'].items():
             if not safe_app_member(name) or (folder/name).is_symlink() or digest((folder/name).read_bytes())!=h:raise ValueError('hash')
         return m
@@ -87,6 +97,15 @@ def backup_copy(base, old_key):
 
 def prepare_new_version(base,verified,tag):
     files=verified['app_files'];hashes={name:digest(data) for name,data in files.items()}
+    manifest=json.loads(files['version.json'])
+    if manifest.get('version')!=tag[1:]:
+        raise UpdateError('Versioned updater source mismatch')
+    default_entry='production_bootstrap_090.py' if tag.startswith('v0.9.') else 'race.py'
+    entry=manifest.get('launcher_entry',default_entry)
+    if entry not in ('race.py','production_bootstrap_090.py'):
+        raise UpdateError('Invalid verified launch entry')
+    if entry=='race.py' and tag.startswith('v0.9.') and 'production_bootstrap_090.py' not in files:
+        raise UpdateError('Integrated bootstrap missing')
     key=digest(json.dumps(hashes,sort_keys=True).encode())[:20]
     folder=base/'versions'/key
     if folder.exists():
@@ -100,7 +119,7 @@ def prepare_new_version(base,verified,tag):
             target=p/name
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(bytes_)
-        (p/'manifest.json').write_text(json.dumps({'version':tag[1:],'legacy':False,'entry':'race.py','hashes':hashes}),encoding='utf8')
+        (p/'manifest.json').write_text(json.dumps({'version':tag[1:],'legacy':False,'entry':entry,'hashes':hashes}),encoding='utf8')
         verify_code_folder(p)
         p.rename(folder)
     return key

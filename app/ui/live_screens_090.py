@@ -1,0 +1,357 @@
+"""ARE 0.9 independent LIVE and Peloton views.
+
+No network reads, no profile access and no Tk calls from background threads.
+The host owns the single polling timer and gives verified view models.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from ui.design_system import PALETTE
+from ui.section_registry_090 import Section090
+from live_presenters_090 import project_live, _time
+from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
+
+BG = PALETTE["canvas"]
+SURFACE = PALETTE["surface"]
+FG = PALETTE["text"]
+MUTED = PALETTE["muted"]
+
+
+class RaceControl090(tk.Frame):
+    """LIVE driver dashboard with a car-centric telemetry composition.
+
+    The vector car is a portable interim fallback for the approved photoreal
+    asset, while live numbers are actual widgets (not flattened screenshots).
+    """
+
+    FIELDS = (
+        ("speed", "СКОРОСТЬ", "км/ч"),
+        ("gear", "ПЕРЕДАЧА", ""),
+        ("rpm", "ОБОРОТЫ", "об/мин"),
+        ("position", "ПОЗИЦИЯ", ""),
+        ("lap", "КРУГ", ""),
+        ("lastlap", "ПРЕДЫДУЩИЙ КРУГ", ""),
+        ("current", "ТЕКУЩЕЕ ВРЕМЯ", ""),
+        ("ers", "ЗАРЯД ERS", "%"),
+        ("fuel", "ТОПЛИВО", "кг"),
+        ("reserve", "ЗАПАС ТОПЛИВА", "кр."),
+    )
+
+    def __init__(self, master):
+        super().__init__(master, bg=BG)
+        tk.Label(self, text="LIVE  /  ПАНЕЛЬ ПИЛОТА",
+                 fg=FG, bg=BG, font=("Segoe UI", 18, "bold"),
+                 anchor="w").pack(fill="x", pady=(5, 12))
+        self.state = tk.Label(self, text="Ожидание UDP", fg=MUTED, bg=BG,
+                              anchor="w", font=("Segoe UI", 11))
+        self.state.pack(fill="x", pady=(0, 10))
+        self.layout = tk.Frame(self, bg=BG)
+        self.layout.pack(fill="both", expand=True)
+        self.layout.columnconfigure(0, weight=7, minsize=350)
+        self.layout.columnconfigure(1, weight=6, minsize=350)
+        self.layout.rowconfigure(0, weight=1)
+        self.car_view = CarSchematic090(self.layout)
+        self.car_view.on_selection = self._on_wheel_focus
+        self._latest_car = {}
+        self.car_view.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right = tk.Frame(self.layout, bg=BG)
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        self.values = {}
+        # Grouped, space-efficient instrumental telemetry; car visualization
+        # occupies the larger half, replacing 15 equal rectangular tiles.
+        for col in range(3):
+            right.columnconfigure(col, weight=1, uniform="telemetry")
+        groups = (
+            (("speed", 0), ("gear", 1), ("rpm", 2)),
+            (("position", 0), ("lap", 1)),
+            (("lastlap", 0), ("current", 1)),
+            (("ers", 0), ("fuel", 1), ("reserve", 2)),
+        )
+        fields = {key: (title, unit) for key, title, unit in self.FIELDS}
+        for row, group in enumerate(groups):
+            right.rowconfigure(row, weight=1)
+            for key, col in group:
+                title, unit = fields[key]
+                colspan = 2 if key == "current" else 1
+                card = tk.Frame(right, bg=SURFACE, highlightthickness=1,
+                                highlightbackground=PALETTE["divider"])
+                card.grid(row=row, column=col, columnspan=colspan,
+                          sticky="nsew", padx=4, pady=4)
+                tk.Label(card, text=title, fg=MUTED, bg=SURFACE,
+                         font=("Segoe UI", 9, "bold"),
+                         anchor="w").pack(fill="x", padx=10, pady=(13, 4))
+                value = tk.Label(card, text="—",
+                                 fg=PALETTE["accent"] if key == "current" else FG,
+                                 bg=SURFACE,
+                                 font=("Segoe UI", 16, "bold"),
+                                 anchor="w")
+                value.pack(fill="x", padx=10, pady=(0, 10))
+                self.values[key] = (value, unit)
+        tyre_title = tk.Label(right, text="ШИНЫ  /  ДАННЫЕ ЧЕТЫРЁХ КОЛЁС",
+                              fg=PALETTE["accent"], bg=BG,
+                              font=("Segoe UI", 11, "bold"),
+                              anchor="w")
+        tyre_title.grid(row=4, column=0, columnspan=3,
+                        sticky="ew", padx=5, pady=(7, 2))
+        right.rowconfigure(4, weight=0)
+        self.tyre_summary = tk.Label(
+            right, text="Состав: — · Возраст: —",
+            fg=FG, bg=SURFACE, anchor="w", justify="left",
+            font=("Segoe UI", 11), padx=12, pady=12)
+        self.tyre_summary.grid(row=5, column=0, columnspan=3,
+                               sticky="ew", padx=4, pady=4)
+        # Live four-wheel detail table; unlike a flattened mockup, every
+        # measurement is a real widget updated from the validated presenter.
+        self.tyre_rows = {}
+        table = tk.Frame(right, bg=SURFACE, highlightthickness=1,
+                         highlightbackground=PALETTE["divider"])
+        table.grid(row=6, column=0, columnspan=3, sticky="nsew",
+                   padx=4, pady=(4, 0))
+        for col, title in enumerate(("Колесо", "Износ", "Поверхн.", "Внутри")):
+            table.columnconfigure(col, weight=1)
+            tk.Label(table, text=title, fg=MUTED, bg=SURFACE,
+                     font=("Segoe UI", 9, "bold"),
+                     anchor="w").grid(row=0, column=col, sticky="ew",
+                                     padx=7, pady=(9, 5))
+        for index, wheel in enumerate(("ПЛ", "ПП", "ЗЛ", "ЗП"), start=1):
+            labels = []
+            for col in range(4):
+                cell = tk.Label(table, text=wheel if col == 0 else "—",
+                                fg=FG, bg=SURFACE, anchor="w",
+                                font=("Segoe UI", 10), padx=7, pady=4)
+                cell.grid(row=index, column=col, sticky="ew")
+                labels.append(cell)
+            self.tyre_rows[wheel] = tuple(labels)
+        self._on_wheel_focus(None)
+
+    def _on_wheel_focus(self, selected):
+        self.car_view.select_wheel(selected)
+        for wheel, labels in self.tyre_rows.items():
+            for cell in labels:
+                cell.configure(bg=PALETTE["accent_soft"] if selected == wheel
+                               else SURFACE)
+
+    def render(self, model, *, simulated=False):
+        if model.get("source") != "live-f1-25":
+            self.state.configure(
+                text="СИМУЛЯЦИЯ · нет тестового потока"
+                if simulated else "Нет подтверждённой LIVE-телеметрии")
+            data = {}
+        else:
+            self.state.configure(
+                text="СИМУЛЯЦИЯ · искусственные данные F1 25"
+                if simulated else "LIVE · измеренные данные F1 25")
+            data = model.get("car", {})
+        self.car_view.render(data)
+        for key, (widget, unit) in self.values.items():
+            value = data.get(key)
+            if value is None:
+                out = "—"
+            elif key in ("lastlap", "current"):
+                out = _time(value)
+            elif isinstance(value, float):
+                out = f"{value:.2f}"
+            else:
+                out = str(value)
+            widget.configure(text=out + (f" {unit}" if out != "—" and unit else ""))
+        compound = data.get("compound") or "—"
+        age = data.get("age")
+        self.tyre_summary.configure(
+            text=f'Состав: {compound}  ·  Возраст: {age if age is not None else "—"} кр.')
+        self._latest_car = data
+        for info in wheel_fields(data):
+            label, wear_cell, surface_cell, inner_cell = self.tyre_rows[info["label"]]
+            wear_cell.configure(text=text_value(info["wear"], suffix=" %"))
+            surface_cell.configure(text=text_value(info["surface"], places=0, suffix=" °C"))
+            inner_cell.configure(text=text_value(info["inner"], places=0, suffix=" °C"))
+
+
+class Peloton090(tk.Frame):
+    """Live classified timing; stable car identity across reordered frames."""
+
+    COLUMNS = ("pos", "name", "lap", "gap", "leader", "last", "tyre", "age")
+    HEADINGS = ("P", "Пилот", "Круг", "До впереди", "До лидера",
+                "Круг, время", "Шины", "Возраст")
+
+    def __init__(self, master):
+        super().__init__(master, bg=BG)
+        tk.Label(self, text="LIVE TIMING  /  ПЕЛОТОН",
+                 fg=FG, bg=BG, font=("Segoe UI", 18, "bold"),
+                 anchor="w").pack(fill="x", pady=(5, 12))
+        self.state = tk.Label(self, text="Ожидание UDP", fg=MUTED, bg=BG,
+                              anchor="w", font=("Segoe UI", 11))
+        self.state.pack(fill="x", pady=(0, 10))
+        self._session = None
+        self._items = {}
+        self._details = {}
+        style = ttk.Style(self)
+        # Namespaced: do not modify native Treeview defaults used elsewhere.
+        style.configure("ARE090.Treeview", background=SURFACE,
+                        fieldbackground=SURFACE, foreground=FG,
+                        rowheight=27, borderwidth=0,
+                        font=("Segoe UI", 10))
+        style.configure("ARE090.Treeview.Heading",
+                        background=PALETTE["surface_raised"],
+                        foreground=FG, font=("Segoe UI", 10, "bold"),
+                        relief="flat")
+        style.map("ARE090.Treeview",
+                  background=[("selected", PALETTE["accent_soft"])],
+                  foreground=[("selected", FG)])
+        wrap = tk.Frame(self, bg=SURFACE, highlightthickness=1,
+                        highlightbackground=PALETTE["divider"])
+        wrap.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(wrap, columns=self.COLUMNS, show="headings",
+                                 selectmode="browse", height=14,
+                                 style="ARE090.Treeview")
+        for key, title in zip(self.COLUMNS, self.HEADINGS):
+            self.tree.heading(key, text=title)
+            self.tree.column(key, width=190 if key == "name" else 92,
+                             anchor="w", stretch=key == "name")
+        scrollbar = ttk.Scrollbar(wrap, orient="vertical",
+                                  command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.tag_configure("player", background=PALETTE["accent_soft"])
+        self.details_label = tk.Label(self, text="Выберите пилота в таблице",
+                                      fg=MUTED, bg=BG, anchor="w",
+                                      font=("Segoe UI", 10),
+                                      pady=9)
+        self.details_label.pack(fill="x")
+        self.tree.bind("<<TreeviewSelect>>", self._on_select)
+
+    def _on_select(self, _event=None):
+        selection = self.tree.selection()
+        if not selection:
+            self.details_label.configure(text="Выберите пилота в таблице")
+            return
+        item = self._details.get(selection[0])
+        if item is None:
+            self.details_label.configure(text="Нет данных выбранного пилота")
+            return
+        driver = item["name"]
+        self.details_label.configure(
+            text=(f'{driver} · P{item["pos"]} · круг {item["lap"]} · '
+                  f'до лидера {item["leader"]} · {item["tyre"]} · '
+                  f'возраст {item["age"] if item["age"] is not None else "—"} кр.'))
+
+    def render(self, model, *, simulated=False):
+        if model.get("source") != "live-f1-25":
+            self.state.configure(
+                text="СИМУЛЯЦИЯ · нет тестовых данных пелотона"
+                if simulated else "Нет подтверждённых данных пелотона")
+            self._session = None
+            self._details.clear()
+            for iid in self.tree.get_children():
+                self.tree.delete(iid)
+            self._on_select()
+            return
+
+        rows = model.get("peloton", ())
+        identity = model.get("identity")
+        session = identity[0] if isinstance(identity, (tuple, list)) and identity else None
+        if session != self._session:
+            # Never keep another race's selection, even if car indices match.
+            self._session = session
+            self.tree.selection_remove(*self.tree.selection())
+            self._details.clear()
+            for iid in self.tree.get_children():
+                self.tree.delete(iid)
+        self.state.configure(
+            text=(f"СИМУЛЯЦИЯ · синтетические участники: {len(rows)}"
+                  if simulated else
+                  f"LIVE · подтверждённые участники: {len(rows)}"))
+        selected = self.tree.selection()
+        selected_id = selected[0] if selected else None
+        incoming = set()
+        for index, item in enumerate(rows):
+            # Stable, bounded identity supplied by the validated presenter.
+            car_index = item.get("car_index")
+            if type(car_index) is not int or not 0 <= car_index < 24:
+                continue
+            iid = f"car-{car_index}"
+            incoming.add(iid)
+            values = (item["pos"], item["name"], item["lap"],
+                      item["gap"], item["leader"], item["last"],
+                      item["tyre"], item["age"] if item["age"] is not None else "—")
+            tags = ("player",) if item["player"] else ()
+            if self.tree.exists(iid):
+                if tuple(str(v) for v in self.tree.item(iid, "values")) != tuple(str(v) for v in values):
+                    self.tree.item(iid, values=values, tags=tags)
+                else:
+                    self.tree.item(iid, tags=tags)
+                self.tree.move(iid, "", index)
+            else:
+                self.tree.insert("", index, iid=iid, values=values, tags=tags)
+            self._details[iid] = item
+        for iid in tuple(self.tree.get_children()):
+            if iid not in incoming:
+                self.tree.delete(iid)
+                self._details.pop(iid, None)
+        if selected_id is not None and self.tree.exists(selected_id):
+            self.tree.selection_set(selected_id)
+        self._on_select()
+
+
+class LiveScreens090:
+    """Host-controlled adapter with one timer for both independent screens.
+
+    Takes an already created singleton LiveTelemetryService090. The owner
+    decides when to call service.start() and handles recording/profile state.
+    No activity until explicit start() (so offline preview stays isolated).
+    """
+    def __init__(self,shell,service,*,interval_ms=250,simulation=False):
+        if type(interval_ms) is not int or not 100 <= interval_ms <= 2000:
+            raise ValueError("Недопустимый период обновления LIVE")
+        if not callable(getattr(service,"latest",None)):
+            raise TypeError("Требуется сервис с latest()")
+        self.shell,self.service=shell,service
+        self.interval_ms=interval_ms
+        self.simulation=bool(simulation)
+        self._timer=None
+        self._closed=False
+        self._widgets=[]
+        def race(parent):
+            screen=RaceControl090(parent)
+            self._widgets.append(screen)
+            return screen
+        def peloton(parent):
+            screen=Peloton090(parent)
+            self._widgets.append(screen)
+            return screen
+        # Mount the car/HUD in its OWN first-class LIVE RACE section.
+        # 'overview' is the separate Replay analytics/dashboard route and
+        # must never be overwritten by the LIVE renderer.
+        shell.register_screen("live_race",race)
+        shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
+
+    def start(self):
+        if self._closed:
+            raise RuntimeError("LIVE screens already closed")
+        if self._timer is None:
+            self._timer=self.shell.after(self.interval_ms,self._tick)
+
+    def _tick(self):
+        self._timer=None
+        if self._closed:
+            return
+        try:
+            model=project_live(self.service.latest())
+            for view in self._widgets[:]:
+                if not view.winfo_exists():
+                    self._widgets.remove(view)
+                else:
+                    view.render(model,simulated=self.simulation)
+        except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
+            for view in self._widgets[:]:
+                if view.winfo_exists():
+                    view.render({"source":"unavailable"},simulated=self.simulation)
+        if not self._closed:
+            self._timer=self.shell.after(self.interval_ms,self._tick)
+
+    def close(self):
+        self._closed=True
+        if self._timer is not None:
+            self.shell.after_cancel(self._timer)
+            self._timer=None
+        self._widgets.clear()

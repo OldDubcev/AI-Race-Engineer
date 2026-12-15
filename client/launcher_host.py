@@ -108,6 +108,10 @@ def _run_version(key, healthcheck=False):
             os.environ.pop('LOCALAPPDATA',None)
         else:
             os.environ['LOCALAPPDATA']=original_data_root
+    # Versioned source modules live in versions/<key>, not in the Launcher
+    # executable's PyInstaller import archive. Resolve sibling imports from
+    # that verified version directory for the duration of the application.
+    # _execute restores sys.path after the app returns.
     return _execute(script,['--healthcheck'] if healthcheck else [])
 
 

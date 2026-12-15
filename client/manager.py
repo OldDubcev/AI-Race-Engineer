@@ -10,8 +10,11 @@ def safe_legacy_member(n):
     return isinstance(n,str) and 1<=len(n)<=120 and pathlib.Path(n).name==n and all(x not in n for x in ('/', '\\', '..', ':', '\x00'))
 def add(files,version,legacy=False):
     if not files or any(not (safe_legacy_member(n) if legacy else safe_app_member(n)) for n in files): raise ValueError('Недопустимые имена файлов')
-    entry='race.py' if 'race.py' in files else 'telemetry.py'
+    entry=('production_bootstrap_090.py' if version.startswith('0.9.') and 'production_bootstrap_090.py' in files
+           else 'race.py' if 'race.py' in files else 'telemetry.py')
     if entry not in files: raise ValueError('Нет точки запуска')
+    if version.startswith('0.9.') and entry!='production_bootstrap_090.py':
+        raise ValueError('0.9 требует интегрированную точку запуска')
     for n,b in files.items():
         if n.endswith('.py'): compile(b,n,'exec')
     hashes={n:digest(b) for n,b in files.items()}; key=digest(json.dumps(hashes,sort_keys=True).encode())[:20]

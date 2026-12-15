@@ -1,0 +1,230 @@
+name: ARE 0.9 Candidate Frozen Smoke
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ci/build_windows_candidate_090.py'
+      - 'ci/stage_candidate_manifest_090.py'
+      - 'ci/stage_candidate_launcher_090.py'
+      - 'ci/verify_090_legacy_updater_ci.py'
+      - 'app/production_bootstrap_090.py'
+      - '.github/workflows/are-090-candidate-smoke.yml'
+concurrency:
+  group: candidate-frozen-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  unsigned-candidate:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/are-090-candidate-manifest-')
+    runs-on: windows-latest
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install candidate build dependencies
+        run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Verify staged metadata and build unsigned EXE
+        run: python ci/build_windows_candidate_090.py
+      - name: Frozen candidate healthcheck with strict timeout and isolated user data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-candidate-isolated'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate/AI Race Engineer 0.9 Candidate.exe').Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
+          try {
+            if (-not $process.WaitForExit(40000)) { throw '0.9 candidate frozen healthcheck timed out' }
+            if ($process.ExitCode -ne 0) { throw "0.9 candidate frozen healthcheck failed: $($process.ExitCode)" }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw '0.9 candidate healthcheck touched legacy user Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw '0.9 candidate healthcheck created candidate Data'
+          }
+          Write-Host 'ARE_090_FROZEN_HEALTHCHECK_PASS'
+          $probe = Start-Process -FilePath $exe -ArgumentList '--probe-imports' -PassThru
+          try {
+            if (-not $probe.WaitForExit(40000)) { throw '0.9 candidate import probe timed out' }
+            if ($probe.ExitCode -ne 0) { throw "0.9 candidate import probe failed: $($probe.ExitCode)" }
+          } finally {
+            if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw '0.9 candidate import probe touched legacy Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw '0.9 candidate import probe touched candidate Data'
+          }
+          Write-Host 'ARE_090_FROZEN_IMPORT_PROBE_PASS'
+          $ui = Start-Process -FilePath $exe -ArgumentList '--probe-ui' -PassThru
+          try {
+            if (-not $ui.WaitForExit(40000)) { throw '0.9 candidate UI probe timed out' }
+            if ($ui.ExitCode -ne 0) { throw "0.9 candidate UI probe failed: $($ui.ExitCode)" }
+          } finally {
+            if (-not $ui.HasExited) { Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw '0.9 candidate UI probe touched legacy Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw '0.9 candidate UI probe touched candidate Data'
+          }
+          Write-Host 'ARE_090_FROZEN_UI_PROBE_PASS'
+          $profiles = Start-Process -FilePath $exe -ArgumentList '--probe-profiles' -PassThru
+          try {
+            if (-not $profiles.WaitForExit(40000)) { throw '0.9 candidate profiles probe timed out' }
+            if ($profiles.ExitCode -ne 0) { throw "0.9 candidate profiles probe failed: $($profiles.ExitCode)" }
+          } finally {
+            if (-not $profiles.HasExited) { Stop-Process -Id $profiles.Id -Force -ErrorAction SilentlyContinue }
+          }
+          $candidateRegistry = Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9/AI Race Engineer/Data/registry.sqlite'
+          if (-not (Test-Path $candidateRegistry)) { throw 'Candidate profile registry missing' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Candidate profile probe touched legacy user Data'
+          }
+          Write-Host 'ARE_090_FROZEN_PROFILES_PROBE_PASS'
+          $startup = Start-Process -FilePath $exe -ArgumentList '--probe-startup-imports' -PassThru
+          try {
+            if (-not $startup.WaitForExit(40000)) { throw '0.9 candidate startup imports probe timed out' }
+            if ($startup.ExitCode -ne 0) { throw "0.9 candidate startup imports probe failed: $($startup.ExitCode)" }
+          } finally {
+            if (-not $startup.HasExited) { Stop-Process -Id $startup.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Candidate startup imports touched legacy user Data'
+          }
+          Write-Host 'ARE_090_FROZEN_STARTUP_IMPORTS_PASS'
+          $hostProbe = Start-Process -FilePath $exe -ArgumentList '--probe-host' -PassThru
+          try {
+            if (-not $hostProbe.WaitForExit(40000)) { throw '0.9 candidate host probe timed out' }
+            if ($hostProbe.ExitCode -ne 0) { throw "0.9 candidate host probe failed: $($hostProbe.ExitCode)" }
+          } finally {
+            if (-not $hostProbe.HasExited) { Stop-Process -Id $hostProbe.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Candidate host probe touched legacy user Data'
+          }
+          Write-Host 'ARE_090_FROZEN_HOST_PASS'
+
+
+      - name: Build real frozen Launcher for 0.9 source-version handoff
+        run: python ci/build_windows_launcher.py
+
+      - name: Run real frozen Launcher against isolated 0.9 source (UNSIGNED CI stage)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-launcher-e2e'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $output = @(python ci/stage_candidate_launcher_090.py --ci-unsigned)
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated Launcher staging failed' }
+          $key = ($output | Select-Object -Last 1).Trim()
+          if ($key -notmatch '^[a-f0-9]{20}$') { throw 'Invalid staged version key' }
+          $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'are-090-launcher-smoke-error.txt'
+          foreach ($case in @(@('--healthcheck'), @('--manager-healthcheck'), @('--run-version',$key,'--healthcheck'))) {
+            Remove-Item $env:ARE_HEALTHCHECK_ERROR_PATH -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $process.WaitForExit(40000)) { throw "Frozen Launcher timed out: $($case -join ' ')" }
+              if ($process.ExitCode -ne 0) {
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Frozen Launcher failed: $($case -join ' ') / $($process.ExitCode)"
+              }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Launcher smoke wrote to legacy user Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw 'Launcher healthchecks wrote to candidate user Data'
+          }
+          Write-Host 'ARE_090_REAL_FROZEN_LAUNCHER_VERSIONED_HEALTH_PASS'
+
+      - name: Verify actual published Launcher 1.8.1 runs versioned 0.9 in isolation
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Do NOT validate 0.9 only with a freshly rebuilt Launcher: the user
+          # already has the publicly released v0.8.4 / Launcher 1.8.1 binary.
+          $download = Join-Path $env:RUNNER_TEMP 'ARE-published-launcher-084'
+          New-Item -ItemType Directory -Force $download | Out-Null
+          gh release download v0.8.4 --repo OldDubcev/AI-Race-Engineer --dir $download --pattern 'AI-Race-Launcher-v0.8.4-Windows.zip*'
+          if ($LASTEXITCODE -ne 0) { throw 'Official 0.8.4 Launcher download failed' }
+          $zip = Join-Path $download 'AI-Race-Launcher-v0.8.4-Windows.zip'
+          $sum = Get-Content (Join-Path $download 'AI-Race-Launcher-v0.8.4-Windows.zip.sha256') -Raw
+          if ($sum -match '(?i)^([0-9a-f]{64})\s+AI-Race-Launcher-v0\.8\.4-Windows\.zip') {
+            $expected = $Matches[1]
+          } else {
+            throw 'Invalid official Launcher checksum'
+          }
+          $real = (Get-FileHash -Path $zip -Algorithm SHA256).Hash
+          if ($real -ne $expected) { throw 'Published Launcher SHA256 mismatch' }
+          $unpack = Join-Path $download 'unpacked'
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $executables = @(Get-ChildItem -LiteralPath $unpack -Filter 'AI Race Launcher.exe' -Recurse -File)
+          if ($executables.Count -ne 1) { throw 'Official Launcher executable not unique' }
+          $exe = $executables[0].FullName
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-launcher-e2e'
+          $base = Join-Path $env:LOCALAPPDATA 'AI Race Engineer'
+          $key = (Get-Content (Join-Path $base 'active-version.txt') -Raw).Trim()
+          if ($key -notmatch '^[a-f0-9]{20}$') { throw 'Invalid installed 0.9 source key' }
+          $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'are-published-launcher-090-error.txt'
+          foreach ($case in @(@('--healthcheck'), @('--manager-healthcheck'), @('--run-version',$key,'--healthcheck'))) {
+            Remove-Item $env:ARE_HEALTHCHECK_ERROR_PATH -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $process.WaitForExit(40000)) { throw "Published 1.8.1 Launcher timed out: $($case -join ' ')" }
+              if ($process.ExitCode -ne 0) {
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Published 1.8.1 Launcher failed: $($case -join ' ') / $($process.ExitCode)"
+              }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          if (Test-Path (Join-Path $base 'Data')) { throw 'Published Launcher accessed old Data' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw 'Published Launcher startup probes created new Data'
+          }
+          Write-Host 'ARE_090_PUBLISHED_181_LAUNCHER_HEALTH_PASS'
+
+      - name: Check out the actual published v0.8.4 updater source for migration QA
+        uses: actions/checkout@v5
+        with:
+          ref: v0.8.4
+          path: out/are-v084-updater
+
+      - name: Test-key signed 0.8.4 updater to 0.9 bridge, real rollback and Data preservation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python ci/verify_090_legacy_updater_ci.py --test-key --old-root out/are-v084-updater
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy signed upgrade/rollback test failed' }
+
+      - name: Record test executable SHA256
+        shell: pwsh
+        run: |
+          $folder = 'out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate'
+          $exe = Join-Path $folder 'AI Race Engineer 0.9 Candidate.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
+          Set-Content -Path (Join-Path $folder 'EXE-SHA256.txt') -Value "$hash  AI Race Engineer 0.9 Candidate.exe"
+          Write-Host "ARE_090_CANDIDATE_EXE_SHA256=$hash"
+      - name: Publish isolated unsigned 0.9 test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Race-Engineer-0.9.0-Windows-Candidate-Unsigned
+          path: out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate/
+          if-no-files-found: error
+          retention-days: 14

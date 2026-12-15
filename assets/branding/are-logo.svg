@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="244" height="80" viewBox="0 0 512 512" aria-label="ARE - AI Race Engineer">
+  <title>ARE — Precision Monogram</title>
+  <g fill="#ebf3fa">
+    <path d="M28 352 L117 145 L167 145 L243 352 L194 352 L142 213 L80 352Z"/>
+    <path d="M103 303 L181 303 L166 265 L119 265Z"/>
+    <path d="M238 145 L285 145 L285 352 L238 352Z"/>
+    <path d="M279 145 L329 145 L373 160 L390 201 L386 234 L352 259 L286 261 L286 220 L326 220 L341 202 L326 186 L279 186Z"/>
+    <path d="M310 252 L358 252 L411 352 L356 352Z"/>
+    <path d="M403 145 L447 145 L447 352 L403 352Z"/>
+    <path d="M403 145 L492 145 L492 185 L403 185Z"/>
+    <path d="M403 225 L474 225 L474 264 L403 264Z"/>
+    <path d="M403 312 L492 312 L492 352 L403 352Z"/>
+  </g>
+  <path fill="#64cdee" d="M28 352 L117 145 L167 145 L243 352 L194 352 L142 213 L80 352Z"/>
+</svg>
