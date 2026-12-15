@@ -13,11 +13,13 @@ Status: **source-level inspection and first CI change proposed; performance and 
 
 ## First CI patch in this PR
 
-1. Unconditionally run the `unit` matrix for PRs, including documentation-only diffs, so a configured required check cannot be absent solely because of `paths-ignore`.
-2. Add a small fail-closed `scope` job that diffs the actual PR base/head SHAs. A successfully computed list containing **only Markdown** files skips the legacy portable EXE job. Non-Markdown paths (including `docs/ARE_090_RELEASE_ACCEPTANCE.json`), failures to classify, manual runs and non-draft code PRs retain normal frozen packaging behavior. Draft PRs still get both full unit suites.
-3. Preserve all existing Windows/Linux unit tests, independent specialized workflows, release signing, actual published Launcher 1.8.2 and v0.9.0 tags.
+1. Unconditionally trigger the existing `unit` matrix on PRs, including Markdown-only diffs, so required checks are not absent just because of `paths-ignore`.
+2. **No EXE job scope refactor is shipped in this PR.** A first implementation was rejected by GitHub at workflow-configuration time (zero jobs). It has been removed from the final diff. Controlled change-classification plus skip logic will be separately validated and reviewed, with release JSON never classified as Markdown-only.
+3. Preserve existing Windows/Linux tests, specialist QA workflows, signing, releases and `main`.
 
-This only changes CI behavior on an **unmerged review branch**. A successful workflow YAML parse, Linux+Windows unit checks and branch-protection status names must be verified before merge; no CI PASS is asserted until the jobs finish.
+**Trade-off:** a non-draft Markdown-only PR currently also runs the existing portable EXE smoke. This is known overhead, accepted temporarily to avoid false required-check failures while the EXE gating design is refined.
+
+This branch is unmerged. Successful Linux/Windows checks and branch-protection status names must be verified before merge; no CI PASS is asserted until jobs finish.
 
 ## Next audit work (not yet implemented)
 
@@ -30,8 +32,6 @@ This only changes CI behavior on an **unmerged review branch**. A successful wor
 | Launcher / storage / security | Validate 1.8.2 frozen runtime dependency probes, signed update/rollback, profile ZIP import, error privacy, crash/power-loss isolation | No release without Windows packaged proof and non-destructive pilot data QA |
 | v1.0 boundaries | Stable domain names replacing `*_090`, shared Telemetry / Session / Analytics / AI Engineer and evidence-linked Replay navigation | Dedicated small PR after baseline; no blind mass rename |
 
-**Repro / verification checklist:** check that a Markdown-only PR runs `unit (ubuntu-latest)` + `unit (windows-latest)` but skips legacy `Portable EXE build smoke (PR only)`; a non-draft source PR runs all three; manual dispatch retains packaging; a release acceptance JSON PR is classified non-doc. Ensure no mandatory required status is configured to require an intentionally skipped conditional job (branch protection review is part of #91).
-
-## Explicit scope
+**Verification checklist:** confirm `unit (ubuntu-latest)` and `unit (windows-latest)` both run for this PR; verify current portable EXE behavior is unchanged; inspect exact status names before enabling branch protection. A future docs-only PR should trigger unit checks as expected.\n\n## Explicit scope
 
 No application runtime, GUI, telemetry, replay data, database schemas, profile formats, binaries, version numbers, signed assets, releases or tags are changed in this PR. Performance improvements are **not claimed** without before/after data. Keep #34 OPEN until the evidence-based audit is complete.
