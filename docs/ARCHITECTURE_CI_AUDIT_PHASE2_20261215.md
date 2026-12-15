@@ -19,7 +19,7 @@ Status: **source-level inspection and first CI change proposed; performance and 
 
 **Trade-off:** a non-draft Markdown-only PR currently also runs the existing portable EXE smoke. This is known overhead, accepted temporarily to avoid false required-check failures while the EXE gating design is refined.
 
-This branch is unmerged. Successful Linux/Windows checks and branch-protection status names must be verified before merge; no CI PASS is asserted until jobs finish.
+This branch is unmerged. The initial Draft head passed Linux/Windows unit CI #695; the non-draft Windows portable packaging gate must pass on the final head before merge. Required status names / branch protection remain subject to #91.
 
 ## Evidence from GitHub Actions history (not estimated costs)
 
@@ -51,6 +51,8 @@ A subsequent PR may wire this classifier into a dedicated fast scope step, but s
 | Launcher / storage / security | Validate 1.8.2 frozen runtime dependency probes, signed update/rollback, profile ZIP import, error privacy, crash/power-loss isolation | No release without Windows packaged proof and non-destructive pilot data QA |
 | v1.0 boundaries | Stable domain names replacing `*_090`, shared Telemetry / Session / Analytics / AI Engineer and evidence-linked Replay navigation | Dedicated small PR after baseline; no blind mass rename |
 
-**Verification checklist:** confirm `unit (ubuntu-latest)` and `unit (windows-latest)` both run for this PR; verify current portable EXE behavior is unchanged; inspect exact status names before enabling branch protection. A future docs-only PR should trigger unit checks as expected.\n\n## Explicit scope
+**Verification checklist:** confirm `unit (ubuntu-latest)` and `unit (windows-latest)` both run for this PR; verify current portable EXE behavior is unchanged; inspect exact status names before enabling branch protection. A future docs-only PR should trigger unit checks as expected.
+
+## Explicit scope
 
 No application runtime, GUI, telemetry, replay data, database schemas, profile formats, binaries, version numbers, signed assets, releases or tags are changed in this PR. Performance improvements are **not claimed** without before/after data. Keep #34 OPEN until the evidence-based audit is complete.
