@@ -1,3 +1,5 @@
+> **ТЕКУЩИЙ ПЕРЕХОД К НОВЫМ ФИЧАМ — 15.12.2026:** [Architecture Foundation Freeze](docs/ARCHITECTURE_FOUNDATION_FREEZE_20261215.md) определяет границы UI/LIVE/Replay/Analytics/Launcher и даёт **GO для разработки G4/G5**, но не для выпуска 1.0. Этапы аудита [#34](https://github.com/OldDubcev/AI-Race-Engineer/issues/34), P0 достоверности [#93](https://github.com/OldDubcev/AI-Race-Engineer/issues/93) и cleanup production `*_090` в [#88](https://github.com/OldDubcev/AI-Race-Engineer/issues/88) остаются отдельными обязательствами по применимым gates. Это статусный документ, не изменение расписания или номеров релизов.
+
 > **ДЕЙСТВУЮЩАЯ ПОЛИТИКА — 15.12.2026:** утверждён переход от монолитной 0.9.0 к компактной 0.9.0 и последующим 0.9.x. Актуальные правила, границы и реестр устаревших утверждений: **[DEVELOPMENT_AND_RELEASE_POLICY.md](docs/DEVELOPMENT_AND_RELEASE_POLICY.md)**. Исторические планы/QA-блоки ниже сохраняются как свидетельства, но не определяют новый release scope. Не merge/release без parity и приёмки.
 
 ---
