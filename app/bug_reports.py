@@ -34,7 +34,7 @@ class ReportError(ValueError):
 def data_folder(base=None):
     if base is not None:
         return pathlib.Path(base)
-    return pathlib.Path(os.environ.get('LOCALAPPDATA', str(pathlib.Path.home()))) / 'AI Race Engineer' / 'Data' / 'feedback'
+    # The 0.9 bootstrap provides an explicit, isolated root. The default\n    # path for 0.8.4 remains unchanged when no override is configured.\n    if os.environ.get('ARE_DATA_ROOT'):\n        return pathlib.Path(os.environ['ARE_DATA_ROOT']) / 'feedback'\n    return pathlib.Path(os.environ.get('LOCALAPPDATA', str(pathlib.Path.home()))) / 'AI Race Engineer' / 'Data' / 'feedback'
 
 
 def _text(value, label, maximum):
