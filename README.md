@@ -1050,3 +1050,26 @@ The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a de
 ### ARE 0.9 · UDP → Replay Studio integration QA (unreleased)
 
 `tests/test_090_udp_to_replay_studio_integration.py` exercises a localhost F1 25 UDP race without a PS5: the single `ProductionLive090` receiver writes a profile-owned `.pending` SQLite, verifies a LIVE telemetry snapshot and the CHQF/SEND/FinalClassification terminal evidence, promotes the completed archive into the profile Replay library, then opens it through the real `ReplayAccessGuard` and `CleanReplayTransport090` background worker and seeks in game time. It checks profile ownership and SQLite snapshots; it does not claim to validate Tk rendering or real-console terminal-event fidelity. Production v0.8.4 remains unchanged.
+
+
+### ARE 0.9 Windows candidate: manual QA package (not a release)
+
+After the **ARE 0.9 Candidate Frozen Smoke** workflow succeeds, download its
+`AI-Race-Engineer-0.9.0-Windows-Candidate-Unsigned` artifact from the GitHub
+Actions run, extract the entire ZIP into a separate directory, and run
+`AI Race Engineer 0.9 Candidate.exe` inside the extracted folder. Keep the
+`_internal` directory beside the EXE; this is a portable PyInstaller
+**onedir** build, **not an installer**, and is **unsigned**. Do not overwrite
+the installed v0.8.4 app or point the Launcher at this executable. Windows
+may warn about an unsigned binary; only run a package downloaded from the
+expected repository Actions run.
+
+The candidate stores its own profiles and recordings under
+`%LOCALAPPDATA%\\AI Race Engineer 0.9\\AI Race Engineer\\Data`, separately
+from v0.8.4. No automatic migration occurs. The frozen smoke verifies
+startup, imports, UI navigation, isolated profiles, and offline host
+initialization. It **does not** prove a real F1 25 race emits the terminal
+packets needed to publish a recording from `.pending`; that remains a
+manual release-blocking QA case. Test LIVE RACE, complete a race through the
+results screen, verify a completed Replay recording, and reopen it. Do not
+publish v0.9.0 until that real-console check passes.
