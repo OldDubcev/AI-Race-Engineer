@@ -53,7 +53,13 @@ def main(argv=None):
     if destination.is_symlink() or any(p.is_symlink() for p in destination.parents):
         raise RuntimeError("Unsafe profile data directory")
 
-    # Existing signed 0.8.4 modules derive their paths from LOCALAPPDATA.\n    # Scope the override to this unreleased candidate process only; do not\n    # change their bytes or 0.8.4 version.json hashes. This is a temporary\n    # bootstrap contract, not a migration of installed data.\n    os.environ["LOCALAPPDATA"] = str(destination.parent.parent)\n\n    import tkinter as tk
+    # Existing signed 0.8.4 modules derive their paths from LOCALAPPDATA.
+    # Scope the override to this unreleased candidate process only; do not
+    # change their bytes or 0.8.4 version.json hashes. This is a temporary
+    # bootstrap contract, not a migration of installed data.
+    os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
+
+    import tkinter as tk
     from tkinter import messagebox
     from profiles import ProfileError, ProfileStore
     from ui.onboarding import choose_profile
