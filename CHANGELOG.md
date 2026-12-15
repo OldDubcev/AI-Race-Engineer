@@ -1,3 +1,13 @@
+## Planned Launcher maintenance — same-version signed legacy manager repair (#39; unreleased)
+
+- Fixed existing frozen Launcher host legacy repair attempting `v0.8.4` app update even when installed app was already 0.8.4 or newer (normal updater correctly rejects same-version or downgrade).
+- Signed same-version manager-only repair now leaves app key, user Data and recordings unchanged, with exclusive lock, backups, rollback on healthcheck failure and strict Ed25519 verification.
+- Tests cover signed fixture, bad signature, rollback, old-app upgrade and new-app no-downgrade. See [details](docs/ARE_091_LAUNCHER_LEGACY_REPAIR.md).
+- No published Launcher binary or ARE 0.9.1 release.
+
+---
+
+
 ## Planned Launcher maintenance for ARE 0.9.1 — BUGARE #14/#37/#39/#51 (unreleased)
 
 - Improved **desktop shortcut repair**: current frozen launcher EXE target, explicit Windows `.lnk` icon resource, working directory, saved-target verification and hidden PowerShell process (CREATE_NO_WINDOW). Does not silently rewrite existing shortcuts or touch profiles.

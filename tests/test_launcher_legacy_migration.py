@@ -92,6 +92,8 @@ class LauncherMigrationTests(unittest.TestCase):
         archive.write_bytes(b'disposable test bundle')
         manifest = self.base / 'manifest.json'
         manifest.write_text('{}')
+        (self.base/'versions'/('a'*20)).mkdir(parents=True)
+        (self.base/'versions'/('a'*20)/'version.json').write_text('{\"version\":\"0.8.3\"}',encoding='utf-8')
         events = []
 
         def validate(*args):
@@ -110,12 +112,87 @@ class LauncherMigrationTests(unittest.TestCase):
              mock.patch.object(host, 'packaged_source', return_value=trust), \
              mock.patch.object(update_center, 'stage_download', return_value=(archive, manifest)), \
              mock.patch.object(update_crypto, 'validate_bundle', side_effect=validate), \
+             mock.patch.object(update_worker, 'verify_present', return_value='a'*20), \
              mock.patch.object(update_worker, 'apply', side_effect=install):
             host._repair_legacy_manager()
         self.assertEqual(events, ['signed-verify', 'install'])
         self.assertEqual(host._installed_manager_version(), (1, 8, 0))
         self.assertEqual(self.active.read_text(), 'a' * 20)  # Test mock does not activate.
         self.assertEqual(self.recording.read_bytes(), b'NEVER TOUCH RACE RECORDINGS')
+
+
+    def test_current_app_084_repairs_manager_without_installing_app_again(self):
+        import update_center
+        import update_crypto
+        import update_worker
+        key=b'z'*32
+        trust=self.base/'update_trust.json'
+        trust.write_text(json.dumps({'primary':base64.b64encode(key).decode()}))
+        old_key='a'*20
+        folder=self.base/'versions'/old_key
+        folder.mkdir(parents=True)
+        (folder/'version.json').write_text('{"version":"0.8.4"}')
+        archive=self.base/'bundle.zip'
+        archive.write_bytes(b'fake verified bundle')
+        manifest=self.base/'manifest.json'
+        manifest.write_bytes(b'{}')
+        calls=[]
+
+        def repair(base,pkg,mf,tag):
+            self.assertEqual(tag,'v0.8.4')
+            self.assertEqual(base,self.base)
+            self.assertEqual((self.base/'active-version.txt').read_text(),old_key)
+            self.assertEqual(self.recording.read_bytes(),b'NEVER TOUCH RACE RECORDINGS')
+            self.manager.write_text("LAUNCHER_VERSION='1.8.0'\n",encoding='utf-8')
+            calls.append('manager-only')
+
+        with mock.patch.object(host.tk,'Tk',return_value=_FakeWindow()), \
+             mock.patch.object(host.messagebox,'askyesno',return_value=True), \
+             mock.patch.object(host,'packaged_source',return_value=trust), \
+             mock.patch.object(update_worker,'verify_present',return_value=old_key), \
+             mock.patch.object(update_center,'stage_download',return_value=(archive,manifest)) as dl, \
+             mock.patch.object(update_crypto,'validate_bundle',return_value={'signed':{}}), \
+             mock.patch.object(update_worker,'apply',side_effect=AssertionError('same-version app reinstall')) as app, \
+             mock.patch.object(update_worker,'repair_manager_only',side_effect=repair):
+            host._repair_legacy_manager()
+        dl.assert_called_once_with('v0.8.4',self.base)
+        app.assert_not_called()
+        self.assertEqual(calls,['manager-only'])
+        self.assertEqual(self.recording.read_bytes(),b'NEVER TOUCH RACE RECORDINGS')
+
+    def test_newer_app_090_must_never_downgrade_for_manager_repair(self):
+        import update_center
+        import update_crypto
+        import update_worker
+        key=b'z'*32
+        trust=self.base/'update_trust.json'
+        trust.write_text(json.dumps({'primary':base64.b64encode(key).decode()}))
+        old_key='a'*20
+        folder=self.base/'versions'/old_key
+        folder.mkdir(parents=True)
+        (folder/'version.json').write_text('{"version":"0.9.0"}')
+        archive=self.base/'bundle.zip'
+        archive.write_bytes(b'signed fixture')
+        manifest=self.base/'manifest.json'
+        manifest.write_bytes(b'{}')
+        seen=[]
+        def repair(base,pkg,mf,tag):
+            seen.append(tag)
+            self.manager.write_text("LAUNCHER_VERSION='1.8.0'\n",encoding='utf-8')
+        with mock.patch.object(host.tk,'Tk',return_value=_FakeWindow()), \
+             mock.patch.object(host.messagebox,'askyesno',return_value=True), \
+             mock.patch.object(host,'packaged_source',return_value=trust), \
+             mock.patch.object(update_worker,'verify_present',return_value=old_key), \
+             mock.patch.object(update_center,'stage_download',return_value=(archive,manifest)) as dl, \
+             mock.patch.object(update_crypto,'validate_bundle',return_value={'signed':{}}), \
+             mock.patch.object(update_worker,'apply',side_effect=AssertionError('downgrade')) as app, \
+             mock.patch.object(update_worker,'repair_manager_only',side_effect=repair):
+            host._repair_legacy_manager()
+        dl.assert_called_once_with('v0.9.0',self.base)
+        app.assert_not_called()
+        self.assertEqual(seen,['v0.9.0'])
+        self.assertEqual(self.active.read_text(),old_key)
+        self.assertEqual(self.recording.read_bytes(),b'NEVER TOUCH RACE RECORDINGS')
 
 
 if __name__ == '__main__':
