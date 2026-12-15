@@ -109,3 +109,24 @@ compatibility with the published v0.8.4 update worker, but **does not**
 replace this required real production-signed Windows check. Neither these
 checks nor the planned publication job have yet confirmed a release without
 a successful Actions run: acceptance must reference the actual CI result.
+
+
+## Owner-approved integration and conditional one-shot publication
+
+The nine compact core gates now have a concrete, source-linked acceptance
+record \`docs/ARE_090_RELEASE_ACCEPTANCE.json\`. Its signed-update evidence
+clearly distinguishes the successful **test-key** v0.8.4 updater integration
+smoke from the not-yet-executed **production** signature.
+
+The production release workflow triggers on a reviewed **push to main
+containing the acceptance record**, or an explicit manual workflow_dispatch.
+All jobs refuse to publish if acceptance is missing/incorrect, source hashes
+change, notes are incomplete, the production Ed25519 secret is invalid, the
+real Windows production EXE fails smoke, or the real production-signed upgrade
+and rollback job fails. The signed-install job must complete successfully
+BEFORE the publish job. The existing \`v0.9.0\` release cannot be overwritten.
+
+The source of the approved acceptance is the owner's 28/28 Windows/PS5 QA
+plus green Linux/Windows unit, Windows QA, independent frozen published
+Launcher smoke and actual old v0.8.4 updater test-key signed install/rollback.
+No fake production signature or retrospective green job has been claimed.

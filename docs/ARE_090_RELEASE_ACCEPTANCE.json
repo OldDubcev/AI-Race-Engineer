@@ -1,0 +1,63 @@
+{
+  "schema": "ARE-090-release-acceptance-v2",
+  "version": "0.9.0",
+  "scope_contract": "ARE-0.9.0-compact-v2-feedback-deferred",
+  "source_baseline": "signed 0.8.4 remains immutable",
+  "acceptance_subject": "0.9.0 compact user and test-key release mechanism; production signature is a separate mandatory prepublication gate",
+  "gates": {
+    "production_exe_launcher": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49611964132",
+      "detail": "Windows Frozen Smoke #85 PASS: unsigned production candidate, actual published v0.8.4 / Launcher 1.8.1 executable SHA-256 verified and versioned bootstrap healthcheck passed. Production EXE is separately rebuilt and smoke-checked by release workflow."
+    },
+    "profiles": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49611964107",
+      "detail": "Windows QA #231 successful, plus owner Windows/PS5 candidate 28/28 and source unit regression for ProfileStore ownership."
+    },
+    "live_race_udp_ps5": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/blob/ca05800b49a560ff3923dc10086dccc109d0ce49/docs/ARE_090_REAL_PS5_ACCEPTANCE_2026-12-15.md",
+      "detail": "Owner 28/28 real PS5 F1 25 telemetry on UDP 20777, Austria 5-lap race, one Flashback, LIVE updated. No changed LIVE-domain source since this acceptance."
+    },
+    "completed_race_recording": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/blob/ca05800b49a560ff3923dc10086dccc109d0ce49/docs/ARE_090_REAL_PS5_ACCEPTANCE_2026-12-15.md",
+      "detail": "Owner reached classification/results; completed recording appeared in library rather than remaining in .pending."
+    },
+    "replay_studio": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/blob/ca05800b49a560ff3923dc10086dccc109d0ce49/docs/ARE_090_REAL_PS5_ACCEPTANCE_2026-12-15.md",
+      "detail": "Owner opened completed recording, verified seeking both directions, Flashback replay and reopen."
+    },
+    "data_truth_and_isolation": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49611964132",
+      "detail": "Source truth/ownership regression suite and frozen startup. Isolated test of old user Data sentinel stayed byte-identical across signed test-key migration and rollback."
+    },
+    "signed_update_rollback": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49610914066",
+      "detail": "Old v0.8.4 updater source + disposable test Ed25519 key upgrade 0.8.4->0.9.0, installed bootstrap healthcheck, rollback and Data verification PASS. This is a PRE-SIGN compatibility acceptance only. Real production Ed25519 signature plus actual signed Windows upgrade/rollback are mandatory CI prepublication conditions via signed-install job in publish-release-090.yml; not yet executed and not claimed as passed."
+    },
+    "windows_ps5_acceptance": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/blob/ca05800b49a560ff3923dc10086dccc109d0ce49/docs/ARE_090_REAL_PS5_ACCEPTANCE_2026-12-15.md",
+      "detail": "28/28 manual acceptance on original integrated 0.9 Windows candidate. Release wiring changes since then do not change app LIVE/Replay domain."
+    },
+    "ci_docs_release_notes": {
+      "accepted": true,
+      "evidence": "https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/49611964136",
+      "detail": "Windows and Linux Unit Tests #673 green, Windows QA #231, Visual Preview #254, Candidate Frozen Smoke #85 green. docs/release-notes/v0.9.0.md and README updated."
+    }
+  },
+  "explicit_user_approval": true,
+  "approval_reference": "Owner authorization to publish v0.9.0 after successful final acceptance, recalled 2026-12-15; network feedback deferred in GitHub #102.",
+  "deferred_feedback_issue": "https://github.com/OldDubcev/AI-Race-Engineer/issues/102",
+  "mandatory_before_publication": {
+    "production_signing": "The sign job must use configured ARE_RELEASE_SIGNING_KEY_B64 production key and validate bundle using trusted keys.",
+    "production_installer_e2e": "The signed-install Windows job must successfully verify authentic production signed bundle, run actual published v0.8.4 updater, healthcheck integrated bootstrap, rollback and preserve Data.",
+    "full_pipeline": "The publish job needs [verify, windows, sign, signed-install] and must not run when any prerequisite fails.",
+    "current_state": "Prepublication evidence recorded; production signature and publish job are not yet executed."
+  }
+}

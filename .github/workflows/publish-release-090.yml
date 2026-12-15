@@ -1,6 +1,13 @@
-name: Publish approved ARE 0.9.0 (manual signed release)
+name: Publish approved ARE 0.9.0 (signed release)
+# Automatic one-shot release only on reviewed acceptance landing in main.
+# This workflow cannot ship without 9 owner gates and ALL required Windows,
+# Linux, production signature and actual signed upgrade + rollback checks.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "docs/ARE_090_RELEASE_ACCEPTANCE.json"
 
 permissions:
   contents: read

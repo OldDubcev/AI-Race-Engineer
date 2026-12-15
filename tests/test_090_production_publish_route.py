@@ -13,11 +13,15 @@ SPEC.loader.exec_module(module)
 
 
 class ProductionReleaseRouteTests(unittest.TestCase):
-    def test_baseline_084_never_passes_090_publication(self):
-        # The original signed 0.8.4 metadata stays immutable.
-        # Staged 0.9 manifest cannot bypass missing owner evidence.
-        with self.assertRaisesRegex(RuntimeError, "missing compact production acceptance"):
-            module.verify_release_source(ROOT)
+    def test_approved_090_stages_from_immutable_084_baseline(self):
+        # Signed historical metadata remains intact; stage only the new
+        # reviewed release manifest and accept precisely documented gates.
+        baseline=(ROOT / "app" / "version.json").read_bytes()
+        meta=module.verify_release_source(ROOT)
+        self.assertEqual(meta["version"],"0.9.0")
+        self.assertEqual(meta["launcher_entry"],"race.py")
+        self.assertIn("production_bootstrap_090.py",meta["sha256"])
+        self.assertEqual((ROOT / "app" / "version.json").read_bytes(),baseline)
 
     def test_builder_uses_production_entry_and_acceptance(self):
         source = (ROOT / "ci" / "build_windows_release_090.py").read_text("utf-8")
@@ -42,7 +46,9 @@ class ProductionReleaseRouteTests(unittest.TestCase):
         old = (ROOT / ".github" / "workflows" /
                "publish-release.yml").read_text("utf-8")
         self.assertIn("workflow_dispatch:", new)
-        self.assertNotIn("on:\n  push:", new)
+        self.assertIn("on:\n  workflow_dispatch:\n  push:", new)
+        self.assertIn("branches: [main]", new)
+        self.assertIn('docs/ARE_090_RELEASE_ACCEPTANCE.json', new)
         self.assertIn("python ci/preflight_release_090.py", new)
         self.assertIn("python ci/build_windows_release_090.py", new)
         self.assertIn("python ci/build_release.py", new)
