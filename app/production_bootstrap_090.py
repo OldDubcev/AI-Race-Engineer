@@ -135,7 +135,7 @@ def main(argv=None):
 
     if args.probe_startup_imports:
         from profiles import ProfileStore
-        from ui.onboarding import choose_profile
+        from ui.onboarding_091 import choose_profile
         from ui.qa_theme_090 import configure_qa_theme
         from g1_integrated_host_090 import G1IntegratedHost090
         if not all((ProfileStore, choose_profile, configure_qa_theme, G1IntegratedHost090)):
@@ -156,7 +156,7 @@ def main(argv=None):
     import tkinter as tk
     from tkinter import messagebox
     from profiles import ProfileError, ProfileStore
-    from ui.onboarding import choose_profile
+    from ui.onboarding_091 import choose_profile
     from ui.qa_theme_090 import configure_qa_theme
     from g1_integrated_host_090 import G1IntegratedHost090
 

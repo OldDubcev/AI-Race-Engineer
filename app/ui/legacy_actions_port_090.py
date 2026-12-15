@@ -8,7 +8,7 @@ not a replacement for app/race.py.
 """
 from tkinter import messagebox
 
-from ui.onboarding import choose_profile
+from ui.onboarding_091 import choose_profile
 from ui.bug_report import show_report_dialog
 
 
