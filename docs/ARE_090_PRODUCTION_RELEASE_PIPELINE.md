@@ -26,7 +26,7 @@ v0.8.4**. Production v0.8.4 and Launcher 1.8.1 remain intact.
 ## Outstanding conditions — no premature acceptance
 The branch currently retains \`app/version.json\` for signed v0.8.4. Do NOT
 write v0.9.0 metadata or claim completion until the owner-approved compact
-scope has evidence for production profiles, feedback, PS5 LIVE, recording,
+scope has evidence for production profiles, PS5 LIVE, recording,
 minimal Replay, signed Launcher install and rollback, Windows acceptance,
 CI and source ownership. Only then create reviewed metadata, release notes
 and \`docs/ARE_090_RELEASE_ACCEPTANCE.json\` from real evidence.
@@ -34,3 +34,14 @@ and \`docs/ARE_090_RELEASE_ACCEPTANCE.json\` from real evidence.
 The 28/28 real PS5 pass certifies the prior isolated QA candidate, not the
 newly assembled signed application package. Existing user data and the
 Bahrain recording must not be silently migrated or deleted.
+
+## Feedback decision for 0.9.0 (15 Dec 2026)
+
+Owner explicitly deferred private feedback delivery until after 0.9.0:
+[Issue #102](https://github.com/OldDubcev/AI-Race-Engineer/issues/102).
+Release contract is now `ARE-0.9.0-compact-v2-feedback-deferred`; nine
+core gates are mandatory. The 0.9 process must refuse transmitting any
+report or attachment to the public repository, while local offline report
+storage remains usable. No feedback network acceptance evidence is required
+for publication, and no document may claim remote feedback works.
+All other signed-release and Windows/PS5 acceptance requirements remain.

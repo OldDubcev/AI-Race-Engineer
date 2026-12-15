@@ -36,6 +36,28 @@ class ReleaseSafetyTests(unittest.TestCase):
     def write(self, data):
         self.path.write_text(json.dumps(data), encoding="utf-8")
 
+    def test_feedback_deferred_but_core_release_guards_still_mandatory(self):
+        self.assertNotIn("feedback", guard.GATES)
+        self.assertEqual(len(guard.GATES), 9)
+        self.assertIn("feedback-deferred", guard.CONTRACT)
+        self.meta["sha256"] = {name: "placeholder"
+                               for name in guard.REQUIRED_MODULES}
+        doc = self.acceptance()
+        self.assertNotIn("feedback", doc["gates"])
+        self.write(doc)
+        guard.assert_release_ready(self.root, self.meta)
+        # Old acceptance contracts or incomplete PS5/rollback evidence cannot
+        # bypass release safety after the owner has deferred feedback.
+        doc["scope_contract"] = "ARE-0.9.0-compact-v1"
+        self.write(doc)
+        with self.assertRaisesRegex(RuntimeError, "incorrect release scope"):
+            guard.assert_release_ready(self.root, self.meta)
+        doc["scope_contract"] = guard.CONTRACT
+        doc["gates"]["signed_update_rollback"]["accepted"] = False
+        self.write(doc)
+        with self.assertRaisesRegex(RuntimeError, "signed_update_rollback"):
+            guard.assert_release_ready(self.root, self.meta)
+
     def test_existing_stable_084_is_not_blocked(self):
         guard.assert_release_ready(self.root, {"version": "0.8.4"})
 

@@ -7,11 +7,13 @@ import json
 from pathlib import Path
 import re
 
-CONTRACT = "ARE-0.9.0-compact-v1"
+CONTRACT = "ARE-0.9.0-compact-v2-feedback-deferred"
+# Only confirmed core release functions block 0.9.0. Private feedback
+# delivery is deferred to GitHub issue #102 by the product owner.
+# Retain the local-only UI / no-public-upload safety fix and tests.
 GATES = (
     "production_exe_launcher",
     "profiles",
-    "feedback",
     "live_race_udp_ps5",
     "completed_race_recording",
     "replay_studio",
