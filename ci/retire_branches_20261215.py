@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 REPO = "OldDubcev/AI-Race-Engineer"
 MANIFEST = Path(__file__).resolve().parents[1] / "docs" / "maintenance" / "BRANCH_RETIREMENT_2026-12-15.json"
-MAINTENANCE_BRANCH = "maintenance/retire-obsolete-branches-20261215"
+MAINTENANCE_BRANCH = "maintenance/retire-obsolete-branches-v2-20261215"
 HEADERS = {
     "Accept": "application/vnd.github+json",
     "Authorization": "Bearer " + os.environ.get("GH_TOKEN", ""),
@@ -39,7 +39,9 @@ def api(path, method="GET"):
 
 
 def repopath(suffix):
-    return f"/repos/{REPO}/{suffix}"
+    # GitHub REST repository root must NOT end with a slash: /repos/o/r/
+    # is not the same endpoint as /repos/o/r and may return HTTP 404.
+    return f"/repos/{REPO}" + ("/" + suffix if suffix else "")
 
 
 def branch(name):
@@ -79,7 +81,7 @@ def main():
 
     entries = data.get("retire", [])
     keep = set(data.get("preserve", []))
-    if (len(entries) != 38 or data.get("expected_deletions") != 38 or
+    if (len(entries) != 39 or data.get("expected_deletions") != 39 or
         len(keep) != 18 or "main" not in keep or
         "feedback-attachments" not in keep or
         "ci/limit-wasteful-windows-pr-builds" not in keep or
@@ -102,7 +104,7 @@ def main():
     if set(names) & active or not active.issubset(keep):
         raise RuntimeError("Branch is still an open PR head/base, or PR changed")
 
-    # Ensure only the expected 38 candidates, 18 preservation refs, and this
+    # Ensure only the expected 39 candidates, 18 preservation refs, and this
     # temporary maintenance PR branch exist. Unexpected branches fail closed.
     existing = api(repopath("branches?per_page=100"))
     if len(existing) == 100:
@@ -138,7 +140,7 @@ def main():
         if proof == "ancestor":
             if entry.get("archive_branch") != data["archive_branch"] or not compare_ancestor(sha, data["archive_sha"]):
                 raise RuntimeError("Unarchived unique commits: " + name)
-        elif proof in ("merged_pr", "superseded_pr"):
+        elif proof in ("merged_pr", "superseded_pr", "superseded_maintenance"):
             pr = api(repopath(f"pulls/{entry['pr']}"))
             if (pr["head"]["ref"] != name or pr["head"]["sha"] != sha or
                 pr.get("state") != "closed"):
@@ -146,13 +148,22 @@ def main():
             if proof == "merged_pr":
                 if not pr.get("merged_at"):
                     raise RuntimeError("PR was never merged: " + name)
-            else:
+            elif proof == "superseded_pr":
                 if pr.get("merged_at") or entry.get("pr") != 103 or entry.get("issue") != 104:
                     raise RuntimeError("Superseded PR evidence changed: " + name)
                 issue = api(repopath("issues/104"))
                 release = api(repopath("releases/tags/launcher-v1.8.2"))
                 if issue.get("state") != "closed" or release.get("draft") or release.get("tag_name") != entry.get("release"):
                     raise RuntimeError("Replacement Launcher release not confirmed")
+            else:
+                # The first cleanup attempt was merged but its job failed
+                # BEFORE any DELETE. Its conflicting follow-up PR #107
+                # was CLOSED without merge; exact source patch now lands
+                # through this new, clean, reviewed PR from current main.
+                if (entry.get("pr") != 107 or name !=
+                        "maintenance/retire-obsolete-branches-20261215" or
+                        pr.get("merged_at")):
+                    raise RuntimeError("Superseded cleanup branch changed")
         else:
             raise RuntimeError("Unrecognized retirement proof type: " + proof)
         validated.append((name, sha))
@@ -179,7 +190,7 @@ def main():
     remaining_names = {b["name"] for b in remaining}
     if remaining_names != keep:
         raise RuntimeError("Post-delete branch set mismatch: " + repr(sorted(remaining_names)))
-    print("ARE_BRANCH_RETIREMENT_COMPLETE deleted=38 preserved=18 main_untouched=true")
+    print("ARE_BRANCH_RETIREMENT_COMPLETE deleted=39 preserved=18 main_untouched=true")
 
 
 if __name__ == "__main__":
