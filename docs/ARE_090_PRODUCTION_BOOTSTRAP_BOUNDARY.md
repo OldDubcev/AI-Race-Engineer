@@ -1,0 +1,20 @@
+# ARE 0.9 candidate bootstrap — границы безопасности (15.12.2026)
+
+**Не релиз. Не устанавливать поверх 0.8.4.** Отдельный `app/production_bootstrap_090.py` — первый production-oriented кандидат без QA toolbar/CLI и без автоматического CI-профиля. Он намеренно отказывается запускаться, пока `app/version.json` содержит 0.8.4. Нельзя менять версию метаданных только ради обхода этого ограничения.
+
+## Почему отдельный модуль
+`app/entrypoint_090.py` и `ci/g2_qa_app_090.py` — проверенные изолированные QA инструменты, требующие QA flags и показывающие QA-markers. Нельзя механически снимать их защиту ради релиза.
+
+## Временный pre-release storage
+`storage.py` при импорте создаёт каталог `LOCALAPPDATA/AI Race Engineer/Data/recordings`. Поэтому кандидат **до импортов** направляет `LOCALAPPDATA` в отдельный корень `%LOCALAPPDATA%/AI Race Engineer 0.9`, а ProfileStore — в `%LOCALAPPDATA%/AI Race Engineer 0.9/AI Race Engineer/Data`. Это сохраняет профиль, отчёты и старый eager storage в одном временном дереве, не трогая установленную 0.8.4. Такая схема — **временная**, не утверждённая политика установки/миграции. Нельзя обещать автоматическое появление старых профилей в 0.9.0.
+
+## Осталось до использования
+- [ ] Определить окончательный installed data root, migration/rollback, backup, launcher ownership; согласовать с владельцем.
+- [ ] Вынести side effect из `storage.py` и сделать явное dependency injection data paths, не меняя старую 0.8.4.
+- [ ] Настроить отдельную Windows PyInstaller production build и проверку состава пакета. QA PyInstaller build **не переименовывать** в релиз.
+- [ ] Уточнить lifecycle LIVE, записи, Replay и обработку ошибок старта/выхода на реальном Windows.
+- [ ] Протестировать UI, профиль, feedback и реальные PS5 пакеты; проверить frozen EXE и Launcher.
+- [ ] Обновить manifest/хэши только после утверждённого состава 0.9.0 и явной приёмки.
+- [ ] Провести Linux/Windows CI. Добавленные тесты `tests/test_production_bootstrap_090.py` проверяют лишь version gate и путь, не интеграцию.
+
+См. [минимальный контракт](ARE_090_MINIMUM_RELEASE_SCOPE.md) и [аудит](ARE_090_PRE_RELEASE_CODE_AUDIT_2026-12-15.md).
