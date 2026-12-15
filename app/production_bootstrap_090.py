@@ -31,7 +31,8 @@ def data_directory(localappdata):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
     parser.add_argument("--probe-imports", action="store_true",
-                        help="Verify frozen runtime imports without opening UI or Data")\n    parser.add_argument("--healthcheck", action="store_true",
+                        help="Verify frozen runtime imports without opening UI or Data")
+    parser.add_argument("--healthcheck", action="store_true",
                         help="Validate production version without creating data")
     parser.add_argument("--port", type=int, default=20777)
     args = parser.parse_args(argv)
