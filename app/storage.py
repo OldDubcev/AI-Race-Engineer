@@ -1,6 +1,6 @@
 import os,pathlib,zipfile,sqlite3,tempfile,shutil
 ROOT=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'/'Data'
-RECORDINGS=ROOT/'recordings'; RECORDINGS.mkdir(parents=True,exist_ok=True)
+RECORDINGS=ROOT/'recordings'  # Lazy: importing storage must not mutate user Data.
 def export_profile(path):
  with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
   for p in RECORDINGS.glob('*.sqlite'):
@@ -20,6 +20,8 @@ def import_profile(path):
     if db.execute('pragma quick_check').fetchone()[0]!='ok':raise ValueError('Повреждённая база')
     db.execute('select t,state from snapshots limit 1');db.execute('select t,b from packets limit 1')
    staged.append(q)
+  if staged:
+   RECORDINGS.mkdir(parents=True,exist_ok=True)
   for q in staged:
    dest=RECORDINGS/q.name
    if not dest.exists():shutil.copy2(q,dest);count+=1
