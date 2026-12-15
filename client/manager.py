@@ -6,6 +6,10 @@ LAUNCHER_VERSION='1.8.0'  # UI/updater source version, independent of F1 app Sem
 BASE=pathlib.Path(os.environ.get('LOCALAPPDATA',str(pathlib.Path.home())))/'AI Race Engineer'
 LIB=BASE/'versions'; DATA=BASE/'Data'; ACTIVE=BASE/'active-version.txt'
 def digest(b): return hashlib.sha256(b).hexdigest()
+
+def hidden_child_flags():
+    """Never flash a console from a windowed Launcher on Windows."""
+    return getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0
 def safe_legacy_member(n):
     return isinstance(n,str) and 1<=len(n)<=120 and pathlib.Path(n).name==n and all(x not in n for x in ('/', '\\', '..', ':', '\x00'))
 def add(files,version,legacy=False):
@@ -59,8 +63,10 @@ def launch(key):
     log('Запуск '+m['version'])
     if getattr(sys,'frozen',False):
         env['ARE_LAUNCHER_BASE']=str(BASE)
-        return subprocess.call([sys.executable,'--run-version',key],cwd=work,env=env)
-    return subprocess.call([sys.executable,str(work/m['entry'])],cwd=work,env=env)
+        return subprocess.call([sys.executable,'--run-version',key],cwd=work,env=env,
+                               creationflags=hidden_child_flags())
+    return subprocess.call([sys.executable,str(work/m['entry'])],cwd=work,env=env,
+                           creationflags=hidden_child_flags())
 
 def schema(key):
     p=LIB/key; m=verify(p)
@@ -206,7 +212,7 @@ def main():
         command=([sys.executable,'--update-worker',*map(str,args)]
                  if getattr(sys,'frozen',False)
                  else [sys.executable,str(worker),*map(str,args)])
-        subprocess.Popen(command,cwd=BASE)
+        subprocess.Popen(command,cwd=BASE,creationflags=hidden_child_flags())
         shutdown()  # Releases manager.lock; independent worker performs the swap.
     available={'release':None}
     def poll_online():
