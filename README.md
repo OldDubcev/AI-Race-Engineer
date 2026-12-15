@@ -1029,3 +1029,5 @@ The optional OpenAI API / cloud or hybrid mode is **post-v1.0** only, never a de
 
 
 Для отдельной проверки настоящего неподписанного EXE предусмотрен workflow `.github/workflows/are-090-candidate-smoke.yml`: Windows PyInstaller onedir + `--healthcheck` с таймаутом 40 секунд и проверкой отсутствия записи в пользовательские Data. Это не проверка LIVE-потока или полноценной установки Launcher; релиз остаётся заблокирован.
+
+Дополнительно frozen smoke запускает `--probe-imports`: проверяет импорт Tkinter, Pillow, протокола LIVE и записи гонки без открытия окна, UDP-сокета или создания каталогов Data. Полноценный UI smoke и испытание записи гонки остаются отдельными воротами качества.
