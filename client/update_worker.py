@@ -18,6 +18,10 @@ from update_crypto import validate_bundle,load_trusted_keys,UpdateError,safe_app
 
 def digest(x):return hashlib.sha256(x).hexdigest()
 
+def hidden_child_flags():
+    """Never flash a console from a windowed Launcher on Windows."""
+    return getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0
+
 def atomic_write(path,data):
     path=pathlib.Path(path); path.parent.mkdir(parents=True,exist_ok=True)
     tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
@@ -128,7 +132,8 @@ def prepare_new_version(base,verified,tag):
 def selftest_manager(base):
     command=([sys.executable,'--manager-healthcheck'] if getattr(sys,'frozen',False)
              else [sys.executable,str(base/'manager.py'),'--healthcheck'])
-    r=subprocess.run(command,cwd=base,capture_output=True,timeout=25)
+    r=subprocess.run(command,cwd=base,capture_output=True,timeout=25,
+                     creationflags=hidden_child_flags())
     if r.returncode:raise UpdateError('Обновлённый менеджер не прошёл контроль запуска')
 
 
@@ -254,7 +259,7 @@ def run():
         try:
             command=([sys.executable] if getattr(sys,'frozen',False)
                      else [sys.executable,str(base/'manager.py')])
-            subprocess.Popen(command,cwd=base)
+            subprocess.Popen(command,cwd=base,creationflags=hidden_child_flags())
         except Exception:pass
     return 0
 

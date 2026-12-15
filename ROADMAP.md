@@ -1,3 +1,5 @@
+> **Launcher #14 maintenance:** проверить все дочерние процессы (gh, PowerShell, app, worker, selftest, relaunch) с `CREATE_NO_WINDOW`, а затем real Windows process trace на новой версии Launcher. [Документ и QA](docs/ARE_091_LAUNCHER_CONSOLE_WORKERS.md).
+
 > **BUGARE #39 / maintenance:** при старом менеджере v1.7 и уже установленной ARE 0.8.4/0.9.0 загружать соответствующий **подписанный** bundle только для восстановления менеджера, не запускать downgrade приложения. [Контракт QA](docs/ARE_091_LAUNCHER_LEGACY_REPAIR.md).
 
 > **Launcher bugs #14/#37/#39/#51 для 0.9.1:** [техническая ревизия и план Windows QA](docs/ARE_091_LAUNCHER_BUG_AUDIT_20261216.md). Проверка 1.8.2 как установленного продукта, явное исправление ярлыка/PowerShell в новом подписанном менеджере; не закрывать сбои startup/icon/legacy upgrade без реального PASS и не переупаковывать launcher-v1.8.2.
