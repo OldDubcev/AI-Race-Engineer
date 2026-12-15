@@ -87,7 +87,12 @@ def _run_manager(args):
     return _execute(path,args)
 
 
-def _run_version(key, healthcheck=False, probe=None):
+def _run_version(key, healthcheck=False):
+    """Preserve historical Launcher 1.8.x entrypoint compatibility."""
+    return _run_version_core(key,healthcheck=healthcheck)
+
+
+def _run_version_core(key, healthcheck=False, probe=None):
     if not re.fullmatch('[a-f0-9]{20}',key or ''):
         raise RuntimeError('Некорректный ключ версии')
     original_data_root=os.environ.get('LOCALAPPDATA')
@@ -194,8 +199,8 @@ def main():
                 '--healthcheck','--probe-startup-imports','--probe-host',
                 '--probe-ui','--probe-imports','--probe-profiles'))):
         flag=args[2] if len(args)==3 else None
-        return _run_version(args[1],healthcheck=flag=='--healthcheck',
-                            probe=flag if flag!='--healthcheck' else None)
+        return _run_version_core(args[1],healthcheck=flag=='--healthcheck',
+                                 probe=flag if flag!='--healthcheck' else None)
     if args[:1]==['--manager-healthcheck']:
         return _run_manager(['--healthcheck'])
     if args[:1]==['--update-worker']:

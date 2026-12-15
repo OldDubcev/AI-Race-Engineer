@@ -32,6 +32,9 @@ class Launcher182Tests(unittest.TestCase):
         ast.parse(source)
         self.assertIn('argv[-1:-1] = extra',source)
         self.assertIn('from build_windows_launcher import ROOT',source)
+        self.assertIn('verify_assets(ROOT)',source)
+        self.assertIn('verify_race_visuals(ROOT)',source)
+        self.assertIn('str(ROOT / "assets") + os.pathsep + "assets"',source)
 
     def test_launcher_host_probes_are_ci_sandboxed(self):
         src=(ROOT/"client"/"launcher_host.py").read_text("utf-8")

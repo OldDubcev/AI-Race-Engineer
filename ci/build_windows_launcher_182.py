@@ -11,6 +11,7 @@ import subprocess
 
 from build_windows_launcher import ROOT, command as legacy_command
 from windows_version_info import build_version_file
+from ui_assets_manifest_090 import verify_assets, verify_race_visuals
 
 OUT = ROOT / "out" / "windows-launcher-182"
 META = ROOT / "release" / "launcher-182.json"
@@ -45,6 +46,11 @@ def command():
             or baseline.get("version") != "0.8.4"
             or delivery.get("launcher_version") != "1.8.1"):
         raise RuntimeError("Launcher 1.8.2 independent release contract mismatch")
+    # Versioned signed 0.9 source resolves its graphics through the frozen
+    # host's _MEIPASS/assets. Missing PNGs are a release blocker, not a
+    # runtime fallback to untrusted or user-supplied paths.
+    verify_assets(ROOT)
+    verify_race_visuals(ROOT)
     argv = legacy_command()
     version_file = build_version_file(
         OUT / "resources", product="AI Race Engineer",
@@ -63,6 +69,7 @@ def command():
         extra += ["--hidden-import", module]
     for package in REQUIRED_COLLECTIONS:
         extra += ["--collect-submodules", package]
+    extra += ["--add-data", str(ROOT / "assets") + os.pathsep + "assets"]
     argv[-1:-1] = extra
     return argv
 
