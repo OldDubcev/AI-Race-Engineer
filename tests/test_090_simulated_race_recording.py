@@ -38,6 +38,59 @@ def frame(packet_id, *, size, event=None):
 
 
 class SimulatedRaceRecording090Tests(unittest.TestCase):
+    def test_multi_lap_race_preserves_flashback_and_safety_car_packets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProfileStore(Path(directory) / "Data")
+            identity = store.choose(store.create("Smoke Pilot", "Smoke Engineer").profile_id)
+            root = store.recording_dir(identity.profile_id, create=True)
+            stage = root / ".pending"
+            stage.mkdir()
+            sink = RecordingSink090(
+                store=store, identity=identity, archive=Archive(stage),
+                completed_only=True)
+            uid = UID.to_bytes(8, "little").hex()
+            now = 1000.0
+            def send(payload, *, lap=None, clock=None):
+                nonlocal now
+                now += 1.1
+                if clock is not None:
+                    raw = bytearray(payload)
+                    struct.pack_into("<f", raw, 15, clock)
+                    payload = bytes(raw)
+                state = (SimpleNamespace(
+                    status="LIVE", session_uid=uid, player_car_index=0,
+                    data={"speed": 285, "lap": lap}, field={})
+                    if lap is not None else None)
+                return sink.accept(payload, now, snapshot=state)
+
+            send(frame(1, size=926), clock=0.0)
+            send(frame(6, size=1448), lap=1, clock=10.0)
+            send(frame(6, size=1448), lap=2, clock=40.0)
+            flashback = bytearray(frame(3, size=45, event=b"FLBK"))
+            struct.pack_into("<If", flashback, 33, 5, 20.0)
+            send(bytes(flashback), clock=41.0)
+            send(frame(6, size=1448), lap=2, clock=22.0)
+            safety = bytearray(frame(3, size=45, event=b"SCAR"))
+            safety[33] = 1
+            send(bytes(safety), clock=25.0)
+            send(frame(6, size=1448), lap=3, clock=65.0)
+            self.assertEqual(sink.completed_count, 0)
+            send(frame(3, size=45, event=b"CHQF"), clock=80.0)
+            send(frame(3, size=45, event=b"SEND"), clock=81.0)
+            send(frame(8, size=1134), clock=82.0)
+            self.assertEqual(sink.completed_count, 1)
+            saved = list(root.glob("*.sqlite"))
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(list(stage.glob("*.sqlite")), [])
+            with closing(sqlite3.connect(saved[0])) as db:
+                raw_types = [__import__("zlib").decompress(blob)[6]
+                             for (blob,) in db.execute("select b from packets order by rowid")]
+            self.assertIn(3, raw_types)
+            self.assertIn(8, raw_types)
+            self.assertGreaterEqual(raw_types.count(6), 4)
+            self.assertGreaterEqual(len(load(saved[0])), 3)
+            sink.close()
+
     def test_early_exit_does_not_publish_incomplete_race(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ProfileStore(Path(directory) / "Data")
