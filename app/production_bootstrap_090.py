@@ -30,6 +30,8 @@ def data_directory(localappdata):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
+    parser.add_argument("--probe-ui", action="store_true",
+                        help="Mount and destroy LIVE/Overview shell without profiles or UDP")
     parser.add_argument("--probe-imports", action="store_true",
                         help="Verify frozen runtime imports without opening UI or Data")
     parser.add_argument("--healthcheck", action="store_true",
@@ -45,6 +47,22 @@ def main(argv=None):
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
         return 0
+    if args.probe_ui:
+        import tkinter as tk
+        from ui.app_shell_090 import AppShell090
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            shell = AppShell090(root, version="v" + version + " · UI smoke")
+            shell.pack(fill="both", expand=True)
+            root.update_idletasks()
+            keys = tuple(key for key, _ in shell.sections)
+            if not keys or keys[0] != "live_race" or "overview" not in keys:
+                raise RuntimeError("LIVE RACE and Overview navigation missing")
+            print("ARE_090_FROZEN_UI_OK", version)
+            return 0
+        finally:
+            root.destroy()
     if args.probe_imports:
         # Exercise frozen dependency collection without creating a Tk root,
         # importing storage (which writes Data), or binding a UDP socket.
