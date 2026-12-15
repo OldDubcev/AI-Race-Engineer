@@ -30,6 +30,8 @@ def data_directory(localappdata):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
+    parser.add_argument("--probe-profiles", action="store_true",
+                        help="Verify isolated ProfileStore startup without opening UI or UDP")
     parser.add_argument("--probe-ui", action="store_true",
                         help="Mount and destroy LIVE/Overview shell without profiles or UDP")
     parser.add_argument("--probe-imports", action="store_true",
@@ -94,6 +96,16 @@ def main(argv=None):
     # change their bytes or 0.8.4 version.json hashes. This is a temporary
     # bootstrap contract, not a migration of installed data.
     os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
+
+    if args.probe_profiles:
+        from profiles import ProfileStore
+        store = ProfileStore(destination)
+        if store.data_root != destination or not store.db_path.is_file():
+            raise RuntimeError("Candidate profile registry not initialized in isolated Data")
+        if store.list_profiles() is None:
+            raise RuntimeError("Candidate profile registry cannot be read")
+        print("ARE_090_FROZEN_PROFILES_OK", version)
+        return 0
 
     import tkinter as tk
     from tkinter import messagebox
