@@ -30,6 +30,8 @@ def data_directory(localappdata):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
+    parser.add_argument("--probe-startup-imports", action="store_true",
+                        help="Import real production host and onboarding without UI or UDP")
     parser.add_argument("--probe-profiles", action="store_true",
                         help="Verify isolated ProfileStore startup without opening UI or UDP")
     parser.add_argument("--probe-ui", action="store_true",
@@ -96,6 +98,16 @@ def main(argv=None):
     # change their bytes or 0.8.4 version.json hashes. This is a temporary
     # bootstrap contract, not a migration of installed data.
     os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
+
+    if args.probe_startup_imports:
+        from profiles import ProfileStore
+        from ui.onboarding import choose_profile
+        from ui.qa_theme_090 import configure_qa_theme
+        from g1_integrated_host_090 import G1IntegratedHost090
+        if not all((ProfileStore, choose_profile, configure_qa_theme, G1IntegratedHost090)):
+            raise RuntimeError("Candidate startup dependencies missing")
+        print("ARE_090_FROZEN_STARTUP_IMPORTS_OK", version)
+        return 0
 
     if args.probe_profiles:
         from profiles import ProfileStore
