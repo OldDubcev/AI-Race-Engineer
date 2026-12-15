@@ -61,6 +61,14 @@ def command():
         'ui.bug_report',
         'PIL.Image','PIL.ImageGrab','PIL.ImageTk', 'PIL.ImageOps',
         'tkinter.simpledialog',
+        # 0.9 is delivered as verified source and imports these dynamically.
+        # PyInstaller cannot discover imports from future signed updates.
+        'production_bootstrap_090','g1_integrated_host_090',
+        'production_context_090','production_live_090',
+        'recording_sink_090','live_service_090',
+        'live_protocol_090','ui.app_shell_090','ui.live_screens_090',
+        'ui.owned_replay_host_090','ui.legacy_actions_port_090',
+        'ui.qa_theme_090','PIL._tkinter_finder',
     ):
         argv.extend(('--hidden-import',module))
     argv.append(str(ROOT/'client'/'launcher_host.py'))
