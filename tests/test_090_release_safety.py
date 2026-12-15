@@ -32,7 +32,7 @@ class ReleaseSafetyTests(unittest.TestCase):
                "explicit_user_approval": False}
         path = self.root / "docs" / "ARE_090_RELEASE_ACCEPTANCE.json"
         path.write_text(json.dumps(doc), encoding="utf-8")
-        with self.assertRaisesRegex(RuntimeError, "missing parity gates"):
+        with self.assertRaisesRegex(RuntimeError, "incomplete release gates"):
             guard.assert_release_ready(self.root, self.meta)
         doc["gates"] = {name: {"accepted": True, "evidence": ""}
                         for name in guard.GATES}
@@ -55,15 +55,7 @@ class ReleaseSafetyTests(unittest.TestCase):
         path.write_text(json.dumps(doc), encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "production modules"):
             guard.assert_release_ready(self.root, self.meta)
-        self.meta["sha256"] = {name: "placeholder"
-                               for name in (
-                                   "race.py", "profiles.py", "replay.py",
-                                   "strategy.py", "bug_reports.py",
-                                   "ui/bug_report.py",
-                                   "production_context_090.py",
-                                   "ui/legacy_actions_port_090.py",
-                                   "ui/app_shell_090.py")}
-        guard.assert_release_ready(self.root, self.meta)
+        self.meta["sha256"] = {name: "placeholder"\n                               for name in guard.REQUIRED_MEMBERS}\n        guard.assert_release_ready(self.root, self.meta)
 
     def test_acceptance_wrong_version_still_blocks(self):
         path = self.root / "docs" / "ARE_090_RELEASE_ACCEPTANCE.json"
