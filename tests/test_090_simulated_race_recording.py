@@ -11,6 +11,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from profiles import ProfileStore
 from replay import Archive, load
+from replay_clean_090 import load_clean_090
 from recording_sink_090 import RecordingSink090
 
 
@@ -91,7 +92,7 @@ class SimulatedRaceRecording090Tests(unittest.TestCase):
             self.assertGreaterEqual(len(load(saved[0])), 3)
             # Clean Replay must discard snapshots from the abandoned future.
             # The 40-second pre-Flashback lap is invalid after rewind to 20s.
-            clean = load(saved[0], clean=True)
+            clean = load_clean_090(saved[0])
             clocks = [clock for clock, _state in clean]
             self.assertTrue(clocks, "Clean Replay must retain valid timeline")
             self.assertEqual(clocks, sorted(clocks))
