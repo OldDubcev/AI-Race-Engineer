@@ -49,7 +49,7 @@ def command(root=ROOT):
     staged = root / "out" / "windows-090-candidate" / "candidate-metadata"
     staged.mkdir(parents=True, exist_ok=True)
     metadata_file = staged / "version.json"
-    metadata_file.write_text(json.dumps(build_manifest(root / "app"), ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    metadata_file.write_text(json.dumps(build_manifest(root / "app"), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     validate_candidate_metadata(root, metadata_file)
     assets = pyinstaller_preview_asset_args(root)
     return [
