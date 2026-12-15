@@ -20,13 +20,13 @@ class OneTimeBranchRetirementTests(unittest.TestCase):
         d=self.data
         self.assertEqual(d["schema"],"ARE-branch-retirement-2026-12-15-v1")
         self.assertEqual(d["repo"],"OldDubcev/AI-Race-Engineer")
-        self.assertEqual(d["expected_deletions"],38)
-        self.assertEqual(len(d["retire"]),38)
+        self.assertEqual(d["expected_deletions"],39)
+        self.assertEqual(len(d["retire"]),39)
         self.assertEqual(len(d["preserve"]),18)
-        self.assertEqual(len({x["name"] for x in d["retire"]}),38)
+        self.assertEqual(len({x["name"] for x in d["retire"]}),39)
         self.assertEqual(len(set(d["preserve"])),18)
         self.assertEqual({x["proof"] for x in d["retire"]},
-                         {"ancestor","merged_pr","superseded_pr"})
+                         {"ancestor","merged_pr","superseded_pr","superseded_maintenance"})
         critical={
             "main","ci/limit-wasteful-windows-pr-builds",
             "feedback-attachments",

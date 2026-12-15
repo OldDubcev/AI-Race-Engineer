@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   branch-retirement:
-    name: Verify snapshots and retire 38 obsolete refs, preserve 18
+    name: Verify snapshots and retire 39 obsolete refs, preserve 18
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
