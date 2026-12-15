@@ -87,7 +87,7 @@ def _run_manager(args):
     return _execute(path,args)
 
 
-def _run_version(key, healthcheck=False):
+def _run_version(key, healthcheck=False, probe=None):
     if not re.fullmatch('[a-f0-9]{20}',key or ''):
         raise RuntimeError('Некорректный ключ версии')
     original_data_root=os.environ.get('LOCALAPPDATA')
@@ -112,7 +112,17 @@ def _run_version(key, healthcheck=False):
     # executable's PyInstaller import archive. Resolve sibling imports from
     # that verified version directory for the duration of the application.
     # _execute restores sys.path after the app returns.
-    return _execute(script,['--healthcheck'] if healthcheck else [])
+    if probe is not None:
+        # GUI/SQLite probes are allowed only inside isolated CI installations.
+        # Never accidentally create or select real user profiles via CLI.
+        runner=os.environ.get('RUNNER_TEMP')
+        if os.environ.get('GITHUB_ACTIONS')!='true' or not runner or not os.environ.get('ARE_LAUNCHER_BASE'):
+            raise RuntimeError('Launcher startup probe requires isolated CI')
+        try:
+            BASE.resolve().relative_to(pathlib.Path(runner).resolve())
+        except ValueError as exc:
+            raise RuntimeError('Launcher startup probe outside runner sandbox') from exc
+    return _execute(script,['--healthcheck'] if healthcheck else [probe] if probe else [])
 
 
 def _installed_manager_version():
@@ -180,8 +190,12 @@ def main():
         print('LAUNCHER_HOST_HEALTH_OK')
         return
     if args[:1]==['--run-version'] and (
-            len(args)==2 or (len(args)==3 and args[2]=='--healthcheck')):
-        return _run_version(args[1],healthcheck=len(args)==3)
+            len(args)==2 or (len(args)==3 and args[2] in (
+                '--healthcheck','--probe-startup-imports','--probe-host',
+                '--probe-ui','--probe-imports','--probe-profiles'))):
+        flag=args[2] if len(args)==3 else None
+        return _run_version(args[1],healthcheck=flag=='--healthcheck',
+                            probe=flag if flag!='--healthcheck' else None)
     if args[:1]==['--manager-healthcheck']:
         return _run_manager(['--healthcheck'])
     if args[:1]==['--update-worker']:
@@ -203,7 +217,9 @@ if __name__=='__main__':
         # messagebox on failure can block Start-Process -Wait indefinitely.
         # Fail closed with status 1, preserving the real exception in the
         # explicit test output file only when authorized by the environment.
-        if '--healthcheck' in sys.argv or '--manager-healthcheck' in sys.argv:
+        if (any(x in sys.argv for x in ('--healthcheck','--manager-healthcheck',
+                '--probe-startup-imports','--probe-host','--probe-ui',
+                '--probe-imports','--probe-profiles'))):
             diagnostic=os.environ.get('ARE_HEALTHCHECK_ERROR_PATH')
             if diagnostic:
                 try:
@@ -216,9 +232,10 @@ if __name__=='__main__':
         root=tk.Tk()
         root.withdraw()
         messagebox.showerror('AI Race Engineer Launcher',
-                             str(exc)+'\n\n'
-                             'Для первого запуска из приватного репозитория '
-                             'нужен GitHub CLI и вход в аккаунт (gh auth login). '
+                             type(exc).__name__+': '+str(exc)+'\n\n'
+                             'Ошибка при запуске или обновлении приложения. '
+                             'Вход в GitHub не требуется для запуска '
+                             'уже установленной версии. '
                              'Личные данные не изменены.')
         root.destroy()
         sys.exit(1)

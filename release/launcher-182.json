@@ -1,0 +1,10 @@
+{
+  "schema": "ARE-LAUNCHER-182-v1",
+  "launcher_version": "1.8.2",
+  "launcher_tag": "launcher-v1.8.2",
+  "compatible_app_release": "v0.9.0",
+  "signed_app_assets_unchanged": true,
+  "immutable_release": true,
+  "type": "launcher-binary-only",
+  "issue": 104
+}

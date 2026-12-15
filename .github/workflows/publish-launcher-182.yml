@@ -1,0 +1,207 @@
+name: Build and publish Launcher 1.8.2 (actual signed 0.9 compatibility)
+on:
+  pull_request:
+    paths:
+      - 'client/launcher_host.py'
+      - 'ci/build_windows_launcher_182.py'
+      - 'ci/stage_signed_090_for_launcher_182.py'
+      - 'tests/test_182_launcher_runtime.py'
+      - 'release/launcher-182.json'
+      - '.github/workflows/publish-launcher-182.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'release/launcher-182.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-182-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify launcher 1.8.2 source and metadata
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'hotfix/launcher-182-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python -m compileall -q client ci tests
+      - name: Launcher 1.8.2 packaging and isolation contract
+        run: python -m unittest discover -s tests -p 'test_182_*.py' -v
+      - name: Historical Launcher versioned source tests
+        run: python -m unittest discover -s tests -p 'test_090_launcher_host_versioned_entry.py' -v
+
+  windows:
+    name: Frozen Launcher 1.8.2 + authentic signed v0.9.0 boot/GUI
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install reproducible frozen build dependencies
+        run: python -m pip install 'pyinstaller==6.16.0' 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Build Launcher-only 1.8.2 binary (never resign v0.9.0)
+        run: python ci/build_windows_launcher_182.py
+      - name: Read native Windows 1.8.2 version info
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'out/windows-launcher-182/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $info = (Get-Item -LiteralPath $exe).VersionInfo
+          if ($info.FileVersion -ne '1.8.2.0' -or
+              $info.ProductName -ne 'AI Race Engineer' -or
+              $info.FileDescription -ne 'AI Race Launcher') {
+            throw "Wrong Launcher 1.8.2 native version: $($info | Format-List | Out-String)"
+          }
+      - name: Download the actual published production-signed v0.9.0 (not QA source)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'ARE-launcher-182-production-bundle'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download v0.9.0 --repo OldDubcev/AI-Race-Engineer --dir $dir --pattern 'AI-Race-Engineer.bundle.zip' --pattern 'are-release.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Official 0.9.0 signed bundle download failed' }
+          if (-not (Test-Path (Join-Path $dir 'AI-Race-Engineer.bundle.zip')) -or
+              -not (Test-Path (Join-Path $dir 'are-release.json'))) {
+            throw 'Missing real signed 0.9.0 assets'
+          }
+      - name: Isolate and verify the authentic signed application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-launcher-182-signed-test'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $env:ARE_LAUNCHER_BASE = Join-Path $env:LOCALAPPDATA 'AI Race Engineer'
+          $bundle = Join-Path $env:RUNNER_TEMP 'ARE-launcher-182-production-bundle/AI-Race-Engineer.bundle.zip'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ARE-launcher-182-production-bundle/are-release.json'
+          $lines = @(python ci/stage_signed_090_for_launcher_182.py --ci --bundle $bundle --manifest $manifest)
+          if ($LASTEXITCODE -ne 0) { throw 'Production Ed25519 validation or installation failed' }
+          $key = ($lines | Select-Object -Last 1).Trim()
+          if ($key -notmatch '^[a-f0-9]{20}$') { throw 'Invalid installed signed source identity' }
+          "ARE_182_TEST_LOCALAPPDATA=$env:LOCALAPPDATA" >> $env:GITHUB_ENV
+          "ARE_182_TEST_BASE=$env:ARE_LAUNCHER_BASE" >> $env:GITHUB_ENV
+          "ARE_182_TEST_VERSION_KEY=$key" >> $env:GITHUB_ENV
+          Write-Host 'ARE_LAUNCHER_182_AUTHENTIC_PRODUCTION_090_SIGNATURE_OK'
+      - name: Start real 0.9 signed source through frozen 1.8.2 and mount Tk host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = $env:ARE_182_TEST_LOCALAPPDATA
+          $env:ARE_LAUNCHER_BASE = $env:ARE_182_TEST_BASE
+          $exe = (Resolve-Path 'out/windows-launcher-182/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'ARE-182-error.txt'
+          $key = $env:ARE_182_TEST_VERSION_KEY
+          $cases = @(
+            @('--healthcheck'),
+            @('--manager-healthcheck'),
+            @('--run-version',$key,'--healthcheck'),
+            @('--run-version',$key,'--probe-imports'),
+            @('--run-version',$key,'--probe-startup-imports'),
+            @('--run-version',$key,'--probe-ui'),
+            @('--run-version',$key,'--probe-host')
+          )
+          foreach ($case in $cases) {
+            Remove-Item $env:ARE_HEALTHCHECK_ERROR_PATH -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $process.WaitForExit(45000)) {
+                throw "Frozen Launcher 1.8.2 timed out: $($case -join ' ')"
+              }
+              if ($process.ExitCode -ne 0) {
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Launcher 1.8.2 failed: $($case -join ' ') exit $($process.ExitCode)"
+              }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $sentinel = Join-Path $env:ARE_LAUNCHER_BASE 'Data/recordings/unchanged.txt'
+          $value = Get-Content -LiteralPath $sentinel -Raw
+          if ($value -ne 'ARE-182-CI-FAKE-USER-DATA') {
+            throw 'Launcher 1.8.2 changed 0.8.4 fake user recording'
+          }
+          $active = (Get-Content (Join-Path $env:ARE_LAUNCHER_BASE 'active-version.txt') -Raw).Trim()
+          if ($active -ne $key) { throw 'Launcher changed active signed app version' }
+          $registry = Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9/AI Race Engineer/Data/registry.sqlite'
+          if (-not (Test-Path $registry)) { throw 'Actual 0.9 integrated ProfileStore/Replay UI did not mount' }
+          Write-Host 'ARE_LAUNCHER_182_REAL_SIGNED_090_STARTUP_TK_REPLAY_PASS'
+      - name: Package complete standalone Launcher-only 1.8.2 ZIP and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'out/windows-launcher-182/dist/AI Race Launcher'
+          $name = 'AI-Race-Launcher-v1.8.2-Windows.zip'
+          @(
+            'AI Race Launcher 1.8.2 / Windows 11 / launcher-only hotfix.'
+            'The existing v0.9.0 application and Ed25519-signed assets are unchanged.'
+            'Extract the ENTIRE ZIP into a NEW folder (not just the EXE).'
+            'Close the old Launcher; run AI Race Launcher.exe from the new extracted folder.'
+            'Do not delete or move %LOCALAPPDATA%\AI Race Engineer or its Data, profiles or recordings.'
+            'The version label inside the signed legacy manager UI may still display 1.8.0.'
+            'Launching an already installed application does NOT require GitHub CLI login.'
+            'No Authenticode signature: use only the official GitHub Release ZIP.'
+            'Source bug: https://github.com/OldDubcev/AI-Race-Engineer/issues/104'
+          ) | Set-Content -LiteralPath (Join-Path $dir 'README-LAUNCHER.txt') -Encoding UTF8
+          Compress-Archive -Path $dir -DestinationPath $name -CompressionLevel Optimal
+          $sha = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+          Write-Host "ARE_LAUNCHER_182_PACKAGE_OK SHA256=$sha"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-launcher-182
+          path: |
+            AI-Race-Launcher-v1.8.2-Windows.zip
+            AI-Race-Launcher-v1.8.2-Windows.zip.sha256
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Publish new immutable launcher-v1.8.2 only
+    needs: [verify, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-launcher-182
+          path: out/launcher-182
+      - name: Check checksum and refuse existing immutable tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd out/launcher-182
+          sha256sum --check AI-Race-Launcher-v1.8.2-Windows.zip.sha256
+          if gh release view launcher-v1.8.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Launcher 1.8.2 already released; refusing overwrite'
+            exit 1
+          fi
+      - name: Publish only new launcher binary, no application assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create launcher-v1.8.2 \
+            out/launcher-182/AI-Race-Launcher-v1.8.2-Windows.zip \
+            out/launcher-182/AI-Race-Launcher-v1.8.2-Windows.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AI Race Launcher v1.8.2 — F1 25 0.9.0 compatibility" \
+            --notes-file docs/release-notes/launcher-v1.8.2.md
