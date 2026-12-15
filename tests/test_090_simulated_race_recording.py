@@ -38,6 +38,30 @@ def frame(packet_id, *, size, event=None):
 
 
 class SimulatedRaceRecording090Tests(unittest.TestCase):
+    def test_early_exit_does_not_publish_incomplete_race(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ProfileStore(Path(directory) / "Data")
+            identity = store.create("Smoke Pilot", "Smoke Engineer")
+            identity = store.choose(identity.profile_id)
+            root = store.recording_dir(identity.profile_id, create=True)
+            stage = root / ".pending"
+            stage.mkdir()
+            sink = RecordingSink090(
+                store=store, identity=identity, archive=Archive(stage),
+                completed_only=True)
+            sink.accept(frame(1, size=926), 1000.0)
+            sink.accept(frame(3, size=45, event=b"SEND"), 1000.1)
+            self.assertEqual(len(list(stage.glob("*.sqlite"))), 1)
+            sink.close()
+            self.assertEqual(list(stage.glob("*.sqlite")), [])
+            self.assertEqual(list(root.glob("*.sqlite")), [])
+            self.assertEqual(sink.completed_count, 0)
+            self.assertEqual(sink.discarded_count, 1)
+            with closing(sqlite3.connect(store.db_path)) as registry:
+                self.assertEqual(registry.execute(
+                    "select count(*) from sessions where profile_id=?",
+                    (identity.profile_id,)).fetchone()[0], 0)
+
     def test_pending_not_published_until_verified_finish(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ProfileStore(Path(directory) / "Data")
