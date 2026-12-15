@@ -30,18 +30,18 @@ class VisualPassTwoTests(unittest.TestCase):
             self.skipTest("No display server; GUI test requires Windows/Xvfb")
         self.addCleanup(self.root.destroy)
 
-    def test_sidebar_uses_vector_icon_for_each_approved_screen(self):
+    def test_sidebar_uses_png_icon_for_each_retained_screen(self):
         shell = AppShell090(self.root)
-        self.assertEqual(len(shell._nav_icons), 7)
+        self.assertEqual(tuple(shell._nav_icons), ("live_race", "overview", "replay", "profiles"))
         self.assertEqual(set(shell._nav_icons), set(shell._nav_buttons))
         self.assertTrue(all(icon.image_ref is not None
                             and icon.image_ref.width() == 24
                             and icon.image_ref.height() == 24
                             for icon in shell._nav_icons.values()))
-        shell.select("pace")
-        self.assertEqual(shell.current_section, "pace")
-        self.assertEqual(shell._nav_icons["pace"].cget("bg"),
-                         shell._nav_rows["pace"].cget("bg"))
+        shell.select("replay")
+        self.assertEqual(shell.current_section, "replay")
+        self.assertEqual(shell._nav_icons["replay"].cget("bg"),
+                         shell._nav_rows["replay"].cget("bg"))
 
     def test_status_pill_does_not_claim_fake_live_session(self):
         shell = AppShell090(self.root)
