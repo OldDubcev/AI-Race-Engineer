@@ -49,14 +49,13 @@ class ApprovedDashboardTests(unittest.TestCase):
         shell = AppShell090(self.root)
         shell.pack(fill="both", expand=True)
         self.assertEqual(shell.current_section, "live_race")
-        self.assertEqual(len(shell._nav_buttons), 7)
+        self.assertEqual(len(shell._nav_buttons), 4)
         self.assertEqual(set(shell._nav_buttons), {
-            "live_race", "overview", "pace", "debrief", "tyres",
-            "replay", "profiles"})
+            "live_race", "overview", "replay", "profiles"})
         self.assertEqual(shell.top_status.cget("text"), "Источник не подключён")
         self.assertEqual(shell.sections[:2],
                          (("live_race","LIVE RACE"),("overview","Обзор")))
-        self.assertNotIn("compare", shell._nav_buttons)
+        self.assertTrue({"pace", "debrief", "tyres", "compare"}.isdisjoint(shell._nav_buttons))
         shell.select("overview")
         self.assertTrue(any(isinstance(w, RaceDashboard090)
                             for w in shell.content.winfo_children()))
