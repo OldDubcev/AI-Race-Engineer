@@ -75,3 +75,16 @@ jobs:
             throw '0.9 candidate UI probe touched candidate Data'
           }
           Write-Host 'ARE_090_FROZEN_UI_PROBE_PASS'
+          $profiles = Start-Process -FilePath $exe -ArgumentList '--probe-profiles' -PassThru
+          try {
+            if (-not $profiles.WaitForExit(40000)) { throw '0.9 candidate profiles probe timed out' }
+            if ($profiles.ExitCode -ne 0) { throw "0.9 candidate profiles probe failed: $($profiles.ExitCode)" }
+          } finally {
+            if (-not $profiles.HasExited) { Stop-Process -Id $profiles.Id -Force -ErrorAction SilentlyContinue }
+          }
+          $candidateRegistry = Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9/AI Race Engineer/Data/registry.sqlite'
+          if (-not (Test-Path $candidateRegistry)) { throw 'Candidate profile registry missing' }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Candidate profile probe touched legacy user Data'
+          }
+          Write-Host 'ARE_090_FROZEN_PROFILES_PROBE_PASS'
