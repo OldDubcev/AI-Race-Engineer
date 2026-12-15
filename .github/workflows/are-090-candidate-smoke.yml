@@ -1,0 +1,49 @@
+name: ARE 0.9 Candidate Frozen Smoke
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ci/build_windows_candidate_090.py'
+      - 'ci/stage_candidate_manifest_090.py'
+      - 'app/production_bootstrap_090.py'
+      - '.github/workflows/are-090-candidate-smoke.yml'
+concurrency:
+  group: candidate-frozen-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  unsigned-candidate:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/are-090-candidate-manifest-')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install candidate build dependencies
+        run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Verify staged metadata and build unsigned EXE
+        run: python ci/build_windows_candidate_090.py
+      - name: Frozen candidate healthcheck with strict timeout and isolated user data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-candidate-isolated'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate/AI Race Engineer 0.9 Candidate.exe').Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
+          try {
+            if (-not $process.WaitForExit(40000)) { throw '0.9 candidate frozen healthcheck timed out' }
+            if ($process.ExitCode -ne 0) { throw "0.9 candidate frozen healthcheck failed: $($process.ExitCode)" }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw '0.9 candidate healthcheck touched legacy user Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw '0.9 candidate healthcheck created candidate Data'
+          }
+          Write-Host 'ARE_090_FROZEN_HEALTHCHECK_PASS'
