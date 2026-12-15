@@ -5,6 +5,7 @@ on:
     paths:
       - 'ci/build_windows_candidate_090.py'
       - 'ci/stage_candidate_manifest_090.py'
+      - 'ci/stage_candidate_launcher_090.py'
       - 'app/production_bootstrap_090.py'
       - '.github/workflows/are-090-candidate-smoke.yml'
 concurrency:
@@ -16,7 +17,7 @@ jobs:
   unsigned-candidate:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'feature/are-090-candidate-manifest-')
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -110,6 +111,58 @@ jobs:
             throw 'Candidate host probe touched legacy user Data'
           }
           Write-Host 'ARE_090_FROZEN_HOST_PASS'
+
+
+      - name: Build real frozen Launcher for 0.9 source-version handoff
+        run: python ci/build_windows_launcher.py
+
+      - name: Run real frozen Launcher against isolated 0.9 source (UNSIGNED CI stage)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-090-launcher-e2e'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $output = @(python ci/stage_candidate_launcher_090.py --ci-unsigned)
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated Launcher staging failed' }
+          $key = ($output | Select-Object -Last 1).Trim()
+          if ($key -notmatch '^[a-f0-9]{20}
+        shell: pwsh
+        run: |
+          $folder = 'out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate'
+          $exe = Join-Path $folder 'AI Race Engineer 0.9 Candidate.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
+          Set-Content -Path (Join-Path $folder 'EXE-SHA256.txt') -Value "$hash  AI Race Engineer 0.9 Candidate.exe"
+          Write-Host "ARE_090_CANDIDATE_EXE_SHA256=$hash"
+      - name: Publish isolated unsigned 0.9 test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Race-Engineer-0.9.0-Windows-Candidate-Unsigned
+          path: out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate/
+          if-no-files-found: error
+          retention-days: 14
+) { throw 'Invalid staged version key' }
+          $exe = (Resolve-Path 'out/windows-launcher/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $env:ARE_HEALTHCHECK_ERROR_PATH = Join-Path $env:RUNNER_TEMP 'are-090-launcher-smoke-error.txt'
+          foreach ($case in @(@('--healthcheck'), @('--manager-healthcheck'), @('--run-version',$key,'--healthcheck'))) {
+            Remove-Item $env:ARE_HEALTHCHECK_ERROR_PATH -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $process.WaitForExit(40000)) { throw "Frozen Launcher timed out: $($case -join ' ')" }
+              if ($process.ExitCode -ne 0) {
+                if (Test-Path $env:ARE_HEALTHCHECK_ERROR_PATH) { Get-Content $env:ARE_HEALTHCHECK_ERROR_PATH }
+                throw "Frozen Launcher failed: $($case -join ' ') / $($process.ExitCode)"
+              }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Launcher smoke wrote to legacy user Data'
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer 0.9')) {
+            throw 'Launcher healthchecks wrote to candidate user Data'
+          }
+          Write-Host 'ARE_090_REAL_FROZEN_LAUNCHER_VERSIONED_HEALTH_PASS'
 
       - name: Record test executable SHA256
         shell: pwsh
