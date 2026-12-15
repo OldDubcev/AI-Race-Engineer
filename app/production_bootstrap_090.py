@@ -49,10 +49,8 @@ def main(argv=None):
         # importing storage (which writes Data), or binding a UDP socket.
         import tkinter
         import PIL
-        import g1_integrated_host_090
-        import production_live_090
+        import live_protocol_090
         import recording_sink_090
-        import ui.onboarding
         print("ARE_090_FROZEN_IMPORTS_OK", version)
         return 0
 
