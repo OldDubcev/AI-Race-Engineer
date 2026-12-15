@@ -33,7 +33,7 @@ class LazyStorageTests(unittest.TestCase):
 
     def test_empty_export_does_not_create_recording_directory(self):
         self.run_code("import storage; storage.export_profile("
-                      "str(storage.ROOT.parent / 'empty.zip'))")
+                      "str(storage.ROOT.parent.parent / 'empty.zip'))")
         self.assertFalse((self.base / "AI Race Engineer" / "Data"
                           / "recordings").exists())
 
