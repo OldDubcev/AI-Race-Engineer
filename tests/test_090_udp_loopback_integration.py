@@ -59,6 +59,37 @@ class LoopbackUdp090Tests(unittest.TestCase):
         self.assertTrue(stopped.is_set(), "UDP worker shutdown callback missing")
         self.assertEqual(service.latest().data, {})
 
+    def test_disconnect_stales_data_then_recovers_on_new_udp(self):
+        arrived = threading.Event()
+        service = LiveTelemetryService090(
+            host="127.0.0.1", port=free_port(),
+            on_valid_packet=lambda data, now: arrived.set())
+        service.start()
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+                sender.sendto(packet(speed=180), ("127.0.0.1", service.port))
+                self.assertTrue(arrived.wait(3))
+                self.assertEqual(service.latest().data["speed"], 180)
+
+                # No packets for >2 seconds: old values must not remain LIVE.
+                deadline = time.monotonic() + 4
+                while service.latest().status == "LIVE" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                stale = service.latest()
+                self.assertNotEqual(stale.status, "LIVE")
+                self.assertEqual(stale.data, {})
+                self.assertEqual(stale.field, {})
+
+                arrived.clear()
+                sender.sendto(packet(speed=310), ("127.0.0.1", service.port))
+                self.assertTrue(arrived.wait(3))
+                recovered = service.latest()
+                self.assertEqual(recovered.status, "LIVE")
+                self.assertEqual(recovered.data["speed"], 310)
+                self.assertIsNone(service.error)
+        finally:
+            service.close()
+
     def test_single_receiver_owner_and_clean_restart(self):
         port = free_port()
         first = LiveTelemetryService090(host="127.0.0.1", port=port)
