@@ -111,6 +111,14 @@ jobs:
           }
           Write-Host 'ARE_090_FROZEN_HOST_PASS'
 
+      - name: Record test executable SHA256
+        shell: pwsh
+        run: |
+          $folder = 'out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate'
+          $exe = Join-Path $folder 'AI Race Engineer 0.9 Candidate.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
+          Set-Content -Path (Join-Path $folder 'EXE-SHA256.txt') -Value "$hash  AI Race Engineer 0.9 Candidate.exe"
+          Write-Host "ARE_090_CANDIDATE_EXE_SHA256=$hash"
       - name: Publish isolated unsigned 0.9 test build
         uses: actions/upload-artifact@v4
         with:
