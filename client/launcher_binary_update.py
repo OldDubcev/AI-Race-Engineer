@@ -146,6 +146,16 @@ def release_assets(release):
     return tag, found
 
 
+def fetch_public_release_index(reader=None):
+    """Unprivileged HTTPS fetch of public Github Releases, bounded and offline-safe."""
+    url = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=50"
+    raw = (reader or read_limited)(url, 2 * 1024 * 1024)
+    try:
+        return public_releases(lambda requested: json.loads(raw) if requested == url else None)
+    except (ValueError, UnicodeDecodeError, TypeError) as exc:
+        raise LauncherUpdateError("Список публичных выпусков Launcher повреждён") from exc
+
+
 def public_releases(fetch_json):
     """Injected bounded fetcher allows offline verification and unit tests."""
     data = fetch_json(f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=50")
@@ -182,7 +192,12 @@ def read_limited(url, maximum, opener=None, timeout=8):
             url, headers={"User-Agent": "AI-Race-Launcher-Update/1"}
         )
         with open_url(request, timeout=timeout) as response:
-            if not response.geturl().startswith("https://"):
+            from urllib.parse import urlsplit
+            original = urlsplit(url)
+            resolved = urlsplit(response.geturl())
+            if original.scheme != "https" or original.hostname not in ("api.github.com", "github.com"):
+                raise LauncherUpdateError("Небезопасный источник загрузки")
+            if resolved.scheme != "https" or not resolved.hostname:
                 raise LauncherUpdateError("Небезопасный адрес загрузки")
             chunks = []
             size = 0
