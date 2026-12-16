@@ -279,7 +279,7 @@ def _spawn_launcher_update_check():
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
         subprocess.Popen(
-            command, cwd=pathlib.Path(sys.executable).parent,
+            command, cwd=os.path.dirname(sys.executable) or None,
             creationflags=flags,
             close_fds=True,
         )
