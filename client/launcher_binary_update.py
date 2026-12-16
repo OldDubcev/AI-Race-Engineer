@@ -243,8 +243,9 @@ def unpack_verified(signed, archive, destination):
     archive = Path(archive)
     if not archive.is_file() or archive.is_symlink():
         raise LauncherUpdateError("Архив Launcher отсутствует")
-    if archive.stat().st_size != signed["size"] or hashlib.file_digest(
-            archive.open("rb"), "sha256").hexdigest() != signed["sha256"]:
+    with archive.open("rb") as archive_stream:
+        verified_hash = hashlib.file_digest(archive_stream, "sha256").hexdigest()
+    if archive.stat().st_size != signed["size"] or verified_hash != signed["sha256"]:
         raise LauncherUpdateError("Архив Launcher повреждён")
     dest = Path(destination)
     if dest.exists() or dest.is_symlink():
