@@ -65,3 +65,10 @@ the release signer; never ship it in repo, a log, test artifact, or release.
       bad signature, interrupted update, antivirus lock, offline and user QA.
 - [ ] Publish new immutable launcher-v1.8.3 only after owner approval.
 - [ ] Only close NARE-0023 after confirmed self-update 1.8.3→later version.
+
+
+### Финальный CI-кандидат 1.8.3
+- Однократно при объединении защищённого workflow в `main` запускается сборка **подписанного** Windows-кандидата, независимо от релиза приложения; обычные PR не получают production signing secret.
+- Windows сборка тестируется вместе с **реально опубликованным и подписанным ARE v0.9.0**, включая замороженный host, manager healthcheck, imports/UI, отсутствие изменения синтетической пользовательской записи.
+- Candidate подписывается рабочим Ed25519 release key в изолированном CI, проверяется на Windows и доступен **только как GitHub Actions artifact**. Workflow по-прежнему НЕ создаёт GitHub Release, не переписывает старые релизы.
+- Публикация `launcher-v1.8.3` и закрытие #23 только после результатов финального CI и владельческой Windows QA; автоматическое обновление 1.8.3→2.0 проверяется отдельно.

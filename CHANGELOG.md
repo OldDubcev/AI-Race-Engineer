@@ -1,3 +1,5 @@
+
+- Launcher 1.8.3 candidate gate: main-only protected Ed25519 signing, real published signed ARE 0.9.0 frozen import/UI integration, no GitHub Release publication before owner's Windows acceptance.
 ## Planned Launcher 1.8.3 — signed manual candidate CI (not released)
 
 - Added manual-only GitHub Actions workflow to freeze full Launcher 1.8.3 onedir, sign the exact ZIP with protected Ed25519 release key, upload a 7-day candidate artifact and verify the actual signed ZIP on clean Windows with a frozen host healthcheck.

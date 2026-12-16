@@ -1,7 +1,11 @@
-name: Launcher 1.8.3 — signed candidate only (manual, NO release)
+name: Launcher 1.8.3 — signed Windows candidate (NO release)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/launcher-183-signed-candidate.yml'
 
 permissions:
   contents: read
@@ -56,6 +60,141 @@ jobs:
           }
           if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
             throw 'Healthcheck unexpectedly modified user data'
+          }
+      - name: Download real production-signed ARE 0.9.0 for compatibility gate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'ARE-183-REAL-090'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download v0.9.0 --repo OldDubcev/AI-Race-Engineer --dir $dir --pattern 'AI-Race-Engineer.bundle.zip' --pattern 'are-release.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Signed 0.9.0 release download failed' }
+      - name: Prove actual 0.9.0 signed app boots from frozen Launcher 1.8.3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-183-SIGNED-090-ISOLATED'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $env:ARE_LAUNCHER_BASE = Join-Path $env:LOCALAPPDATA 'AI Race Engineer'
+          $bundle = Join-Path $env:RUNNER_TEMP 'ARE-183-REAL-090/AI-Race-Engineer.bundle.zip'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ARE-183-REAL-090/are-release.json'
+          $lines = @(python ci/stage_signed_090_for_launcher_182.py --ci --bundle $bundle --manifest $manifest)
+          if ($LASTEXITCODE -ne 0) { throw 'Signed 0.9.0 stage failed' }
+          $key = ($lines | Select-Object -Last 1).Trim()
+          if ($key -notmatch '^[a-f0-9]{20}        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = 'out/windows-launcher-183/dist/AI Race Launcher'
+          $archive = 'AI-Race-Launcher-v1.8.3-Windows.zip'
+          Compress-Archive -LiteralPath $source -DestinationPath $archive -CompressionLevel Optimal
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $archive).Path)
+          try {
+            $files = @($zip.Entries | ForEach-Object { $_.FullName })
+            if ($files -notcontains 'AI Race Launcher/AI Race Launcher.exe') {
+              throw 'Complete Launcher folder root missing from signed ZIP'
+            }
+            if (-not ($files | Where-Object { $_ -like 'AI Race Launcher/_internal/*' })) {
+              throw 'Frozen onedir internal dependencies missing from ZIP'
+            }
+          } finally {
+            $zip.Dispose()
+          }
+          $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $archive" | Set-Content "$archive.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-183-complete-unsigned-candidate
+          path: |
+            AI-Race-Launcher-v1.8.3-Windows.zip
+            AI-Race-Launcher-v1.8.3-Windows.zip.sha256
+          if-no-files-found: error
+          retention-days: 5
+
+  sign:
+    name: Sign exact ZIP bytes with protected production Ed25519 key
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "cryptography>=43,<47"
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-183-complete-unsigned-candidate
+          path: out/launcher-183
+      - name: Sign only the independently staged candidate manifest
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          cd out/launcher-183
+          sha256sum --check AI-Race-Launcher-v1.8.3-Windows.zip.sha256
+          cd ../..
+          python ci/sign_launcher_binary.py \
+            out/launcher-183/AI-Race-Launcher-v1.8.3-Windows.zip \
+            1.8.3 \
+            docs/release-notes/launcher-v1.8.3.md
+      - name: Public-key verification of detached signed manifest
+        run: |
+          python -c "import sys,pathlib; sys.path.insert(0,'client'); from launcher_binary_update import *; base=pathlib.Path('out/launcher-183'); signed=verify_manifest((base/MANIFEST_NAME).read_bytes(), embedded_trust('keys/release-public.json'),'launcher-v1.8.3'); assert (base/signed['filename']).stat().st_size == signed['size']; print('LAUNCHER_183_SIGNED_MANIFEST_OK')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-183-authentic-signed-candidate
+          path: |
+            out/launcher-183/AI-Race-Launcher-v1.8.3-Windows.zip
+            out/launcher-183/AI-Race-Launcher-v1.8.3-Windows.zip.sha256
+            out/launcher-183/launcher-release.json
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify genuine signed complete Launcher 1.8.3 on Windows
+    runs-on: windows-latest
+    needs: sign
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "cryptography>=43,<47"
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-183-authentic-signed-candidate
+          path: out/launcher-183
+      - name: Authenticate exact real signed artifact and healthcheck isolated EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = 'out/launcher-183/AI-Race-Launcher-v1.8.3-Windows.zip'
+          $manifest = 'out/launcher-183/launcher-release.json'
+          $dest = Join-Path $env:RUNNER_TEMP 'ARE-183-CANDIDATE-VERIFIED'
+          python ci/verify_launcher_183_signed_candidate.py --archive $archive --manifest $manifest --destination $dest
+          if ($LASTEXITCODE -ne 0) { throw 'Signed Launcher 1.8.3 candidate verification failed' }
+
+# Main-branch-only signed candidate on workflow change or manual dispatch.
+# NO GitHub Release publish job; NO automatic upload of candidate as stable.
+# Stable publication requires separate owner approval.
+) { throw 'Signed app key invalid' }
+          $exe = (Resolve-Path 'out/windows-launcher-183/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          foreach ($arg in @('--manager-healthcheck','--run-version ' + $key + ' --probe-imports','--run-version ' + $key + ' --probe-ui')) {
+            $p = Start-Process -FilePath $exe -ArgumentList $arg -PassThru
+            try {
+              if (-not $p.WaitForExit(45000)) { throw "Frozen Launcher startup timed out: $arg" }
+              if ($p.ExitCode -ne 0) { throw "Frozen signed 0.9 integration failed: $arg exit $($p.ExitCode)" }
+            } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $sentinel = Join-Path $env:ARE_LAUNCHER_BASE 'Data/recordings/unchanged.txt'
+          if ((Get-Content -LiteralPath $sentinel -Raw) -ne 'ARE-182-CI-FAKE-USER-DATA') {
+            throw 'Launcher 1.8.3 changed synthetic user recording'
           }
       - name: Pack COMPLETE onedir folder, preserve root for secure extraction
         shell: pwsh
@@ -153,5 +292,6 @@ jobs:
           python ci/verify_launcher_183_signed_candidate.py --archive $archive --manifest $manifest --destination $dest
           if ($LASTEXITCODE -ne 0) { throw 'Signed Launcher 1.8.3 candidate verification failed' }
 
+# Main-branch-only signed candidate on workflow change or manual dispatch.
 # NO GitHub Release publish job; NO automatic upload of candidate as stable.
 # Stable publication requires separate owner approval.

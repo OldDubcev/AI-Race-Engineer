@@ -7,10 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SignedCandidate183WorkflowTests(unittest.TestCase):
-    def test_manual_only_no_release_or_app_overwrite(self):
+    def test_protected_main_candidate_only_no_release_or_app_overwrite(self):
         source = (ROOT / ".github/workflows/launcher-183-signed-candidate.yml").read_text("utf-8")
         self.assertIn("workflow_dispatch:", source)
-        self.assertNotIn("\n  push:", source)
+        self.assertIn("\n  push:", source)
+        self.assertIn("branches: [main]", source)
+        self.assertIn("launcher-183-signed-candidate.yml", source)
         self.assertNotIn("\n  pull_request:", source)
         self.assertIn("contents: read", source)
         self.assertNotIn("gh release create", source)
