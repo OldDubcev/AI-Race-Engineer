@@ -1,3 +1,10 @@
+## Planned Launcher 1.8.3 — signed manual candidate CI (not released)
+
+- Added manual-only GitHub Actions workflow to freeze full Launcher 1.8.3 onedir, sign the exact ZIP with protected Ed25519 release key, upload a 7-day candidate artifact and verify the actual signed ZIP on clean Windows with a frozen host healthcheck.
+- No automatic publishing, no release-tag overwrite, no changes to ARE 0.9.0 or Launcher 1.8.2, and no live user Data access.
+- Requires real Windows installed-user acceptance and separately approved publication before claiming a release.
+
+---
 ## Launcher 1.8.3 — staged development (NOT RELEASED)
 
 - Introduced a separate Ed25519 domain for frozen Launcher binary update manifests, independent of signed application source bundles.
