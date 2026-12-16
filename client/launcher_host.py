@@ -79,12 +79,62 @@ def _bootstrap():
     atomic_write(BASE/'active-version.txt',key.encode('ascii'))
 
 
+def _enhance_signed_manager_ui(root):
+    """Provide native frozen-host controls without changing signed manager.py.
+
+    Launcher 1.8.3 has its own update identity; already-installed signed
+    0.9.0 managers legitimately carry the historical 1.8.0 source version.
+    Patch display ONLY; never execute modified unsigned manager source.
+    """
+    version = _launcher_183_identity()
+    if not version or not root.winfo_exists():
+        return
+    root.title("AI Race Engineer — Launcher")
+    children = root.winfo_children()
+    for widget in children:
+        if isinstance(widget, tk.Label):
+            try:
+                line = widget.cget("text")
+                if isinstance(line, str) and line.startswith("Launcher v") and \
+                        "Основная версия приложения" in line:
+                    widget.configure(text="Launcher v" + version + "   •   " +
+                                     "Основная версия приложения — общее хранилище")
+                    break
+            except tk.TclError:
+                pass
+    button = tk.Button(
+        root, text="Проверить обновления Launcher",
+        bg="#294a7f", fg="white", activebackground="#345b99",
+        activeforeground="white", relief="flat", borderwidth=0,
+        font=("Segoe UI", 9),
+        command=lambda: _spawn_launcher_update_check(manual=True),
+    )
+    if children:
+        button.pack(before=children[0], pady=(7, 2), ipadx=14, ipady=3)
+    else:
+        button.pack(pady=(7, 2), ipadx=14, ipady=3)
+
+
 def _run_manager(args):
     _installed_modules()
     path=BASE/'manager.py'
     if not path.is_file():
         raise RuntimeError('Не найден обновлённый Launcher. Проверьте установку.')
-    return _execute(path,args)
+    if args or _launcher_183_identity() is None:
+        return _execute(path, args)
+    # Frozen host owns the binary updater UI. Temporarily decorate the
+    # already trusted Tk root created by signed manager.py; no on-disk source
+    # is rewritten or resignature bypassed. All callbacks stay on Tk thread.
+    original_tk = tk.Tk
+    def host_tk(*values, **options):
+        root = original_tk(*values, **options)
+        root.after(80, lambda: _enhance_signed_manager_ui(root))
+        return root
+    tk.Tk = host_tk
+    try:
+        return _execute(path, args)
+    finally:
+        tk.Tk = original_tk
 
 
 def _run_version(key, healthcheck=False):
@@ -216,7 +266,7 @@ def _launcher_183_identity():
         return None
 
 
-def _check_launcher_binary_update():
+def _check_launcher_binary_update(manual=False):
     """Separate host-owned opt-in binary update, independent of signed manager.
 
     The second process checks public GitHub in the background; Tk is only
@@ -251,6 +301,17 @@ def _check_launcher_binary_update():
             BASE / "launcher-runtimes",
             confirm=ask_user,
         )
+        if outcome == "up-to-date" and manual:
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                messagebox.showinfo(
+                    "Обновление Launcher",
+                    "Установлена последняя стабильная версия Launcher v" + installed,
+                    parent=root,
+                )
+            finally:
+                root.destroy()
         if outcome == "updated":
             root = tk.Tk()
             root.withdraw()
@@ -265,17 +326,31 @@ def _check_launcher_binary_update():
             finally:
                 root.destroy()
     except Exception:
-        # Background auto-check must never prevent offline use.
-        # Do not show private paths, network exceptions or token output.
+        # Automatic check must never prevent offline use. A manual request,
+        # unlike a silent background check, gets an actionable status.
+        if manual:
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                messagebox.showwarning(
+                    "Проверка обновлений Launcher",
+                    "Не удалось проверить обновления Launcher. Проверьте "
+                    "соединение с интернетом и повторите попытку. "
+                    "Установленная версия продолжает работать офлайн.",
+                    parent=root,
+                )
+            finally:
+                root.destroy()
         return
 
 
-def _spawn_launcher_update_check():
+def _spawn_launcher_update_check(manual=False):
     """No Windows console, no update while healthcheck or offline-only tests."""
     if _launcher_183_identity() is None:
         return
     import subprocess
-    command = [sys.executable, "--check-launcher-update"]
+    command = [sys.executable, "--check-launcher-update-manual" if manual
+               else "--check-launcher-update"]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
         subprocess.Popen(
@@ -301,6 +376,9 @@ def main():
     if args==['--check-launcher-update']:
         _check_launcher_binary_update()
         return
+    if args==['--check-launcher-update-manual']:
+        _check_launcher_binary_update(manual=True)
+        return
     if args[:1]==['--run-version'] and (
             len(args)==2 or (len(args)==3 and args[2] in (
                 '--healthcheck','--probe-startup-imports','--probe-host',
@@ -318,6 +396,15 @@ def main():
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
     _repair_legacy_manager()
+    from launcher_binary_update import prune_verified_launcher_history
+    if _launcher_183_identity() is not None and (BASE/'active-version.txt').exists():
+        # This is only best-effort cleanup of *our own* previously signed and
+        # healthchecked versions. External manually extracted ZIPs are never
+        # deleted, and locked runtime files are preserved for a later retry.
+        try:
+            prune_verified_launcher_history(BASE/'launcher-runtimes', sys.executable)
+        except (OSError, ValueError):
+            pass
     _spawn_launcher_update_check()
     return _run_manager([])
 
