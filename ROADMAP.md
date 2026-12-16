@@ -1,3 +1,5 @@
+> **0.9.1 · BUGARE-0125 (Launcher UI):** убрать номер из заголовка Launcher, получать отображаемую версию из Windows VERSIONINFO реально запущенного frozen EXE, отдельно от версии signed manager и активного ARE. Код/CI → отдельная версионированная maintenance-сборка Launcher при необходимости → реальная Windows QA, только после этого закрытие [#125](https://github.com/OldDubcev/AI-Race-Engineer/issues/125). Никакой подмены 1.8.2.
+
 > **Launcher #14 maintenance:** проверить все дочерние процессы (gh, PowerShell, app, worker, selftest, relaunch) с `CREATE_NO_WINDOW`, а затем real Windows process trace на новой версии Launcher. [Документ и QA](docs/ARE_091_LAUNCHER_CONSOLE_WORKERS.md).
 
 > **BUGARE #39 / maintenance:** при старом менеджере v1.7 и уже установленной ARE 0.8.4/0.9.0 загружать соответствующий **подписанный** bundle только для восстановления менеджера, не запускать downgrade приложения. [Контракт QA](docs/ARE_091_LAUNCHER_LEGACY_REPAIR.md).
