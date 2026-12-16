@@ -90,6 +90,15 @@ def _enhance_signed_manager_ui(root):
     if not version or not root.winfo_exists():
         return
     root.title("AI Race Engineer — Launcher")
+    def cleanup_managed_history():
+        # The manager has already mounted its main window. Never remove
+        # manually installed EXEs or archived ARE application versions.
+        try:
+            from launcher_binary_update import prune_verified_launcher_history
+            prune_verified_launcher_history(BASE / "launcher-runtimes", sys.executable)
+        except (OSError, ValueError):
+            pass
+    root.after(1600, cleanup_managed_history)
     children = root.winfo_children()
     for widget in children:
         if isinstance(widget, tk.Label):
@@ -396,15 +405,6 @@ def main():
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
     _repair_legacy_manager()
-    from launcher_binary_update import prune_verified_launcher_history
-    if _launcher_183_identity() is not None and (BASE/'active-version.txt').exists():
-        # This is only best-effort cleanup of *our own* previously signed and
-        # healthchecked versions. External manually extracted ZIPs are never
-        # deleted, and locked runtime files are preserved for a later retry.
-        try:
-            prune_verified_launcher_history(BASE/'launcher-runtimes', sys.executable)
-        except (OSError, ValueError):
-            pass
     _spawn_launcher_update_check()
     return _run_manager([])
 
