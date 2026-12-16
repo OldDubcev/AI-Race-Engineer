@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/launcher-183-signed-candidate.yml'
+      - '.github/workflows/publish-launcher-183.yml'
       - 'client/launcher_host.py'
       - 'client/launcher_binary_update.py'
       - 'tests/test_183_launcher_retention_ui.py'

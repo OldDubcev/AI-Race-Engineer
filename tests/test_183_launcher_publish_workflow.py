@@ -14,6 +14,11 @@ class Launcher183PublishWorkflowContract(unittest.TestCase):
         self.assertIn("workflow_run.event == 'push'", source)
         self.assertIn("workflow_run.head_branch == 'main'", source)
         self.assertIn("github.event.workflow_run.head_sha", source)
+        # A literal backslash before ${{ breaks actions/checkout ref and
+        # can falsely appear to be a valid workflow in basic YAML tests.
+        self.assertNotIn(chr(92) + "$" + "{{", source)
+        self.assertIn("ref: " + "$" + "{{ github.event.workflow_run.head_sha }}", source)
+        self.assertIn("GH_TOKEN: " + "$" + "{{ github.token }}", source)
         self.assertIn("latest", source)
         self.assertIn("ORIGIN_SHA", source)
         self.assertIn("launcher-183-authentic-signed-candidate", source)
