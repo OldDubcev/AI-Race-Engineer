@@ -344,6 +344,7 @@ def activate_desktop_shortcut(executable, *, runner=None):
         raise LauncherUpdateError("Переключение Launcher доступно только на Windows")
     env = os.environ.copy()
     env["ARE_NEW_LAUNCHER_EXE"] = str(exe.resolve())
+    env["ARE_LAUNCHER_SHORTCUT_BACKUP"] = str(exe.parent.parent / "previous-desktop-shortcut.lnk")
     # Paths travel only through environment variables, never through
     # shell interpolation of untrusted package names.
     script = r"""
@@ -353,9 +354,9 @@ if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Missing launc
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $shortcut = Join-Path $desktop 'AI Race Engineer.lnk'
 $staging = Join-Path $desktop 'AI Race Engineer.lnk.new'
-$backup = Join-Path $desktop 'AI Race Engineer.lnk.arebackup'
+$backup = $env:ARE_LAUNCHER_SHORTCUT_BACKUP
 if (Test-Path -LiteralPath $staging) { throw 'Stale pending launcher shortcut' }
-if (Test-Path -LiteralPath $backup) { throw 'Old launcher shortcut backup not resolved' }
+if (Test-Path -LiteralPath $backup) { throw 'Launcher version has a pending shortcut backup' }
 $w = New-Object -ComObject WScript.Shell
 $created = $false
 $backedUp = $false
