@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: \${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -39,9 +39,9 @@ jobs:
         run: python -m pip install "cryptography>=43,<47"
       - name: Verify originating commit is still exact latest main
         env:
-          GH_TOKEN: \${{ github.token }}
-          ORIGIN_SHA: \${{ github.event.workflow_run.head_sha }}
-          ORIGIN_RUN: \${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+          ORIGIN_SHA: ${{ github.event.workflow_run.head_sha }}
+          ORIGIN_RUN: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
@@ -52,8 +52,8 @@ jobs:
           echo "Publishing verified Launcher candidate from $ORIGIN_SHA run $ORIGIN_RUN"
       - name: Download only the genuine signed candidate artifact
         env:
-          GH_TOKEN: \${{ github.token }}
-          ORIGIN_RUN: \${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+          ORIGIN_RUN: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           mkdir -p out/launcher-183
@@ -84,7 +84,7 @@ jobs:
           PY
       - name: Refuse tag overwrite, publish only new Launcher binary release
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if gh release view launcher-v1.8.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
