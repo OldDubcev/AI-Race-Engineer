@@ -1,21 +1,14 @@
-- Launcher 1.8.3 candidate follow-up: show explicit frozen Launcher update-check button and correct EXE label/title atop existing signed 0.9 manager, without re-signing that source. Retain active + one backup only within authenticated, host-managed launcher runtime directories; never delete externally unpacked versions; defer cleanup on antivirus locks. Pending final Windows CI and owner QA; NOT RELEASED.
+## Launcher 1.8.3 — published 16 December 2026
 
-- Launcher 1.8.3 candidate gate: main-only protected Ed25519 signing, real published signed ARE 0.9.0 frozen import/UI integration, no GitHub Release publication before owner's Windows acceptance.
-## Planned Launcher 1.8.3 — signed manual candidate CI (not released)
-
-- Added manual-only GitHub Actions workflow to freeze full Launcher 1.8.3 onedir, sign the exact ZIP with protected Ed25519 release key, upload a 7-day candidate artifact and verify the actual signed ZIP on clean Windows with a frozen host healthcheck.
-- No automatic publishing, no release-tag overwrite, no changes to ARE 0.9.0 or Launcher 1.8.2, and no live user Data access.
-- Requires real Windows installed-user acceptance and separately approved publication before claiming a release.
-
----
-## Launcher 1.8.3 — staged development (NOT RELEASED)
-
-- Introduced a separate Ed25519 domain for frozen Launcher binary update manifests, independent of signed application source bundles.
-- Added strict public GitHub Launcher release filters, signed hash/size/metadata verification, safe onedir ZIP extraction, side-by-side staging and pre-activation frozen EXE healthcheck; no shortcut or active ARE mutation.
-- Added synthetic cryptographic tamper/traversal/ZIP and rollback tests; signing helper uses a protected GitHub Actions secret and verifies its public key against packaged trust root.
-- Launcher 2.0 UI redesign is explicitly deferred to the next version after 1.8.3. Self-update host integration, transaction/shortcut recovery, complete Windows frozen test and release approval remain required. Do not claim this is a working user-facing self-updater yet.
+- **Official immutable release:** [launcher-v1.8.3](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v1.8.3) with full Windows onedir ZIP, SHA-256 and Ed25519-signed `launcher-release.json`. GitHub Actions frozen build, actual signed ARE 0.9.0 compatibility, signature and release publisher gates all PASS.
+- Frozen host checks public GitHub Launcher releases at startup and provides a **manual “Проверить обновления Launcher” button** on the existing manager screen, without modifying signed ARE manager.py on disk.
+- Display Launcher EXE v1.8.3 instead of historical manager source v1.8.0, remove version suffix from window title.
+- Retain current and most recent previous **managed** launcher runtime only; prune older signed/healthchecked folders after main window launches. Preserve external/manual installs and user Data; retry locked cleanup next time.
+- 1.8.2 → 1.8.3 requires one initial manual full ZIP extraction. Never overwrite previously published 1.8.2 or signed ARE v0.9.0.
+- Real customer Windows acceptance of new manual update control and future 1.8.3→2.0 in-place/self-update still pending. Full 2.0 redesign tracked separately in #127.
 
 ---
+
 ## Planned 0.9.1 Launcher maintenance — native EXE version label (BUGARE-0125; unreleased)
 
 - Removed the Launcher number from the window title; keeps the stable title `AI Race Engineer — Launcher`.
