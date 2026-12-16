@@ -65,7 +65,7 @@ def frozen_launcher_version(version_api=None):
         if not any(parts):
             return None
         return '.'.join(map(str, parts if parts[3] else parts[:3]))
-    except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+    except (AttributeError, ImportError, OSError, TypeError, ValueError, OverflowError):
         return None
 
 
