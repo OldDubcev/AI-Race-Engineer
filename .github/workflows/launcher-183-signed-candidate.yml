@@ -83,7 +83,28 @@ jobs:
           $lines = @(python ci/stage_signed_090_for_launcher_182.py --ci --bundle $bundle --manifest $manifest)
           if ($LASTEXITCODE -ne 0) { throw 'Signed 0.9.0 stage failed' }
           $key = ($lines | Select-Object -Last 1).Trim()
-          if ($key -notmatch '^[a-f0-9]{20}        shell: pwsh
+          if ($key.Length -ne 20 -or $key -match '[^a-f0-9]') { throw 'Signed app key invalid' }
+          $exe = (Resolve-Path 'out/windows-launcher-183/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $cases = @(
+            @('--manager-healthcheck'),
+            @('--run-version', $key, '--probe-imports'),
+            @('--run-version', $key, '--probe-ui')
+          )
+          foreach ($case in $cases) {
+            $p = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $p.WaitForExit(45000)) { throw 'Frozen Launcher signed 0.9 startup timeout' }
+              if ($p.ExitCode -ne 0) { throw 'Frozen signed 0.9 integration failed' }
+            } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $sentinel = Join-Path $env:ARE_LAUNCHER_BASE 'Data/recordings/unchanged.txt'
+          if ((Get-Content -LiteralPath $sentinel -Raw) -ne 'ARE-182-CI-FAKE-USER-DATA') {
+            throw 'Launcher 1.8.3 changed synthetic user recording'
+          }
+      - name: Pack COMPLETE onedir folder, preserve root for secure extraction
+        shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $source = 'out/windows-launcher-183/dist/AI Race Launcher'
