@@ -1,0 +1,101 @@
+name: Publish immutable Launcher 1.8.3 after signed Windows QA
+
+on:
+  workflow_run:
+    workflows:
+      - "Launcher 1.8.3 — signed Windows candidate (NO release)"
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-183-publish-immutable
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish reviewed signed Launcher 1.8.3 only
+    # Only signed candidates built from reviewed main commits; NEVER use
+    # artifacts from pull_request, forked workflows, or failed CI.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: \${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install only signature validator
+        run: python -m pip install "cryptography>=43,<47"
+      - name: Verify originating commit is still exact latest main
+        env:
+          GH_TOKEN: \${{ github.token }}
+          ORIGIN_SHA: \${{ github.event.workflow_run.head_sha }}
+          ORIGIN_RUN: \${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$latest" != "$ORIGIN_SHA" || -z "$ORIGIN_SHA" ]]; then
+            echo "Candidate is from stale or unapproved main commit, refusing publication"
+            exit 1
+          fi
+          echo "Publishing verified Launcher candidate from $ORIGIN_SHA run $ORIGIN_RUN"
+      - name: Download only the genuine signed candidate artifact
+        env:
+          GH_TOKEN: \${{ github.token }}
+          ORIGIN_RUN: \${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/launcher-183
+          gh run download "$ORIGIN_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name launcher-183-authentic-signed-candidate \
+            --dir out/launcher-183
+          cd out/launcher-183
+          sha256sum --check AI-Race-Launcher-v1.8.3-Windows.zip.sha256
+      - name: Verify immutable version and Ed25519 production release signature
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, sys
+          sys.path.insert(0, "client")
+          from launcher_binary_update import verify_manifest, embedded_trust, MANIFEST_NAME
+          base=pathlib.Path("out/launcher-183")
+          signed=verify_manifest(
+              (base/MANIFEST_NAME).read_bytes(),
+              embedded_trust("keys/release-public.json"),
+              "launcher-v1.8.3",
+          )
+          archive=base/signed["filename"]
+          assert archive.is_file() and archive.stat().st_size==signed["size"]
+          with archive.open("rb") as stream:
+              digest=hashlib.file_digest(stream, "sha256").hexdigest()
+          assert digest==signed["sha256"]
+          assert signed["platform"]=="windows-x64"
+          print("ARE_183_PUBLISH_SIGNED_ASSETS_CONFIRMED")
+          PY
+      - name: Refuse tag overwrite, publish only new Launcher binary release
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view launcher-v1.8.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Immutable launcher-v1.8.3 already exists; refusing overwrite"
+            exit 1
+          fi
+          gh release create launcher-v1.8.3 \
+            out/launcher-183/AI-Race-Launcher-v1.8.3-Windows.zip \
+            out/launcher-183/AI-Race-Launcher-v1.8.3-Windows.zip.sha256 \
+            out/launcher-183/launcher-release.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "AI Race Launcher v1.8.3 — signed self-update and rollback" \
+            --notes-file docs/release-notes/launcher-v1.8.3-published.md

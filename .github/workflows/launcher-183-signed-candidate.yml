@@ -6,6 +6,10 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/launcher-183-signed-candidate.yml'
+      - 'client/launcher_host.py'
+      - 'client/launcher_binary_update.py'
+      - 'tests/test_183_launcher_retention_ui.py'
+      - 'ci/build_windows_launcher_183.py'
 
 permissions:
   contents: read

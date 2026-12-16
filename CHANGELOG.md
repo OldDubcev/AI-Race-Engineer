@@ -1,3 +1,4 @@
+- Launcher 1.8.3 candidate follow-up: show explicit frozen Launcher update-check button and correct EXE label/title atop existing signed 0.9 manager, without re-signing that source. Retain active + one backup only within authenticated, host-managed launcher runtime directories; never delete externally unpacked versions; defer cleanup on antivirus locks. Pending final Windows CI and owner QA; NOT RELEASED.
 
 - Launcher 1.8.3 candidate gate: main-only protected Ed25519 signing, real published signed ARE 0.9.0 frozen import/UI integration, no GitHub Release publication before owner's Windows acceptance.
 ## Planned Launcher 1.8.3 — signed manual candidate CI (not released)

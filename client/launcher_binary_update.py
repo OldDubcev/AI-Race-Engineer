@@ -447,6 +447,79 @@ def prepare_user_update(installed_version, trusted_key_file, runtime_base,
         archive.unlink(missing_ok=True)
 
 
+MANAGED_MARKER = ".are-launcher-managed-v1"
+
+
+def prune_verified_launcher_history(runtime_base, running_executable, *, max_versions=2):
+    """Keep the live managed Launcher and one previous verified runtime.
+
+    Only own staging folders with a marker written AFTER the signed archive
+    was verified and its EXE healthchecked. Never remove an external manual
+    installation, a running EXE, unmarked or symlinked directories, current
+    app versions, or files outside the dedicated launcher-runtimes root.
+    A locked Windows DLL simply leaves that old folder for a future retry.
+    """
+    base = Path(runtime_base)
+    if max_versions != 2 or not base.is_dir() or base.is_symlink():
+        return []
+    root = base.resolve()
+    current_exe = Path(running_executable).resolve()
+    current_folder = current_exe.parent.parent
+    if current_folder.parent != root:
+        # The first manually installed 1.8.3 is not ours to delete.
+        return []
+    if current_exe.name != EXECUTABLE:
+        return []
+    if current_exe.parent.name != RUNTIME_FOLDER:
+        return []
+    valid = []
+    for folder in base.iterdir():
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        if not folder.name.startswith("launcher-v"):
+            continue
+        try:
+            version = parse_version(folder.name.removeprefix("launcher-v"))
+        except LauncherUpdateError:
+            continue
+        exe = folder / RUNTIME_FOLDER / EXECUTABLE
+        marker = folder / MANAGED_MARKER
+        if marker.is_symlink() or exe.is_symlink():
+            continue
+        if not marker.is_file() or marker.read_text(encoding="ascii") != SCHEMA:
+            continue
+        if not exe.is_file():
+            continue
+        if folder.resolve().parent != root:
+            continue
+        valid.append((version, folder))
+    if not any(folder.resolve() == current_folder for _, folder in valid):
+        return []
+    current_version = next(version for version, folder in valid
+                           if folder.resolve() == current_folder)
+    previous = sorted(
+        ((version, folder) for version, folder in valid
+         if version < current_version),
+        key=lambda item: item[0], reverse=True,
+    )
+    keep = {current_folder}
+    if previous:
+        keep.add(previous[0][1].resolve())
+    removed = []
+    for version, folder in valid:
+        if version > current_version or folder.resolve() in keep:
+            continue
+        # A newer version could be staged but not yet booted. Preserve it.
+        # Old versions are removed only after actual successful startup of
+        # the current release (the host calls this after loading the manager).
+        try:
+            shutil.rmtree(folder)
+        except OSError:
+            continue
+        removed.append(folder)
+    return removed
+
+
 def stage_runtime(signed, verified_archive, runtime_base, check=healthcheck):
     """Prepare a separate version, healthcheck BEFORE any shortcut switch.
 
@@ -462,6 +535,8 @@ def stage_runtime(signed, verified_archive, runtime_base, check=healthcheck):
     exe = unpack_verified(signed, verified_archive, target)
     try:
         check(exe)
+        # Mark ONLY successfully healthchecked signed runtimes as ours.
+        (target / MANAGED_MARKER).write_text(SCHEMA, encoding="ascii")
     except BaseException:
         # A failed runtime is not committed; never touch any older version.
         shutil.rmtree(target)
