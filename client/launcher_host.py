@@ -193,6 +193,100 @@ def _repair_legacy_manager():
 
 
 
+def _launcher_183_identity():
+    """Only a frozen 1.8.3+ host embeds this independent release identity.
+
+    Old frozen launchers must not start a helper that their runtime cannot
+    support. This metadata is not a signature; the actual downloaded archive
+    still requires an Ed25519 verified manifest.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    identity = packaged_source("launcher-183.json")
+    if not identity.is_file():
+        return None
+    try:
+        data = json.loads(identity.read_text(encoding="utf-8"))
+        if (data.get("schema") != "ARE-LAUNCHER-183-v1"
+                or data.get("launcher_version") != "1.8.3"
+                or data.get("launcher_tag") != "launcher-v1.8.3"):
+            return None
+        return data["launcher_version"]
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _check_launcher_binary_update():
+    """Separate host-owned opt-in binary update, independent of signed manager.
+
+    The second process checks public GitHub in the background; Tk is only
+    created on its main thread to ask the owner. Network failure cannot block
+    the normal manager, offline race launch or private user Data.
+    """
+    installed = _launcher_183_identity()
+    if installed is None:
+        return
+    try:
+        from launcher_binary_update import prepare_user_update
+        window = {"root": None}
+        def ask_user(version, notes):
+            root = tk.Tk()
+            root.withdraw()
+            window["root"] = root
+            try:
+                return messagebox.askyesno(
+                    "Обновление AI Race Launcher",
+                    "Доступна версия Launcher v" + version + "\n\n" +
+                    str(notes)[:1500] + "\n\n" +
+                    "Скачать, проверить подпись и установить в отдельную папку?\n"
+                    "Старый Launcher сохранится для отката.",
+                    parent=root,
+                )
+            finally:
+                root.destroy()
+                window["root"] = None
+        outcome = prepare_user_update(
+            installed,
+            packaged_source("release-public.json"),
+            BASE / "launcher-runtimes",
+            confirm=ask_user,
+        )
+        if outcome == "updated":
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                messagebox.showinfo(
+                    "Launcher обновлён",
+                    "Новая подписанная версия Launcher подготовлена. "
+                    "При следующем запуске используйте ярлык AI Race Engineer "
+                    "на рабочем столе. Предыдущий Launcher сохранён.",
+                    parent=root,
+                )
+            finally:
+                root.destroy()
+    except Exception:
+        # Background auto-check must never prevent offline use.
+        # Do not show private paths, network exceptions or token output.
+        return
+
+
+def _spawn_launcher_update_check():
+    """No Windows console, no update while healthcheck or offline-only tests."""
+    if _launcher_183_identity() is None:
+        return
+    import subprocess
+    command = [sys.executable, "--check-launcher-update"]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        subprocess.Popen(
+            command, cwd=os.path.dirname(sys.executable) or None,
+            creationflags=flags,
+            close_fds=True,
+        )
+    except OSError:
+        pass
+
+
 def main():
     args=sys.argv[1:]
     if args==['--healthcheck']:
@@ -203,6 +297,9 @@ def main():
         if not MANAGER_VERSION:
             raise RuntimeError('Missing update validator')
         print('LAUNCHER_HOST_HEALTH_OK')
+        return
+    if args==['--check-launcher-update']:
+        _check_launcher_binary_update()
         return
     if args[:1]==['--run-version'] and (
             len(args)==2 or (len(args)==3 and args[2] in (
@@ -221,6 +318,7 @@ def main():
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
     _repair_legacy_manager()
+    _spawn_launcher_update_check()
     return _run_manager([])
 
 

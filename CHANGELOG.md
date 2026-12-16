@@ -1,3 +1,11 @@
+## Launcher 1.8.3 — staged development (NOT RELEASED)
+
+- Introduced a separate Ed25519 domain for frozen Launcher binary update manifests, independent of signed application source bundles.
+- Added strict public GitHub Launcher release filters, signed hash/size/metadata verification, safe onedir ZIP extraction, side-by-side staging and pre-activation frozen EXE healthcheck; no shortcut or active ARE mutation.
+- Added synthetic cryptographic tamper/traversal/ZIP and rollback tests; signing helper uses a protected GitHub Actions secret and verifies its public key against packaged trust root.
+- Launcher 2.0 UI redesign is explicitly deferred to the next version after 1.8.3. Self-update host integration, transaction/shortcut recovery, complete Windows frozen test and release approval remain required. Do not claim this is a working user-facing self-updater yet.
+
+---
 ## Planned 0.9.1 Launcher maintenance — native EXE version label (BUGARE-0125; unreleased)
 
 - Removed the Launcher number from the window title; keeps the stable title `AI Race Engineer — Launcher`.
