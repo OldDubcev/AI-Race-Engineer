@@ -331,6 +331,121 @@ def healthcheck(executable, timeout=45):
         raise LauncherUpdateError("Новая версия Launcher не прошла проверку запуска")
 
 
+
+def activate_desktop_shortcut(executable, *, runner=None):
+    """Update the Windows Desktop shortcut after explicit approval ONLY.
+
+    The already healthchecked EXE must be supplied by the caller.
+    Keep the prior .lnk as rollback material; never change ARE application
+    selection, registry, profile store or installed runtime binaries.
+    """
+    exe = Path(executable)
+    if os.name != "nt" or not exe.is_file() or exe.name != EXECUTABLE:
+        raise LauncherUpdateError("Переключение Launcher доступно только на Windows")
+    env = os.environ.copy()
+    env["ARE_NEW_LAUNCHER_EXE"] = str(exe.resolve())
+    # Paths travel only through environment variables, never through
+    # shell interpolation of untrusted package names.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$target = $env:ARE_NEW_LAUNCHER_EXE
+if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Missing launcher EXE' }
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$shortcut = Join-Path $desktop 'AI Race Engineer.lnk'
+$staging = Join-Path $desktop 'AI Race Engineer.lnk.new'
+$backup = Join-Path $desktop 'AI Race Engineer.lnk.arebackup'
+if (Test-Path -LiteralPath $staging) { throw 'Stale pending launcher shortcut' }
+if (Test-Path -LiteralPath $backup) { throw 'Old launcher shortcut backup not resolved' }
+$w = New-Object -ComObject WScript.Shell
+$created = $false
+$backedUp = $false
+try {
+    $s = $w.CreateShortcut($staging)
+    $s.TargetPath = $target
+    $s.WorkingDirectory = Split-Path -Parent $target
+    $s.IconLocation = "$target,0"
+    $s.Save()
+    $test = $w.CreateShortcut($staging)
+    if ($test.TargetPath -ne $target) { throw 'Shortcut precommit validation failed' }
+    $created = $true
+    if (Test-Path -LiteralPath $shortcut) {
+        Move-Item -LiteralPath $shortcut -Destination $backup -ErrorAction Stop
+        $backedUp = $true
+    }
+    Move-Item -LiteralPath $staging -Destination $shortcut -ErrorAction Stop
+    $check = $w.CreateShortcut($shortcut)
+    if ($check.TargetPath -ne $target) { throw 'Shortcut activation verification failed' }
+} catch {
+    if ($backedUp -and (Test-Path -LiteralPath $backup)) {
+        if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+        Move-Item -LiteralPath $backup -Destination $shortcut -ErrorAction Stop
+    } elseif (-not $backedUp -and (Test-Path -LiteralPath $shortcut)) {
+        Remove-Item -LiteralPath $shortcut -Force
+    }
+    throw
+} finally {
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Force }
+}
+"""
+    subprocess_run = runner or subprocess.run
+    try:
+        subprocess_run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive",
+             "-WindowStyle", "Hidden", "-Command", script],
+            env=env, check=True, timeout=35,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            capture_output=True,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise LauncherUpdateError(
+            "Не удалось безопасно переключить ярлык Launcher; старую версию можно запускать"
+        ) from exc
+
+
+def prepare_user_update(installed_version, trusted_key_file, runtime_base,
+                        *, fetcher=None, confirm, reporter=None,
+                        stage_check=healthcheck, shortcut_switch=activate_desktop_shortcut):
+    """Explicit, synchronous update transaction for host-controlled UI.
+
+    The caller owns Tk: network must run outside Tk's event loop or in a
+    separately bounded preflight. No background code may touch Tk widgets.
+    """
+    def report(message):
+        if reporter is not None:
+            reporter(message)
+
+    from_key = embedded_trust(trusted_key_file)
+    releases = fetch_public_release_index(reader=fetcher)
+    next_release = pick_newer_release(installed_version, releases)
+    if next_release is None:
+        return "up-to-date"
+    signed, archive_url = verified_candidate(next_release, from_key,
+                                            reader=fetcher or read_limited)
+    target_version = signed["tag"].removeprefix("launcher-v")
+    if parse_version(target_version) <= parse_version(installed_version):
+        return "up-to-date"
+    # No download, executable change or side effects before user consent.
+    if not confirm(target_version, signed["notes"]):
+        return "declined"
+
+    report("Загрузка подписанного Launcher")
+    runtime = Path(runtime_base)
+    downloads = runtime / ".downloads"
+    archive = downloads / signed["filename"]
+    archive = download_verified(signed, archive_url, archive,
+                                reader=fetcher or read_limited)
+    try:
+        report("Проверка установленной версии Launcher")
+        exe = stage_runtime(signed, archive, runtime, check=stage_check)
+        report("Переключение ярлыка Launcher")
+        shortcut_switch(exe)
+        return "updated"
+    finally:
+        # Signed immutable binary may remain staged, but never leave
+        # untrusted large download files inside the user profile.
+        archive.unlink(missing_ok=True)
+
+
 def stage_runtime(signed, verified_archive, runtime_base, check=healthcheck):
     """Prepare a separate version, healthcheck BEFORE any shortcut switch.
 
