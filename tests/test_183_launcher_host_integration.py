@@ -39,7 +39,6 @@ class HostOwnedUpdateTests(unittest.TestCase):
         with mock.patch.object(host, "_launcher_183_identity", return_value="1.8.3"), \
              mock.patch.object(host.sys, "executable", "AI Race Launcher.exe"), \
              mock.patch.object(host.os, "name", "nt"), \
-             mock.patch.object(host.pathlib, "Path", side_effect=lambda x: Path(x)), \
              mock.patch("subprocess.CREATE_NO_WINDOW", 0x08000000, create=True), \
              mock.patch("subprocess.Popen") as run:
             host._spawn_launcher_update_check()
