@@ -1,3 +1,12 @@
+## Planned 0.9.1 Launcher maintenance — native EXE version label (BUGARE-0125; unreleased)
+
+- Removed the Launcher number from the window title; keeps the stable title `AI Race Engineer — Launcher`.
+- Launcher subtitle now reads the **running frozen Windows EXE** numeric VERSIONINFO. Signed manager source version `1.8.0` remains intact for bootstrap/legacy compatibility and is no longer misrepresented as binary version.
+- Explicit development / unknown-version labels replace stale or guessed numbers if no native EXE version resource is available. App version remains independently derived from active installation.
+- Added mocked Windows version-resource and UI-contract tests. Existing Launcher 1.8.2 binary, Ed25519 signing, update protocol and user Data were not changed. CI and real Windows acceptance remain required before release and issue closure.
+
+---
+
 ## Planned Launcher maintenance — hidden child processes (#14; unreleased)
 
 - Child subprocesses for version launch, independent updater, manager healthcheck and GUI relaunch now suppress Windows console flashes with CREATE_NO_WINDOW; on other platforms process flags remain zero.
