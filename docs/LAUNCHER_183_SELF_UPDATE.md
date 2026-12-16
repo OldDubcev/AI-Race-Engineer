@@ -50,13 +50,17 @@ the release signer; never ship it in repo, a log, test artifact, or release.
 - [x] Strict public GitHub release filters, independent from app version.
 - [x] Authenticated ZIP validation and side-by-side runtime staging library.
 - [x] Unit tests with synthetic private key; no user files or external network.
-- [ ] Integrate nonblocking update-check and user consent into frozen Launcher
-      host (without modifying immutable signed 0.9.0 manager).
-- [ ] Transactional Windows shortcut switch, actual frozen GUI relaunch,
-      recovery and backward rollback with real EXE.
-- [ ] CI build 1.8.3 on Windows with complete dynamic 0.9 import closure,
-      package complete ZIP, healthcheck, verify signed metadata using CI
-      signing key only during approved release workflow.
+- [x] Added separate frozen-host update-check helper: no startup blocking, signed
+      manifest verification before opt-in dialog, no manager source mutation.
+      CI synthetic host contract exists, real GUI acceptance still required.
+- [x] Added user-consented Windows shortcut-switch implementation with old .lnk
+      backup, read-back and in-process error rollback; no EXE overwrite.
+- [ ] Prove interruption recovery, antivirus locks, shortcut rollback and
+      GUI relaunch using actual frozen 1.8.3 Windows EXE.
+- [x] Add dedicated Linux/Windows cryptography and 1.8.3 frozen-build QA
+      workflow (still needs PASS on final HEAD).
+- [ ] Package complete ZIP, healthcheck with real signed 0.9, verify signed
+      metadata using Actions signing key only during approved release workflow.
 - [ ] Full Linux/Windows unit CI, Windows frozen EXE smoke, clean/old install,
       bad signature, interrupted update, antivirus lock, offline and user QA.
 - [ ] Publish new immutable launcher-v1.8.3 only after owner approval.
