@@ -1,0 +1,337 @@
+"""Launcher EXE self-update: signed, bounded, side-by-side download and staging.
+
+This module deliberately does not install or activate anything on import.
+Only a future explicit user-confirmed host action may call stage_runtime().
+No existing EXE, signed ARE app bundle, Data or archives are overwritten.
+"""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+REPOSITORY = "OldDubcev/AI-Race-Engineer"
+SCHEMA = "ARE-LAUNCHER-BINARY-v1"
+DOMAIN = b"ARE-LAUNCHER-BINARY-v1\x00"
+MANIFEST_NAME = "launcher-release.json"
+RUNTIME_FOLDER = "AI Race Launcher"
+EXECUTABLE = "AI Race Launcher.exe"
+MAX_MANIFEST = 8192
+MAX_ARCHIVE = 100 * 1024 * 1024
+MAX_EXPANDED = 700 * 1024 * 1024
+MAX_MEMBERS = 16000
+VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
+HASH = re.compile(r"[0-9a-f]{64}\Z")
+EXPECTED_FIELDS = frozenset({
+    "schema", "product", "tag", "filename", "sha256", "size",
+    "key_id", "platform", "notes",
+})
+
+
+class LauncherUpdateError(Exception):
+    """A safe, user-presentable launcher-update validation failure."""
+
+
+def parse_version(text):
+    match = VERSION.fullmatch(text or "")
+    if not match:
+        raise LauncherUpdateError("Неверный номер версии Launcher")
+    return tuple(int(part) for part in match.groups())
+
+
+def archive_name(version):
+    parse_version(version)
+    return f"AI-Race-Launcher-v{version}-Windows.zip"
+
+
+def canonical(signed):
+    return DOMAIN + json.dumps(
+        signed, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def verify_manifest(raw, trusted_keys, expected_tag):
+    """Fail closed: an unsigned .sha256 file or GitHub HTTPS alone is not trust."""
+    try:
+        if not isinstance(raw, bytes) or len(raw) > MAX_MANIFEST:
+            raise ValueError("manifest bounds")
+        obj = json.loads(raw)
+        if not isinstance(obj, dict) or set(obj) != {"signed", "signature"}:
+            raise ValueError("envelope")
+        signed = obj["signed"]
+        if not isinstance(signed, dict) or set(signed) != EXPECTED_FIELDS:
+            raise ValueError("schema")
+        if signed["schema"] != SCHEMA or signed["product"] != "AI Race Launcher":
+            raise ValueError("identity")
+        tag = signed["tag"]
+        if type(tag) is not str or tag != expected_tag or not tag.startswith("launcher-v"):
+            raise ValueError("tag")
+        version = tag.removeprefix("launcher-v")
+        parse_version(version)
+        if signed["filename"] != archive_name(version):
+            raise ValueError("archive filename")
+        if signed["platform"] != "windows-x64":
+            raise ValueError("platform")
+        if type(signed["size"]) is not int or not 1 <= signed["size"] <= MAX_ARCHIVE:
+            raise ValueError("size")
+        if type(signed["sha256"]) is not str or not HASH.fullmatch(signed["sha256"]):
+            raise ValueError("hash")
+        if type(signed["notes"]) is not str or len(signed["notes"]) > 3000:
+            raise ValueError("notes")
+        key_id = signed["key_id"]
+        if type(key_id) is not str or key_id not in trusted_keys:
+            raise ValueError("key")
+        key = trusted_keys[key_id]
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise ValueError("key format")
+        signature = base64.b64decode(obj["signature"], validate=True)
+        if len(signature) != 64:
+            raise ValueError("signature length")
+        Ed25519PublicKey.from_public_bytes(key).verify(signature, canonical(signed))
+        return signed
+    except (ValueError, KeyError, TypeError, UnicodeError, InvalidSignature) as exc:
+        raise LauncherUpdateError("Подпись или состав выпуска Launcher не подтверждены") from exc
+
+
+def embedded_trust(path):
+    """Read public trust root embedded in the frozen launcher, not mutable Data."""
+    try:
+        obj = json.loads(Path(path).read_text(encoding="utf-8"))
+        if set(obj) != {"primary"}:
+            raise ValueError("root schema")
+        key = base64.b64decode(obj["primary"], validate=True)
+        if len(key) != 32:
+            raise ValueError("key length")
+        return {"primary": key}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise LauncherUpdateError("В Launcher отсутствует правильный ключ доверия") from exc
+
+
+def release_assets(release):
+    """Accept only exact official release URLs and expected artifact names."""
+    if not isinstance(release, dict):
+        raise LauncherUpdateError("Неверные данные выпуска Launcher")
+    tag = release.get("tag_name")
+    if type(tag) is not str or not tag.startswith("launcher-v"):
+        raise LauncherUpdateError("Неверный тег выпуска Launcher")
+    version = tag.removeprefix("launcher-v")
+    parse_version(version)
+    names = {MANIFEST_NAME, archive_name(version)}
+    assets = release.get("assets")
+    if not isinstance(assets, list) or len(assets) > 40:
+        raise LauncherUpdateError("Список файлов выпуска недоступен")
+    found = {}
+    for asset in assets:
+        if not isinstance(asset, dict) or asset.get("name") not in names:
+            continue
+        name = asset["name"]
+        expected_url = (
+            f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
+        )
+        if asset.get("browser_download_url") != expected_url or name in found:
+            raise LauncherUpdateError("Файлы выпуска Launcher не соответствуют GitHub")
+        found[name] = expected_url
+    if set(found) != names:
+        raise LauncherUpdateError("Подписанный выпуск Launcher неполон")
+    return tag, found
+
+
+def public_releases(fetch_json):
+    """Injected bounded fetcher allows offline verification and unit tests."""
+    data = fetch_json(f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=50")
+    if not isinstance(data, list) or len(data) > 50:
+        raise LauncherUpdateError("Список обновлений Launcher недоступен")
+    return data
+
+
+def pick_newer_release(installed_version, releases):
+    installed = parse_version(installed_version)
+    choices = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        tag = release.get("tag_name")
+        if type(tag) is not str or not tag.startswith("launcher-v"):
+            continue
+        try:
+            candidate = parse_version(tag.removeprefix("launcher-v"))
+            if candidate <= installed:
+                continue
+            release_assets(release)
+            choices.append((candidate, release))
+        except LauncherUpdateError:
+            continue
+    return max(choices, key=lambda x: x[0])[1] if choices else None
+
+
+def read_limited(url, maximum, opener=None, timeout=8):
+    """Bound even chunked/lying HTTP responses; official URLs only."""
+    open_url = opener or urllib.request.urlopen
+    try:
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "AI-Race-Launcher-Update/1"}
+        )
+        with open_url(request, timeout=timeout) as response:
+            if not response.geturl().startswith("https://"):
+                raise LauncherUpdateError("Небезопасный адрес загрузки")
+            chunks = []
+            size = 0
+            while True:
+                block = response.read(min(65536, maximum + 1 - size))
+                if not block:
+                    break
+                size += len(block)
+                if size > maximum:
+                    raise LauncherUpdateError("Превышен размер файла обновления")
+                chunks.append(block)
+            return b"".join(chunks)
+    except (OSError, TimeoutError) as exc:
+        raise LauncherUpdateError("Ошибка сети при проверке Launcher") from exc
+
+
+def verified_candidate(release, trusted_keys, reader=read_limited):
+    tag, assets = release_assets(release)
+    manifest = reader(assets[MANIFEST_NAME], MAX_MANIFEST)
+    signed = verify_manifest(manifest, trusted_keys, tag)
+    if release.get("draft") or release.get("prerelease"):
+        raise LauncherUpdateError("Недопустимый канал обновлений Launcher")
+    return signed, assets[signed["filename"]]
+
+
+def download_verified(signed, url, destination, reader=read_limited):
+    """Downloads only after user consent; replaces no installed runtime."""
+    dest = Path(destination)
+    expected = signed["sha256"]
+    if not HASH.fullmatch(expected):
+        raise LauncherUpdateError("Хеш обновления неверен")
+    # Reader enforces a hard cap; hash verifies the complete signed payload.
+    data = reader(url, min(MAX_ARCHIVE, signed["size"]) + 1)
+    if len(data) != signed["size"] or hashlib.sha256(data).hexdigest() != expected:
+        raise LauncherUpdateError("Загруженный Launcher не соответствует подписи")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".launcher-download-",
+                                     delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(data)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+    if dest.exists():
+        temp.unlink(missing_ok=True)
+        raise LauncherUpdateError("Временный файл Launcher уже существует")
+    temp.rename(dest)
+    return dest
+
+
+def unpack_verified(signed, archive, destination):
+    """Extract only the authenticated complete onedir ZIP into NEW folder.
+
+    Reject traversal, absolute paths, streams, symlinks, duplicates, bombs,
+    executable-only ZIPs and installs into an existing directory.
+    """
+    archive = Path(archive)
+    if not archive.is_file() or archive.is_symlink():
+        raise LauncherUpdateError("Архив Launcher отсутствует")
+    if archive.stat().st_size != signed["size"] or hashlib.file_digest(
+            archive.open("rb"), "sha256").hexdigest() != signed["sha256"]:
+        raise LauncherUpdateError("Архив Launcher повреждён")
+    dest = Path(destination)
+    if dest.exists() or dest.is_symlink():
+        raise LauncherUpdateError("Папка целевой версии Launcher уже существует")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".stage-launcher-"))
+    try:
+        with zipfile.ZipFile(archive) as source:
+            entries = source.infolist()
+            if not 1 <= len(entries) <= MAX_MEMBERS:
+                raise LauncherUpdateError("Слишком много файлов в Launcher")
+            seen = set()
+            total = 0
+            has_exe = False
+            for item in entries:
+                name = item.filename
+                if ("\\" in name or "\x00" in name or ":" in name or
+                    name.startswith("/") or len(name) > 300):
+                    raise LauncherUpdateError("Недопустимый путь файла Launcher")
+                parts = name.rstrip("/").split("/")
+                if (parts[0] != RUNTIME_FOLDER or any(part in ("", ".", "..") for part in parts)):
+                    raise LauncherUpdateError("Неправильная структура ZIP Launcher")
+                folded = name.rstrip("/").casefold()
+                if folded in seen:
+                    raise LauncherUpdateError("Повторяющийся файл Launcher")
+                seen.add(folded)
+                if item.flag_bits & 1 or (item.create_system == 3 and
+                        stat.S_ISLNK(item.external_attr >> 16)):
+                    raise LauncherUpdateError("Ссылка или защищённый файл в ZIP")
+                total += item.file_size
+                if item.file_size > MAX_EXPANDED or total > MAX_EXPANDED:
+                    raise LauncherUpdateError("Слишком большой распакованный Launcher")
+                if name == RUNTIME_FOLDER + "/" + EXECUTABLE:
+                    has_exe = True
+            if not has_exe:
+                raise LauncherUpdateError("В ZIP Launcher отсутствует EXE")
+            for item in entries:
+                path = temp.joinpath(*item.filename.rstrip("/").split("/"))
+                if item.is_dir():
+                    path.mkdir(parents=True, exist_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with source.open(item) as source_file, path.open("xb") as target:
+                        shutil.copyfileobj(source_file, target, 64 * 1024)
+        temp.rename(dest)  # Atomic same-volume staging, NEVER overwrite installed.
+        return dest / RUNTIME_FOLDER / EXECUTABLE
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        raise LauncherUpdateError("Не удалось безопасно распаковать Launcher") from exc
+    finally:
+        if temp.exists():
+            shutil.rmtree(temp)
+
+
+def healthcheck(executable, timeout=45):
+    """Verify new *frozen* binary without touching installed application Data."""
+    exe = Path(executable)
+    if not exe.is_file() or exe.name != EXECUTABLE:
+        raise LauncherUpdateError("Неправильный исполняемый файл Launcher")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        process = subprocess.run(
+            [str(exe), "--healthcheck"], cwd=exe.parent, capture_output=True,
+            timeout=timeout, creationflags=flags, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise LauncherUpdateError("Новая версия Launcher не прошла проверку запуска") from exc
+    if process.returncode:
+        raise LauncherUpdateError("Новая версия Launcher не прошла проверку запуска")
+
+
+def stage_runtime(signed, verified_archive, runtime_base, check=healthcheck):
+    """Prepare a separate version, healthcheck BEFORE any shortcut switch.
+
+    Does not touch desktop/start menu, currently running EXE or active app key.
+    Caller must explicitly ask user to switch the launcher after this returns.
+    """
+    if signed.get("schema") != SCHEMA:
+        raise LauncherUpdateError("Неизвестный формат обновления Launcher")
+    version = signed["tag"].removeprefix("launcher-v")
+    parse_version(version)
+    base = Path(runtime_base)
+    target = base / ("launcher-v" + version)
+    exe = unpack_verified(signed, verified_archive, target)
+    try:
+        check(exe)
+    except BaseException:
+        # A failed runtime is not committed; never touch any older version.
+        shutil.rmtree(target)
+        raise
+    return exe
