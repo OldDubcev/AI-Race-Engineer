@@ -39,6 +39,7 @@ class HostOwnedUpdateTests(unittest.TestCase):
         with mock.patch.object(host, "_launcher_183_identity", return_value="1.8.3"), \
              mock.patch.object(host.sys, "executable", "AI Race Launcher.exe"), \
              mock.patch.object(host.os, "name", "nt"), \
+             mock.patch.object(host.pathlib, "Path", side_effect=lambda x: Path(x)), \
              mock.patch("subprocess.CREATE_NO_WINDOW", 0x08000000, create=True), \
              mock.patch("subprocess.Popen") as run:
             host._spawn_launcher_update_check()
@@ -129,6 +130,7 @@ class HostOwnedUpdateTests(unittest.TestCase):
             exe=Path(td)/"AI Race Launcher.exe"
             exe.write_bytes(b"fake binary")
             with mock.patch.object(binary.os,"name","nt"), \
+                 mock.patch.object(binary, "Path", side_effect=lambda x: exe), \
                  mock.patch.object(binary.subprocess, "CREATE_NO_WINDOW",0x08000000,create=True), \
                  mock.patch.object(binary.subprocess, "run") as run:
                 binary.activate_desktop_shortcut(exe)
