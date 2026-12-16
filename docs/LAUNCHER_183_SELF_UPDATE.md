@@ -1,7 +1,6 @@
 # AI Race Launcher 1.8.3 — self-update foundation, release gates
 
-**Status 16.12.2026:** work in progress in a PR, NOT shipped. App 0.9.0,
-profiles, user SQLite, and immutable Launcher 1.8.2 remain untouched.
+**Status 16.12.2026:** [Launcher v1.8.3 officially published](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v1.8.3), after real signed Windows candidate and production-key Ed25519 verification PASS. User acceptance of the new manual check and a real 1.8.3→2.0 update remains outstanding; NARE-0023 is still OPEN. ARE 0.9.0, profiles, telemetry recordings and immutable Launcher 1.8.2 remain untouched.
 
 ## Release sequence
 1. Launcher 1.8.3: secure binary self-update + BUGARE #14/#37/#39/#51/#125,
@@ -59,11 +58,11 @@ the release signer; never ship it in repo, a log, test artifact, or release.
       GUI relaunch using actual frozen 1.8.3 Windows EXE.
 - [x] Add dedicated Linux/Windows cryptography and 1.8.3 frozen-build QA
       workflow (still needs PASS on final HEAD).
-- [ ] Package complete ZIP, healthcheck with real signed 0.9, verify signed
+- [x] Package complete ZIP, healthcheck with real signed 0.9, verify signed
       metadata using Actions signing key only during approved release workflow.
 - [ ] Full Linux/Windows unit CI, Windows frozen EXE smoke, clean/old install,
       bad signature, interrupted update, antivirus lock, offline and user QA.
-- [ ] Publish new immutable launcher-v1.8.3 only after owner approval.
+- [x] Publish new immutable [launcher-v1.8.3](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v1.8.3) using the protected successful signed-candidate workflow after owner approved completing the 1.8.3 release.
 - [ ] Only close NARE-0023 after confirmed self-update 1.8.3→later version.
 
 
