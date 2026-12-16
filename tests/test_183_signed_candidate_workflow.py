@@ -25,6 +25,13 @@ class SignedCandidate183WorkflowTests(unittest.TestCase):
         self.assertIn("launcher-183-authentic-signed-candidate", source)
         self.assertIn("Complete onedir", source.replace("COMPLETE onedir","Complete onedir"))
         self.assertIn("launcher-release.json", source)
+        # Fail closed on a truncated multiline Windows smoke-check step.
+        self.assertIn("- name: Pack COMPLETE onedir folder", source)
+        self.assertIn("Prove actual 0.9.0 signed app boots", source)
+        self.assertIn("Signed app key invalid", source)
+        self.assertIn("ARE-182-CI-FAKE-USER-DATA", source)
+        self.assertNotIn("20}        shell:", source)
+        self.assertIn("    @", source.replace("          $cases = @(", "    @("))
 
     def test_release_notes_and_signer_are_version_pinned(self):
         notes=(ROOT / "docs/release-notes/launcher-v1.8.3.md").read_text("utf-8")
