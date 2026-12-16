@@ -27,6 +27,8 @@ class SignedCandidate183WorkflowTests(unittest.TestCase):
         self.assertIn("launcher-release.json", source)
         # Fail closed on a truncated multiline Windows smoke-check step.
         self.assertIn("- name: Pack COMPLETE onedir folder", source)
+        self.assertEqual(source.count("- name: Pack COMPLETE onedir folder"), 1)
+        self.assertTrue(source.rstrip().endswith("# Stable publication requires separate owner approval."))
         self.assertIn("Prove actual 0.9.0 signed app boots", source)
         self.assertIn("Signed app key invalid", source)
         self.assertIn("ARE-182-CI-FAKE-USER-DATA", source)
