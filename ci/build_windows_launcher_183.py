@@ -45,7 +45,10 @@ def command():
         argv[argv.index(name) + 1] = str(value)
     # The binary updater must ship inside the frozen EXE. App release bundles
     # are independently signed and are not changed by this builder.
-    argv[-1:-1] = ["--hidden-import", "launcher_binary_update"]
+    argv[-1:-1] = [
+        "--hidden-import", "launcher_binary_update",
+        "--add-data", str(META) + os.pathsep + "bootstrap/launcher-183.json",
+    ]
     return argv
 
 
