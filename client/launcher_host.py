@@ -261,18 +261,25 @@ def _launcher_183_identity():
     """
     if not getattr(sys, "frozen", False):
         return None
-    identity = packaged_source("launcher-183.json")
-    if not identity.is_file():
-        return None
-    try:
-        data = json.loads(identity.read_text(encoding="utf-8"))
-        if (data.get("schema") != "ARE-LAUNCHER-183-v1"
-                or data.get("launcher_version") != "1.8.3"
-                or data.get("launcher_tag") != "launcher-v1.8.3"):
-            return None
-        return data["launcher_version"]
-    except (OSError, ValueError, TypeError):
-        return None
+    # Production binaries only: each new version ships a build-time identity
+    # at the exact PyInstaller extraction path. Do not infer current version
+    # from a mutable installed signed manager or from an arbitrary Data file.
+    for version, schema, filename in (
+        ("1.8.4", "ARE-LAUNCHER-184-v1", "launcher-184.json"),
+        ("1.8.3", "ARE-LAUNCHER-183-v1", "launcher-183.json"),
+    ):
+        identity = packaged_source(filename)
+        if not identity.is_file():
+            continue
+        try:
+            data = json.loads(identity.read_text(encoding="utf-8"))
+            if (data.get("schema") == schema
+                    and data.get("launcher_version") == version
+                    and data.get("launcher_tag") == "launcher-v" + version):
+                return version
+        except (OSError, ValueError, TypeError):
+            continue
+    return None
 
 
 def _check_launcher_binary_update(manual=False):
@@ -371,8 +378,47 @@ def _spawn_launcher_update_check(manual=False):
         pass
 
 
+def _probe_frozen_launcher_ui():
+    """Real Windows/Tk integration gate. Never reads or modifies user Data.
+
+    Verifies the embedded 1.8.4 identity at runtime (not file basename in a
+    random nested directory) and the actual host-only UI widgets. This test
+    catches the broken 1.8.3 release where EXE VERSIONINFO was correct but
+    launcher metadata was packaged to the wrong PyInstaller destination.
+    """
+    version = _launcher_183_identity()
+    if version != "1.8.4":
+        raise RuntimeError("Frozen Launcher identity missing or wrong: " + str(version))
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        root.title("AI Race Engineer — Launcher v1.8.0")
+        old = tk.Label(root, text="Launcher v1.8.0   •   Основная версия приложения — общее хранилище")
+        old.pack()
+        _enhance_signed_manager_ui(root)
+        expected = "Launcher v" + version + "   •   Основная версия приложения — общее хранилище"
+        if root.title() != "AI Race Engineer — Launcher" or old.cget("text") != expected:
+            raise RuntimeError("Frozen Launcher title or caption remains obsolete")
+        buttons = [widget for widget in root.winfo_children()
+                   if isinstance(widget, tk.Button)]
+        if len(buttons) != 1 or buttons[0].cget("text") != "Проверить обновления Launcher":
+            raise RuntimeError("Frozen Launcher manual update button is absent")
+        print("LAUNCHER_184_FROZEN_UI_PASS")
+    finally:
+        root.destroy()
+
+
 def main():
     args=sys.argv[1:]
+    if args==['--probe-frozen-launcher-ui']:
+        _probe_frozen_launcher_ui()
+        return
+    if args==['--probe-frozen-launcher-identity']:
+        version = _launcher_183_identity()
+        if version != "1.8.4":
+            raise RuntimeError("Invalid or missing frozen 1.8.4 launcher identity")
+        print("LAUNCHER_184_FROZEN_IDENTITY_PASS")
+        return
     if args==['--healthcheck']:
         for name in ('release-public.json',):
             if not packaged_source(name).is_file():
@@ -417,7 +463,9 @@ if __name__=='__main__':
         # messagebox on failure can block Start-Process -Wait indefinitely.
         # Fail closed with status 1, preserving the real exception in the
         # explicit test output file only when authorized by the environment.
-        if (any(x in sys.argv for x in ('--healthcheck','--manager-healthcheck',
+        if (any(x in sys.argv for x in ('--probe-frozen-launcher-ui',
+                '--probe-frozen-launcher-identity',
+                '--healthcheck','--manager-healthcheck',
                 '--probe-startup-imports','--probe-host','--probe-ui',
                 '--probe-imports','--probe-profiles'))):
             diagnostic=os.environ.get('ARE_HEALTHCHECK_ERROR_PATH')
