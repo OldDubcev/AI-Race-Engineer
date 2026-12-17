@@ -1,3 +1,11 @@
+## Launcher 1.8.4 — critical hotfix (IN PROGRESS, NOT RELEASED)
+
+- Fix the **actual 1.8.3 packaging error**: PyInstaller `--add-data <file>;bootstrap/launcher-183.json` created a nested folder rather than the expected runtime file. Frozen 1.8.3 identity lookup failed, disabling host UI decoration and Launcher self-update checks while EXE FileVersion was correct.
+- Embed `launcher-184.json` at exact frozen `_MEIPASS/bootstrap/launcher-184.json` and require a real Windows frozen EXE identity and Tk widget probe before signing a new immutable v1.8.4 release. Never modify 1.8.3 Release or signed ARE v0.9.0.
+- User must extract the full new Windows ZIP once: the 1.8.3 self-updater was not activated. Unit tests reproduce the missing-identity failure and verify the new UI logic.
+
+---
+
 ## Launcher 1.8.3 — published 16 December 2026
 
 - **Official immutable release:** [launcher-v1.8.3](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v1.8.3) with full Windows onedir ZIP, SHA-256 and Ed25519-signed `launcher-release.json`. GitHub Actions frozen build, actual signed ARE 0.9.0 compatibility, signature and release publisher gates all PASS.
