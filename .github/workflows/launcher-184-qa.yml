@@ -1,0 +1,105 @@
+name: Launcher 1.8.4 — signed binary update QA (no publishing)
+
+on:
+  pull_request:
+    paths:
+      - "client/launcher_binary_update.py"
+      - "client/launcher_host.py"
+      - "release/launcher-184.json"
+      - ".github/workflows/launcher-184-signed-candidate.yml"
+      - ".github/workflows/publish-launcher-184.yml"
+      - "ci/build_windows_launcher_184.py"
+      - "ci/sign_launcher_binary.py"
+      - "tests/test_184_*.py"
+      - "release/launcher-184.json"
+      - ".github/workflows/launcher-184-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-184-qa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crypto:
+    name: Launcher self-update cryptography (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "cryptography>=43,<47"
+      - run: python -m compileall -q client ci tests
+      - name: Synthetic Ed25519 and update/rollback unit contracts
+        run: python -m unittest discover -s tests -p "test_184_*.py" -v
+      - name: Frozen launcher host older compatibility
+        run: python -m unittest discover -s tests -p "test_launcher_legacy_migration.py" -v
+
+  frozen:
+    name: Launcher 1.8.4 complete Windows onedir smoke
+    runs-on: windows-latest
+    needs: crypto
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "pyinstaller==6.16.0" "cryptography>=43,<47" "Pillow>=10,<13"
+      - name: Freeze actual Launcher 1.8.4 independent runtime
+        run: python ci/build_windows_launcher_184.py
+      - name: Inspect EXE, logo, version, bundled independent identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = 'out/windows-launcher-184/dist/AI Race Launcher'
+          $exe = Join-Path $folder 'AI Race Launcher.exe'
+          if (-not (Test-Path $exe -PathType Leaf)) { throw "Launcher EXE missing" }
+          $info = (Get-Item -LiteralPath $exe).VersionInfo
+          if ($info.FileVersion -ne '1.8.4.0' -or
+              $info.ProductName -ne 'AI Race Engineer' -or
+              $info.FileDescription -ne 'AI Race Launcher') {
+            throw 'Launcher VERSIONINFO mismatch'
+          }
+          $embedded = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter 'launcher-184.json')
+          if ($embedded.Count -ne 1) { throw 'Missing or ambiguous frozen Launcher identity' }
+          $exact = Join-Path $folder '_internal/bootstrap/launcher-184.json'
+          if (-not (Test-Path -LiteralPath $exact -PathType Leaf)) {
+            throw 'Frozen identity missing at exact runtime path; PyInstaller data DEST must be a folder'
+          }
+          if ((Resolve-Path -LiteralPath $exact).Path -ne $embedded[0].FullName) {
+            throw 'Frozen identity exists at wrong nested path'
+          }
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $exe).Path)
+          if ($null -eq $icon) { throw 'Launcher icon missing' }
+          $icon.Dispose()
+      - name: Frozen host healthcheck, without any private user Data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-184-CI-ISOLATED'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-launcher-184/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          foreach ($argument in @('--healthcheck','--probe-frozen-launcher-identity','--probe-frozen-launcher-ui')) {
+            $process = Start-Process -FilePath $exe -ArgumentList $argument -PassThru
+            try {
+              if (-not $process.WaitForExit(45000)) { throw "Launcher 1.8.4 frozen UI test timeout: $argument" }
+              if ($process.ExitCode -ne 0) { throw "Launcher 1.8.4 frozen UI test failed: $argument" }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data')) {
+            throw 'Frozen healthcheck touched user Data'
+          }
+
+# NO publishing and NO production signing secrets from untrusted PR.
