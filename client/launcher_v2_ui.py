@@ -166,6 +166,20 @@ class LauncherV2Window:
                     self.busy = False
                     self.root.deiconify()
                     messagebox.showerror("Запуск", "Не удалось запустить приложение. Откройте диагностику.", parent=self.root)
+                elif name == "app_install":
+                    # Signed update_worker must outlive the window and manager
+                    # lock. Exit the Tk app only after the detached process
+                    # has been spawned; no in-place signed source replacement.
+                    try:
+                        self.bridge.activate_app_update(*value)
+                    except Exception:
+                        self.busy = False
+                        messagebox.showerror("Обновление приложения",
+                            "Не удалось запустить защищённый установщик. "
+                            "Установленная версия не изменена.", parent=self.root)
+                    else:
+                        self.close()
+                        return
                 elif name == "launcher_installed":
                     self.busy = False
                     messagebox.showinfo("Обновление Launcher",
@@ -296,11 +310,18 @@ class LauncherV2Window:
             "journal": lambda: self._modal("Журнал операций", self.bridge.operations_log()),
             "shortcut": lambda: self._safe(self.bridge.restore_shortcut),
             "export": lambda: self._safe(lambda: self.bridge.export_diagnostics(self.root)),
-            "rollback": lambda: self._safe(self.bridge.rollback_app),
+            "rollback": self._confirm_rollback,
             "import": lambda: self._safe(self._import_update),
         }
         if name in actions:
             actions[name]()
+
+    def _confirm_rollback(self):
+        if messagebox.askyesno("Откат приложения",
+                "Откатить последнее обновление AI Race Engineer? "
+                "Профили и записи не удаляются.", parent=self.root):
+            if self._safe(self.bridge.rollback_app):
+                self.close()
 
     def _import_update(self):
         path = filedialog.askopenfilename(parent=self.root,
