@@ -459,6 +459,29 @@ def _probe_frozen_launcher_ui_v2():
         shell._toggle_tools()
         if not shell.tools_open or len(shell.action_regions) < 9:
             raise RuntimeError("Launcher 2.0 tools drawer not wired")
+        screenshot = os.environ.get("ARE_LAUNCHER_V2_SCREENSHOT")
+        if screenshot:
+            target = pathlib.Path(screenshot)
+            runner = os.environ.get("RUNNER_TEMP")
+            if os.environ.get("GITHUB_ACTIONS") != "true" or not runner:
+                raise RuntimeError("Launcher UI screenshot is permitted only in isolated CI")
+            try:
+                target.resolve().relative_to(pathlib.Path(runner).resolve())
+            except ValueError as exc:
+                raise RuntimeError("Launcher UI screenshot escaped runner temp") from exc
+            # Capture the actual compiled UI rather than comparing source
+            # strings to the approved visual design. No user files are opened.
+            root.deiconify()
+            shell._toggle_tools()  # primary approved reference is collapsed
+            root.update()
+            from PIL import ImageGrab
+            import time
+            time.sleep(0.12)
+            left, top = root.winfo_rootx(), root.winfo_rooty()
+            width, height = root.winfo_width(), root.winfo_height()
+            ImageGrab.grab(bbox=(left, top, left+width, top+height)).save(target)
+            if not target.is_file() or target.stat().st_size < 10000:
+                raise RuntimeError("Frozen visual screenshot missing or implausibly small")
         print("LAUNCHER_200_FROZEN_UI_PASS")
     finally:
         root.destroy()
