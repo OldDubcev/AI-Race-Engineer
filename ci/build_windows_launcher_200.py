@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 from build_windows_launcher_182 import command as old_launcher, ROOT
 from ui_assets_manifest_090 import verify_assets, verify_race_visuals
@@ -31,6 +32,8 @@ def command():
         sha = hashlib.file_digest(stream, "sha256").hexdigest()
     if sha != meta["visuals_archive_sha256"]:
         raise RuntimeError("Designer artwork assets differ from approved hash")
+    # Build script runs from ci/, but new signed-host UI lives in client/.
+    sys.path.insert(0, str(ROOT / "client"))
     from launcher_v2_ui import asset_paths
     asset_paths(ROOT / "assets")
     verify_assets(ROOT)
