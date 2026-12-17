@@ -182,6 +182,12 @@ class LauncherV2Window:
                 if name == "updates":
                     self.app, self.binary = value
                     self.busy = False
+                elif name == "diagnostics":
+                    self._modal("Диагностика файлов и записей", str(value))
+                elif name == "diagnostics_error":
+                    messagebox.showerror("Диагностика",
+                        "Не удалось завершить диагностику. Данные не изменены.",
+                        parent=self.root)
                 elif name == "updates_error":
                     self.app = UpdateState("error")
                     self.binary = UpdateState("error")
@@ -321,9 +327,35 @@ class LauncherV2Window:
                       bg=COLORS["panel_light"], fg=COLORS["white"],
                       activebackground=COLORS["blue"], relief="flat").pack(side="left", padx=4)
         action("История изменений", lambda: self._modal("История версии", self.bridge.release_notes(chosen())))
-        action("Запустить отдельно", lambda: self.bridge.launch_archived(chosen()))
+        action("Запустить отдельно", self._launch_archived_from_dialog)
         action("Назначить основной", lambda: self._confirm_promote(chosen()))
         win.grab_set()
+
+    def _launch_archived_from_dialog(self):
+        # Reuse the signed isolated-app launch on a worker thread so Tk does
+        # not freeze during a game/replay session.
+        dialog = self.root.focus_get()
+        selection = None
+        for window in self.root.winfo_children():
+            if isinstance(window, tk.Toplevel) and window.title() == "Архив версий AI Race Engineer":
+                selection = window
+                break
+        if selection is None:
+            return
+        boxes = [x for x in selection.winfo_children() if isinstance(x, tk.Listbox)]
+        if not boxes or not boxes[0].curselection():
+            messagebox.showwarning("Архив", "Выберите версию для запуска.", parent=selection)
+            return
+        idx = boxes[0].curselection()[0]
+        rows = self.bridge.archive_versions()
+        if idx >= len(rows):
+            messagebox.showwarning("Архив", "Список архивных версий изменился.", parent=selection)
+            return
+        key = rows[idx]["key"]
+        selection.destroy()
+        self.busy = True
+        self.root.withdraw()
+        self._worker("launched", lambda: self.bridge.launch_archived(key))
 
     def _confirm_promote(self, key):
         if messagebox.askyesno("Совместимость и общие данные",
@@ -337,7 +369,7 @@ class LauncherV2Window:
     def _tool(self, name):
         actions = {
             "archive": self._archive_dialog,
-            "diagnostics": lambda: self._modal("Диагностика файлов и записей", self.bridge.diagnostics()),
+            "diagnostics": lambda: self._worker("diagnostics", self.bridge.diagnostics),
             "journal": lambda: self._modal("Журнал операций", self.bridge.operations_log()),
             "shortcut": lambda: self._safe(self.bridge.restore_shortcut),
             "export": lambda: self._safe(lambda: self.bridge.export_diagnostics(self.root)),
@@ -465,7 +497,7 @@ class LauncherV2Window:
         self._icon("settings",948,12,32)
         self._text(1007,29,"×",size=22,anchor="center")
         self.action_regions.append((981,0,1040,55,self.close))
-        self.action_regions.append((943,0,981,55,lambda:self._tool("diagnostics")))
+        self.action_regions.append((943,0,981,55,self._toggle_tools))
         self._image("flag_art.webp",0,55,265,210)
         self._image("circuit_art.webp",793,75,247,206)
         self._image("logo_are.png",383,74,274,92)
@@ -478,13 +510,13 @@ class LauncherV2Window:
         if color == COLORS["green"]:
             self._icon("check",285,260,30)
         self._button(210,319,830,383,"Запустить AI Race Engineer",self.launch,primary=True)
-        self._icon("play",338,334,33)
+        self._icon("play",274,334,33)
         update_caption = ("Выполняется операция…" if self.busy else
                           "Установить доступные обновления"
                           if "available" in (self.app.state, self.binary.state) else
                           "Проверить все обновления")
         self._button(210,404,830,464,update_caption,self.install_updates)
-        self._icon("refresh",338,418,32)
+        self._icon("refresh",274,418,32)
         self._status_chip(210,483,295,"Приложение",self.app)
         self._status_chip(535,483,295,"Launcher",self.binary)
         self._rect(45,565,995,656 if not self.tools_open else 902,

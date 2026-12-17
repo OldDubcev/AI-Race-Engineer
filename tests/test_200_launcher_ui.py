@@ -85,6 +85,12 @@ class Launcher200VisualTests(unittest.TestCase):
         self.assertIn("return _run_manager([])", source)
         self.assertIn("--probe-frozen-launcher-ui-v2", source)
         self.assertIn("LAUNCHER_200_FROZEN_UI_PASS", source)
+        actual = (ROOT/"client"/"launcher_v2_ui.py").read_text(encoding="utf-8")
+        # Exact placement derived from real frozen Windows screenshot: no
+        # sprite must overlap the centered button text.
+        self.assertIn('self._icon("play",274,334,33)', actual)
+        self.assertIn('self._icon("refresh",274,418,32)', actual)
+        self.assertIn('self._worker("diagnostics", self.bridge.diagnostics)', actual)
 
     def test_builder_requires_actual_pinned_assets_and_compat_runtime(self):
         from build_windows_launcher_200 import VERSION, META, ART
