@@ -1,4 +1,4 @@
-## Launcher 1.8.4 — critical hotfix (IN PROGRESS, NOT RELEASED)
+## Launcher 1.8.4 — published 17 December 2026
 
 - Fix the **actual 1.8.3 packaging error**: PyInstaller `--add-data <file>;bootstrap/launcher-183.json` created a nested folder rather than the expected runtime file. Frozen 1.8.3 identity lookup failed, disabling host UI decoration and Launcher self-update checks while EXE FileVersion was correct.
 - Embed `launcher-184.json` at exact frozen `_MEIPASS/bootstrap/launcher-184.json` and require a real Windows frozen EXE identity and Tk widget probe before signing a new immutable v1.8.4 release. Never modify 1.8.3 Release or signed ARE v0.9.0.
