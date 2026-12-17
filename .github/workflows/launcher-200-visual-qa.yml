@@ -171,4 +171,16 @@ jobs:
           if ((Get-Content -LiteralPath $sentinel -Raw) -ne 'ARE-182-CI-FAKE-USER-DATA') {
             throw 'Launcher 2.0.0 changed synthetic user recording'
           }
+      - name: Upload complete Launcher 2.0 unsigned Windows QA candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-200-unsigned-windows-qa
+          path: out/windows-launcher-200/dist/AI Race Launcher/
+          if-no-files-found: error
+          retention-days: 7
+
 # NO publishing and NO production signing secrets from untrusted PR.
+# This artifact is for isolated owner acceptance only. It is NOT an Ed25519
+# signed launcher-release package and MUST NOT be installed via self-updater.
+
