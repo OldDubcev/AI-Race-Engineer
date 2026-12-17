@@ -395,6 +395,41 @@ def _run_manager_v2():
         root.mainloop()
 
 
+def _probe_frozen_launcher_signed_manager_v2():
+    """Real source-backed UI test: CI-sandbox only, no personal files."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("RUNNER_TEMP"):
+        raise RuntimeError("Signed manager v2 probe requires CI")
+    if not os.environ.get("ARE_LAUNCHER_BASE"):
+        raise RuntimeError("Signed manager v2 probe requires isolated BASE")
+    try:
+        BASE.resolve().relative_to(pathlib.Path(os.environ["RUNNER_TEMP"]).resolve())
+    except ValueError as exc:
+        raise RuntimeError("Signed manager v2 probe outside CI sandbox") from exc
+    if _launcher_183_identity() != "2.0.0":
+        raise RuntimeError("Expected Launcher v2.0 identity")
+    from launcher_v2_bridge import SignedManagerBridge
+    from launcher_v2_ui import open_launcher_v2
+    bridge = SignedManagerBridge(sys.modules[__name__])
+    with bridge._fn("lock")():
+        bridge._fn("migrate")()
+        if not bridge.current_app_version().startswith("v0.9."):
+            raise RuntimeError("Authentic ARE 0.9 baseline unavailable")
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            shell = open_launcher_v2(
+                root, bridge,
+                pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / "assets",
+            )
+            root.update_idletasks()
+            shell._draw()
+            if len(shell.action_regions) < 5:
+                raise RuntimeError("Signed manager launcher 2.0 actions not ready")
+            print("LAUNCHER_200_SIGNED_ARE_090_UI_PASS")
+        finally:
+            root.destroy()
+
+
 def _probe_frozen_launcher_ui_v2():
     """Validate actual frozen Tk layout and the packaged image assets."""
     if _launcher_183_identity() != "2.0.0":
@@ -461,6 +496,9 @@ def _probe_frozen_launcher_ui():
 
 def main():
     args=sys.argv[1:]
+    if args==['--probe-frozen-signed-manager-v2']:
+        _probe_frozen_launcher_signed_manager_v2()
+        return
     if args==['--probe-frozen-launcher-ui-v2']:
         _probe_frozen_launcher_ui_v2()
         return
@@ -519,7 +557,8 @@ if __name__=='__main__':
         # messagebox on failure can block Start-Process -Wait indefinitely.
         # Fail closed with status 1, preserving the real exception in the
         # explicit test output file only when authorized by the environment.
-        if (any(x in sys.argv for x in ('--probe-frozen-launcher-ui-v2',
+        if (any(x in sys.argv for x in ('--probe-frozen-signed-manager-v2',
+                '--probe-frozen-launcher-ui-v2',
                 '--probe-frozen-launcher-ui',
                 '--probe-frozen-launcher-identity',
                 '--healthcheck','--manager-healthcheck',
