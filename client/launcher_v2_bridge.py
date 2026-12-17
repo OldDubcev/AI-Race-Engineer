@@ -112,6 +112,9 @@ class SignedManagerBridge:
     def release_notes(self, key):
         return self._fn("release_notes")(key)
 
+    def current_release_notes(self):
+        return self._fn("release_notes")(self._active_key())
+
     def diagnostics(self):
         return self._fn("health")()
 
