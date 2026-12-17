@@ -196,7 +196,9 @@ class LauncherV2Window:
                 elif name == "launcher_installed":
                     self.busy = False
                     messagebox.showinfo("Обновление Launcher",
-                        "Подписанная версия подготовлена. Запустите Launcher из обновлённого ярлыка.",
+                        ("Подписанная версия подготовлена. Запустите Launcher из обновлённого ярлыка."
+                         if value == "updated" else
+                         "Новых версий Launcher нет. Установленная версия не изменена."),
                         parent=self.root)
                 elif name == "launcher_installed_error":
                     self.busy = False
@@ -325,6 +327,7 @@ class LauncherV2Window:
             "export": lambda: self._safe(lambda: self.bridge.export_diagnostics(self.root)),
             "rollback": self._confirm_rollback,
             "import": lambda: self._safe(self._import_update),
+            "current_notes": lambda:self._modal("История основной версии", self.bridge.current_release_notes()),
         }
         if name in actions:
             actions[name]()
@@ -418,11 +421,11 @@ class LauncherV2Window:
         width = max(760, c.winfo_width())
         self.scale_factor = max(.72, min(1.6, width / CANVAS_WIDTH))
         self.offset_x = max(0,(width-round(CANVAS_WIDTH*self.scale_factor))//2)
-        content_height = 860 if self.tools_open else 715
+        content_height = 937 if self.tools_open else 715
         self.canvas.configure(scrollregion=(0,0,width,round(content_height*self.scale_factor)))
         self._rect(0,0,1040,content_height,COLORS["bg"])
         self._rect(0,0,1040,55,COLORS["header"])
-        self._text(39,29,"ARE",size=18,bold=True,color=COLORS["bright"],anchor="w")
+        self._image("logo_are.png", 22, 12, 100, 33)
         self._text(129,29,"│  AI Race Engineer — Launcher",size=16,anchor="w")
         self._text(964,29,"⚙",size=18,anchor="center")
         self._text(1007,29,"×",size=22,anchor="center")
@@ -439,12 +442,14 @@ class LauncherV2Window:
         self._text(520,277,("✓  " if color==COLORS["green"] else "◌  ")+status,
                    size=18,bold=True,color=color)
         self._button(210,319,830,383,"▶   Запустить AI Race Engineer",self.launch,primary=True)
-        self._button(210,404,830,464,
-                     "⟳   Проверить все обновления" if not self.busy else "◌   Выполняется операция…",
-                     self.install_updates)
+        update_caption = ("◌   Выполняется операция…" if self.busy else
+                          "↓   Установить доступные обновления"
+                          if "available" in (self.app.state, self.binary.state) else
+                          "⟳   Проверить все обновления")
+        self._button(210,404,830,464,update_caption,self.install_updates)
         self._status_chip(210,483,295,"Приложение",self.app)
         self._status_chip(535,483,295,"Launcher",self.binary)
-        self._rect(45,565,995,656 if not self.tools_open else 825,
+        self._rect(45,565,995,656 if not self.tools_open else 902,
                    COLORS["panel"],COLORS["border"],radius=17)
         self._text(76,598,"⚒",size=24,anchor="w")
         self._text(130,594,"Дополнительные инструменты",size=20,bold=True,anchor="w")
@@ -460,6 +465,8 @@ class LauncherV2Window:
                 ("shortcut","Восстановить ярлык","Актуальный Launcher","↺"),
                 ("rollback","Откат приложения","Предыдущая версия","↶"),
                 ("export","Экспорт отчёта","Диагностика в TXT","⇧"),
+                ("import","Обновить из файла","Подписанный файл .areupdate","↓"),
+                ("current_notes","История изменений","Основная версия ARE","▤"),
             ]
             for i,(code,label,desc,symbol) in enumerate(cards):
                 x=63+(i%3)*313; y=668+(i//3)*75
