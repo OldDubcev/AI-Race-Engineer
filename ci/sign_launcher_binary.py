@@ -50,7 +50,15 @@ def main():
     if len(sys.argv) != 4:
         raise SystemExit("usage: sign_launcher_binary.py <zip_path> <version> <notes_file>")
     archive, version, notes_file = sys.argv[1:]
-    meta = json.loads((ROOT / "release" / "launcher-183.json").read_text("utf-8"))
+    # Signing is allowed only for explicitly reviewed, immutable versions.
+    # Never select a caller-supplied path or silently generate release metadata.
+    metadata = {
+        "1.8.3": "launcher-183.json",
+        "1.8.4": "launcher-184.json",
+    }
+    if version not in metadata:
+        raise RuntimeError("Unreviewed Launcher release version")
+    meta = json.loads((ROOT / "release" / metadata[version]).read_text("utf-8"))
     if version != meta["launcher_version"] or meta["launcher_tag"] != "launcher-v" + version:
         raise RuntimeError("Signing does not match approved Launcher release metadata")
     raw = os.environ.get("ARE_RELEASE_SIGNING_KEY_B64")
