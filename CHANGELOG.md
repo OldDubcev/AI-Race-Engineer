@@ -1,3 +1,11 @@
+## Launcher 2.0 — development candidate (NOT RELEASED)
+
+- Approved redesigned desktop launcher shell with original ImageGen PNG/WEBP visuals bundled as independently versioned, SHA-256 pinned image assets.
+- Unified app + binary version-check control with independent nonblocking statuses, desktop launch and secondary diagnostic/archive tools.
+- Signed manager remains untouched: existing app installation and Ed25519 binary update mechanisms are reused. No live user Data, profile or recordings changes.
+- Actual Windows frozen UI, visual fidelity, signed app compatibility, production release and real 1.8.4→2.0 updater acceptance are pending.
+
+---
 ## Launcher 1.8.4 — published 17 December 2026
 
 - Fix the **actual 1.8.3 packaging error**: PyInstaller `--add-data <file>;bootstrap/launcher-183.json` created a nested folder rather than the expected runtime file. Frozen 1.8.3 identity lookup failed, disabling host UI decoration and Launcher self-update checks while EXE FileVersion was correct.
