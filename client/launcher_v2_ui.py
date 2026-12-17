@@ -7,6 +7,8 @@ untouched. Network/update work runs outside Tk's event loop.
 from __future__ import annotations
 
 import pathlib
+import io
+import zipfile
 import queue
 import sys
 import threading
@@ -63,12 +65,23 @@ def display_binary_version(raw: str):
 
 
 def asset_paths(resource_root: pathlib.Path):
-    root = pathlib.Path(resource_root) / "launcher2"
-    files = {name: root / name for name in EXPECTED_ASSETS}
-    missing = [name for name, path in files.items() if not path.is_file()]
-    if missing:
-        raise RuntimeError("Launcher 2.0: отсутствуют графические ассеты: " + ", ".join(missing))
-    return files
+    """Verify actual artist-produced image assets, not code-generated art."""
+    archive = pathlib.Path(resource_root) / "launcher2" / "visuals.zip"
+    if not archive.is_file():
+        raise RuntimeError("Launcher 2.0: отсутствует пакет графических ассетов")
+    try:
+        with zipfile.ZipFile(archive) as package:
+            if set(package.namelist()) != set(EXPECTED_ASSETS):
+                raise ValueError("incomplete image asset package")
+            if any(not package.getinfo(name).file_size <= 160000
+                   for name in EXPECTED_ASSETS):
+                raise ValueError("oversized graphics")
+            for name in EXPECTED_ASSETS:
+                with Image.open(io.BytesIO(package.read(name))) as picture:
+                    picture.verify()
+    except (OSError, zipfile.BadZipFile, ValueError) as exc:
+        raise RuntimeError("Launcher 2.0: графические ассеты повреждены") from exc
+    return archive
 
 
 class LauncherV2Window:
@@ -360,7 +373,8 @@ class LauncherV2Window:
     def _image(self, key, x, y, width, height=None):
         picture = self.images.get(key)
         if picture is None:
-            picture = Image.open(self.assets[key]).convert("RGBA")
+            with zipfile.ZipFile(self.assets) as package:
+                picture = Image.open(io.BytesIO(package.read(key))).convert("RGBA")
             self.images[key] = picture
         w = max(1, round(width * self.scale_factor))
         h = max(1, round((height if height else width * picture.height/picture.width) * self.scale_factor))
