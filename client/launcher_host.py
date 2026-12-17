@@ -265,6 +265,7 @@ def _launcher_183_identity():
     # at the exact PyInstaller extraction path. Do not infer current version
     # from a mutable installed signed manager or from an arbitrary Data file.
     for version, schema, filename in (
+        ("2.0.0", "ARE-LAUNCHER-200-v1", "launcher-200.json"),
         ("1.8.4", "ARE-LAUNCHER-184-v1", "launcher-184.json"),
         ("1.8.3", "ARE-LAUNCHER-183-v1", "launcher-183.json"),
     ):
@@ -378,6 +379,56 @@ def _spawn_launcher_update_check(manual=False):
         pass
 
 
+
+def _run_manager_v2():
+    """Version 2 graphical shell over already signed manager operations."""
+    from launcher_v2_bridge import SignedManagerBridge
+    from launcher_v2_ui import open_launcher_v2
+    bridge = SignedManagerBridge(sys.modules[__name__])
+    with bridge._fn("lock")():
+        bridge._fn("migrate")()
+        root = tk.Tk()
+        open_launcher_v2(
+            root, bridge,
+            pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / "assets",
+        )
+        root.mainloop()
+
+
+def _probe_frozen_launcher_ui_v2():
+    """Validate actual frozen Tk layout and the packaged image assets."""
+    if _launcher_183_identity() != "2.0.0":
+        raise RuntimeError("Launcher 2.0 identity unavailable")
+    from launcher_v2_ui import open_launcher_v2, UpdateState
+    class ProbeBridge:
+        def current_app_version(self): return "v0.9.0"
+        def current_launcher_version(self): return "2.0.0"
+        def check_both(self): return UpdateState("current"), UpdateState("current")
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        shell = open_launcher_v2(
+            root, ProbeBridge(),
+            pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / "assets",
+        )
+        root.update_idletasks()
+        shell._draw()
+        text_items = [shell.canvas.itemcget(item, "text")
+                      for item in shell.canvas.find_all()
+                      if shell.canvas.type(item) == "text"]
+        for expected in ("AI Race Engineer — Launcher", "Launcher v2.0",
+                         "Проверить все обновления", "Дополнительные инструменты",
+                         "Запустить AI Race Engineer"):
+            if not any(expected in item for item in text_items):
+                raise RuntimeError("Launcher 2.0 UI missing: " + expected)
+        shell._toggle_tools()
+        if not shell.tools_open or len(shell.action_regions) < 9:
+            raise RuntimeError("Launcher 2.0 tools drawer not wired")
+        print("LAUNCHER_200_FROZEN_UI_PASS")
+    finally:
+        root.destroy()
+
+
 def _probe_frozen_launcher_ui():
     """Real Windows/Tk integration gate. Never reads or modifies user Data.
 
@@ -410,6 +461,9 @@ def _probe_frozen_launcher_ui():
 
 def main():
     args=sys.argv[1:]
+    if args==['--probe-frozen-launcher-ui-v2']:
+        _probe_frozen_launcher_ui_v2()
+        return
     if args==['--probe-frozen-launcher-ui']:
         _probe_frozen_launcher_ui()
         return
@@ -451,6 +505,8 @@ def main():
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
     _repair_legacy_manager()
+    if _launcher_183_identity() == '2.0.0':
+        return _run_manager_v2()
     _spawn_launcher_update_check()
     return _run_manager([])
 
@@ -463,7 +519,8 @@ if __name__=='__main__':
         # messagebox on failure can block Start-Process -Wait indefinitely.
         # Fail closed with status 1, preserving the real exception in the
         # explicit test output file only when authorized by the environment.
-        if (any(x in sys.argv for x in ('--probe-frozen-launcher-ui',
+        if (any(x in sys.argv for x in ('--probe-frozen-launcher-ui-v2',
+                '--probe-frozen-launcher-ui',
                 '--probe-frozen-launcher-identity',
                 '--healthcheck','--manager-healthcheck',
                 '--probe-startup-imports','--probe-host','--probe-ui',
