@@ -108,4 +108,53 @@ jobs:
             throw 'Frozen healthcheck touched user Data'
           }
 
+      - name: Download real production-signed ARE 0.9.0 for compatibility gate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'ARE-200-REAL-090'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download v0.9.0 --repo OldDubcev/AI-Race-Engineer --dir $dir --pattern 'AI-Race-Engineer.bundle.zip' --pattern 'are-release.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Signed 0.9.0 release download failed' }
+      - name: Prove actual 0.9.0 signed app boots from frozen Launcher 2.0.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-200-SIGNED-090-ISOLATED'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $env:ARE_LAUNCHER_BASE = Join-Path $env:LOCALAPPDATA 'AI Race Engineer'
+          $bundle = Join-Path $env:RUNNER_TEMP 'ARE-200-REAL-090/AI-Race-Engineer.bundle.zip'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ARE-200-REAL-090/are-release.json'
+          $lines = @(python ci/stage_signed_090_for_launcher_182.py --ci --bundle $bundle --manifest $manifest)
+          if ($LASTEXITCODE -ne 0) { throw 'Signed 0.9.0 stage failed' }
+          $key = ($lines | Select-Object -Last 1).Trim()
+          if ($key.Length -ne 20 -or $key -match '[^a-f0-9]') { throw 'Signed app key invalid' }
+          $exe = (Resolve-Path 'out/windows-launcher-200/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          $cases = @(
+            @('--manager-healthcheck'),
+            @('--run-version', $key, '--probe-imports'),
+            @('--run-version', $key, '--probe-ui')
+          )
+          foreach ($case in $cases) {
+            $p = Start-Process -FilePath $exe -ArgumentList $case -PassThru
+            try {
+              if (-not $p.WaitForExit(45000)) { throw 'Frozen Launcher signed 0.9 startup timeout' }
+              if ($p.ExitCode -ne 0) { throw 'Frozen signed 0.9 integration failed' }
+            } finally {
+              if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $p = Start-Process -FilePath $exe -ArgumentList @('--probe-frozen-signed-manager-v2') -PassThru
+          try {
+            if (-not $p.WaitForExit(45000)) { throw 'Signed ARE v0.9.0 Launcher 2.0 shell timed out' }
+            if ($p.ExitCode -ne 0) { throw 'Signed ARE v0.9.0 Launcher 2.0 shell failed' }
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          }
+          $sentinel = Join-Path $env:ARE_LAUNCHER_BASE 'Data/recordings/unchanged.txt'
+          if ((Get-Content -LiteralPath $sentinel -Raw) -ne 'ARE-182-CI-FAKE-USER-DATA') {
+            throw 'Launcher 2.0.0 changed synthetic user recording'
+          }
 # NO publishing and NO production signing secrets from untrusted PR.
