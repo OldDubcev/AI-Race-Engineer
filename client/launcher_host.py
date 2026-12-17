@@ -477,6 +477,12 @@ def _probe_frozen_launcher_ui_v2():
             from PIL import ImageGrab
             import time
             time.sleep(0.12)
+            # First Configure schedules a scaled redraw via root.after(40).
+            # Finish it *before* the visual screenshot, otherwise the
+            # screenshot only captures the stale 760px pre-layout drawing.
+            root.update()
+            shell._draw()
+            root.update_idletasks()
             left, top = root.winfo_rootx(), root.winfo_rooty()
             width, height = root.winfo_width(), root.winfo_height()
             ImageGrab.grab(bbox=(left, top, left+width, top+height)).save(target)

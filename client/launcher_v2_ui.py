@@ -113,7 +113,12 @@ class LauncherV2Window:
         self.root.title("AI Race Engineer — Launcher")
         self.root.configure(bg=COLORS["bg"])
         self.root.minsize(760, 575)
-        self.root.geometry("1080x725")
+        # Native screen bounds first: 1024x768 CI desktop and high-DPI owner
+        # screens should not clip the UI into the Windows taskbar.
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        w = max(760, min(1080, sw - 34))
+        h = max(575, min(725, sh - 90))
+        self.root.geometry(f"{w}x{h}+{max(0,(sw-w)//2)}+0")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.canvas = tk.Canvas(
             root, bg=COLORS["bg"], highlightthickness=0,
