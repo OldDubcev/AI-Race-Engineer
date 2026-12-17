@@ -90,6 +90,8 @@ jobs:
           $icon.Dispose()
       - name: Frozen v2 Tk drawing, real artist PNG/WEBP, no private Data
         shell: pwsh
+        env:
+          ARE_LAUNCHER_V2_SCREENSHOT: ${{ runner.temp }}/launcher-v2-collapsed.png
         run: |
           $ErrorActionPreference = 'Stop'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-200-CI-ISOLATED'
@@ -108,6 +110,14 @@ jobs:
             throw 'Frozen healthcheck touched user Data'
           }
 
+      - name: Upload actual frozen GUI screenshot for visual review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-200-real-windows-ui
+          path: ${{ runner.temp }}/launcher-v2-collapsed.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Download real production-signed ARE 0.9.0 for compatibility gate
         shell: pwsh
         env:
