@@ -6,8 +6,6 @@ on:
       - "client/launcher_binary_update.py"
       - "client/launcher_host.py"
       - "release/launcher-200.json"
-      - ".github/workflows/launcher-200-signed-candidate.yml"
-      - ".github/workflows/publish-launcher-200.yml"
       - "ci/build_windows_launcher_200.py"
       - "ci/sign_launcher_binary.py"
       - "client/launcher_v2_ui.py"
@@ -16,7 +14,6 @@ on:
       - ".github/workflows/launcher-200-visual-qa.yml"
       - "tests/test_200_*.py"
       - "release/launcher-200.json"
-      - ".github/workflows/launcher-200-qa.yml"
   workflow_dispatch:
 
 permissions:
@@ -40,10 +37,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - run: python -m pip install "cryptography>=43,<47"
+      - run: python -m pip install "cryptography>=43,<47" "Pillow>=10,<13"
       - run: python -m compileall -q client ci tests
       - run: python -m unittest discover -s tests -p "test_200_*.py" -v
-      - name: Visual shell and genuine ImageGen artwork contracts
+      - name: Preserve existing self-update/rollback unit contracts
         run: python -m unittest discover -s tests -p "test_183_*.py" -v
       - name: Frozen launcher host older compatibility
         run: python -m unittest discover -s tests -p "test_launcher_legacy_migration.py" -v
