@@ -74,6 +74,10 @@ jobs:
           $embedded = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter 'launcher-200.json')
           if ($embedded.Count -ne 1) { throw 'Missing or ambiguous frozen Launcher identity' }
           $art = Join-Path $folder '_internal/assets/launcher2/visuals.zip'
+          $icons = Join-Path $folder '_internal/assets/launcher2/icons.png'
+          if (-not (Test-Path -LiteralPath $icons -PathType Leaf)) {
+            throw 'Designer-generated icon sprite not bundled'
+          }
           if (-not (Test-Path -LiteralPath $art -PathType Leaf)) {
             throw 'ImageGen artwork archive was not frozen into the launcher'
           }

@@ -151,12 +151,15 @@ class SignedManagerBridge:
         return package, manifest, tag
 
     def install_launcher(self):
-        # Consent has already been collected on Tk's main thread.
+        # Approve only the exact signed version presented before the click.
+        if self._launcher_offer is None:
+            raise RuntimeError("Нет проверенного выпуска Launcher")
+        approved = self._launcher_offer[0]["tag"].removeprefix("launcher-v")
         return prepare_user_update(
             self.current_launcher_version(),
             self.host.packaged_source("release-public.json"),
             self.base / "launcher-runtimes",
-            confirm=lambda version, notes: True,
+            confirm=lambda version, notes: version == approved,
         )
 
     def activate_app_update(self, package, manifest, tag):

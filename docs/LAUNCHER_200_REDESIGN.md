@@ -26,3 +26,6 @@
 - [ ] Complete release publishing workflow and immutable signed Windows zip **only after owner Windows visual approval and validated binary self-upgrade**.
 
 **Never publish automatically on this PR.** Launcher v1.8.4 remains the only accepted production Launcher.
+
+### Дизайнерские иконки
+Добавлен отдельный PNG-атлас `assets/launcher2/icons.png`: 13 графических пиктограмм (запуск, обновление, статус, настройки, инструменты, архив, диагностика, журнал, восстановление, экспорт, совместимая версия, отдельный запуск, ярлык). Иконки извлечены из сгенерированного ImageGen-артворка и упакованы как **настоящий графический файл**; программно пиктограммы не рисуются. SHA-256 прикреплён к контракту сборки 2.0.0. Это устраняет проблему отсутствующих символов Segoe UI из первой Windows-превью.

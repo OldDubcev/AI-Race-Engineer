@@ -28,6 +28,9 @@ COLORS = {
     "red": "#ff738a",
 }
 EXPECTED_ASSETS = ("logo_are.png", "flag_art.webp", "circuit_art.webp")
+ICON_ORDER = ("play","refresh","check","settings","wrench","archive",
+              "diagnostics","journal","restore","export","promote",
+              "archived","shortcut")
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,13 @@ def display_binary_version(raw: str):
 def asset_paths(resource_root: pathlib.Path):
     """Verify actual artist-produced image assets, not code-generated art."""
     archive = pathlib.Path(resource_root) / "launcher2" / "visuals.zip"
+    icons = pathlib.Path(resource_root) / "launcher2" / "icons.png"
+    if not icons.is_file():
+        raise RuntimeError("Launcher 2.0: отсутствует пакет оригинальных иконок")
+    with Image.open(icons) as sprite:
+        if sprite.size != (192,192):
+            raise RuntimeError("Launcher 2.0: повреждён атлас иконок")
+        sprite.verify()
     if not archive.is_file():
         raise RuntimeError("Launcher 2.0: отсутствует пакет графических ассетов")
     try:
@@ -99,6 +109,7 @@ class LauncherV2Window:
         self.bridge = bridge
         self.resource_root = pathlib.Path(resource_root)
         self.assets = asset_paths(self.resource_root)
+        self.icon_sheet = Image.open(self.resource_root / "launcher2" / "icons.png").convert("RGBA")
         self.app = UpdateState()
         self.binary = UpdateState()
         self.busy = False
@@ -393,6 +404,18 @@ class LauncherV2Window:
             round(y*self.scale_factor), image=photo, anchor="nw",
         )
 
+    def _icon(self, name, x, y, size=28):
+        if name not in ICON_ORDER:
+            raise ValueError("Unknown graphic asset icon")
+        index = ICON_ORDER.index(name)
+        sx, sy = index%4*48, index//4*48
+        crop = self.icon_sheet.crop((sx,sy,sx+48,sy+48))
+        target = max(8,round(size*self.scale_factor))
+        photo = ImageTk.PhotoImage(crop.resize((target,target),Image.Resampling.LANCZOS))
+        self.photos.append(photo)
+        self.canvas.create_image(self.offset_x + round(x*self.scale_factor),
+                                 round(y*self.scale_factor),image=photo,anchor="nw")
+
     def _button(self, x0, y0, x1, y1, text, fn, primary=False):
         self._rect(x0,y0,x1,y1,
                    COLORS["blue"] if primary else COLORS["panel_light"],
@@ -402,7 +425,11 @@ class LauncherV2Window:
 
     def _tool_tile(self,x,y,w,h,name,label,desc,icon):
         self._rect(x,y,x+w,y+h,COLORS["panel_light"],COLORS["border"],radius=12)
-        self._text(x+22,y+h/2,icon,size=22,color="#53aeff",anchor="w")
+        graphic = {"archive":"archive","diagnostics":"diagnostics",
+                   "journal":"journal","shortcut":"shortcut",
+                   "rollback":"restore","export":"export","import":"export",
+                   "current_notes":"journal"}.get(name,"wrench")
+        self._icon(graphic,x+17,y+13,38)
         self._text(x+65,y+25,label,size=14,bold=True,anchor="w")
         self._text(x+65,y+49,desc,size=10,color=COLORS["muted"],anchor="w")
         self.action_regions.append((x,y,x+w,y+h,lambda n=name:self._tool(n)))
@@ -412,7 +439,10 @@ class LauncherV2Window:
         palette = {"current": COLORS["green"],"available": COLORS["amber"],
                    "error": COLORS["red"],"checking": COLORS["muted"],
                    "unknown":COLORS["muted"]}
-        self._text(x+20,y+22,"◉",size=18,color=palette[status.state],anchor="w")
+        if status.state == "current":
+            self._icon("check",x+17,y+8,27)
+        else:
+            self._text(x+20,y+22,"◉",size=18,color=palette[status.state],anchor="w")
         self._text(x+54,y+22,label + ": " + status.label,size=13,anchor="w")
 
     def _draw(self):
@@ -432,7 +462,7 @@ class LauncherV2Window:
         self._rect(0,0,1040,55,COLORS["header"])
         self._image("logo_are.png", 22, 12, 100, 33)
         self._text(129,29,"│  AI Race Engineer — Launcher",size=16,anchor="w")
-        self._text(964,29,"⚙",size=18,anchor="center")
+        self._icon("settings",948,12,32)
         self._text(1007,29,"×",size=22,anchor="center")
         self.action_regions.append((981,0,1040,55,self.close))
         self.action_regions.append((943,0,981,55,lambda:self._tool("diagnostics")))
@@ -444,19 +474,22 @@ class LauncherV2Window:
         self._text(520,239,"Launcher v"+display_binary_version(self.bridge.current_launcher_version()),
                    size=15,color=COLORS["muted"])
         status,color = overall_status(self.app,self.binary)
-        self._text(520,277,("✓  " if color==COLORS["green"] else "◌  ")+status,
-                   size=18,bold=True,color=color)
-        self._button(210,319,830,383,"▶   Запустить AI Race Engineer",self.launch,primary=True)
-        update_caption = ("◌   Выполняется операция…" if self.busy else
-                          "↓   Установить доступные обновления"
+        self._text(520,277,status,size=18,bold=True,color=color)
+        if color == COLORS["green"]:
+            self._icon("check",285,260,30)
+        self._button(210,319,830,383,"Запустить AI Race Engineer",self.launch,primary=True)
+        self._icon("play",338,334,33)
+        update_caption = ("Выполняется операция…" if self.busy else
+                          "Установить доступные обновления"
                           if "available" in (self.app.state, self.binary.state) else
-                          "⟳   Проверить все обновления")
+                          "Проверить все обновления")
         self._button(210,404,830,464,update_caption,self.install_updates)
+        self._icon("refresh",338,418,32)
         self._status_chip(210,483,295,"Приложение",self.app)
         self._status_chip(535,483,295,"Launcher",self.binary)
         self._rect(45,565,995,656 if not self.tools_open else 902,
                    COLORS["panel"],COLORS["border"],radius=17)
-        self._text(76,598,"⚒",size=24,anchor="w")
+        self._icon("wrench",74,576,35)
         self._text(130,594,"Дополнительные инструменты",size=20,bold=True,anchor="w")
         self._text(130,626,"Архив версий  ·  Диагностика  ·  Журнал  ·  Восстановление",
                    size=12,color=COLORS["muted"],anchor="w")

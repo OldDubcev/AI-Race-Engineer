@@ -26,6 +26,13 @@ class Launcher200VisualTests(unittest.TestCase):
         meta = json.loads((ROOT/"release"/"launcher-200.json").read_text("utf-8"))
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
                          meta["visuals_archive_sha256"])
+        icons = ROOT/"assets"/"launcher2"/"icons.png"
+        self.assertEqual(hashlib.sha256(icons.read_bytes()).hexdigest(),
+                         meta["icons_sprite_sha256"])
+        from PIL import Image
+        with Image.open(icons) as sprite:
+            self.assertEqual(sprite.size,(192,192))
+            sprite.verify()
 
     def test_never_show_current_when_one_check_failed_or_unknown(self):
         current = ui.UpdateState("current")
@@ -65,7 +72,7 @@ class Launcher200VisualTests(unittest.TestCase):
         self.assertIn("self._fn(\"verify\")", source)
         self.assertIn('self._fn("stage_download")', source)
         self.assertIn('prepare_user_update(', source)
-        self.assertIn('confirm=lambda version, notes: True', source)
+        self.assertIn("confirm=lambda version, notes: version == approved", source)
         self.assertIn("activate_app_update", source)
         self.assertNotIn("write_bytes(", source)
         self.assertNotIn("manager.py').write_text", source)
@@ -87,6 +94,7 @@ class Launcher200VisualTests(unittest.TestCase):
         code = (ROOT/"ci"/"build_windows_launcher_200.py").read_text("utf-8")
         self.assertIn('str(META) + os.pathsep + "bootstrap"', code)
         self.assertIn('str(ART) + os.pathsep + "assets/launcher2"', code)
+        self.assertIn('str(ICONS) + os.pathsep + "assets/launcher2"', code)
         self.assertIn('launcher_v2_ui', code)
         self.assertIn('launcher_v2_bridge', code)
         self.assertIn("verify_race_visuals(ROOT)", code)

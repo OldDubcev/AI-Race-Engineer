@@ -14,6 +14,7 @@ OUT = ROOT / "out" / "windows-launcher-200"
 VERSION = "2.0.0"
 META = ROOT / "release" / "launcher-200.json"
 ART = ROOT / "assets" / "launcher2" / "visuals.zip"
+ICONS = ROOT / "assets" / "launcher2" / "icons.png"
 
 
 def command():
@@ -32,6 +33,12 @@ def command():
         sha = hashlib.file_digest(stream, "sha256").hexdigest()
     if sha != meta["visuals_archive_sha256"]:
         raise RuntimeError("Designer artwork assets differ from approved hash")
+    if not ICONS.is_file():
+        raise RuntimeError("Original graphic icon asset is missing")
+    with ICONS.open("rb") as stream:
+        icon_sha = hashlib.file_digest(stream,"sha256").hexdigest()
+    if icon_sha != meta["icons_sprite_sha256"]:
+        raise RuntimeError("Artist-produced icon sprite differs from approved hash")
     # Build script runs from ci/, but new signed-host UI lives in client/.
     sys.path.insert(0, str(ROOT / "client"))
     from launcher_v2_ui import asset_paths
@@ -58,6 +65,7 @@ def command():
         "--hidden-import", "PIL.ImageTk",
         "--add-data", str(META) + os.pathsep + "bootstrap",
         "--add-data", str(ART) + os.pathsep + "assets/launcher2",
+        "--add-data", str(ICONS) + os.pathsep + "assets/launcher2",
     ]
     return argv
 
