@@ -1,0 +1,16 @@
+{
+  "schema": "ARE-LAUNCHER-200-v1",
+  "launcher_version": "2.0.0",
+  "launcher_tag": "launcher-v2.0.0",
+  "display_version": "2.0",
+  "compatible_app_release": "v0.9.0",
+  "type": "launcher-binary-only",
+  "signed_app_assets_unchanged": true,
+  "immutable_release": true,
+  "requires_previous_launcher": "launcher-v1.8.4",
+  "self_update_manifest": "launcher-release.json",
+  "product_scope": "redesign-only-existing-update-backends",
+  "design_approved": "ARE dark racing launcher mockup 2026-12-17",
+  "visuals_archive_sha256": "427ff0a35cf6f860f4b64a841c59c466393b9d7e4d1de245f8654811759c6a06",
+  "issue": 127
+}
