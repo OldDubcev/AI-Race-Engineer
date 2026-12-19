@@ -1,5 +1,6 @@
 ## ARE 0.9.1 — unreleased
 
+- Replay Studio lists pit stops corroborated by the F1 2026 LapData counter, pit status and stop timer in a race. A dedicated journal filter supports seeking to the first verified packet for each stop. A counter jump across discarded Flashback history does not create a marker.
 - Replay Studio deduplicates messages using the session, overall frame, game time, event code and code-specific UDP payload. Unused bytes in the event packet no longer create extra journal entries. Different frames and different event payloads remain distinct.
 - Regression tests cover repeated overtakes and chequered flags, distinct participants and frames, and preservation of speed-trap diagnostic messages. Windows acceptance with the real Bahrain recording remains open in [#93](https://github.com/OldDubcev/AI-Race-Engineer/issues/93).
 

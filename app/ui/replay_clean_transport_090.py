@@ -76,9 +76,13 @@ class CleanReplayTransport090:
         context_frames = (self.cursor.read_sequences([r.sequence for r in context_refs])
                           if context_refs else ())
         self.session_context = decode_context_090(context_refs, context_frames)
+        uid = self.session_context["session_uid"]
+        race_uid = (bytes.fromhex(uid) if uid and
+                    self.session_context["session_type_id"] in (15, 16, 17) else None)
         self.event_markers = build_clean_event_markers_090(
             result, self.cursor,
-            participants=self.session_context.get("participant_names", {}))
+            participants=self.session_context.get("participant_names", {}),
+            race_session_uid=race_uid)
         t_events = perf_counter()
         self.refs = result.references
         self.times = self.refs.game_times

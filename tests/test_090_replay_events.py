@@ -45,6 +45,17 @@ def packet(game_time, code=None, target=None):
     return bytes(raw)
 
 
+def lap_packet(game_time, stops, *, status=1, timer=2500):
+    raw = bytearray(1399)
+    raw[:29] = packet(game_time)[:29]
+    raw[6] = 2
+    base = 29 + 57
+    raw[base + 32:base + 36] = bytes((2, 4, status, stops))
+    raw[base + 45] = 2
+    struct.pack_into("<H", raw, base + 49, timer)
+    return bytes(raw)
+
+
 class CleanEventTests(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -64,12 +75,43 @@ class CleanEventTests(unittest.TestCase):
     def authorize(self, profile, path):
         return self.owner and profile == "owned" and path == self.path
 
-    def collect(self):
+    def collect(self, *, race_session_uid=None):
         clean = build_clean_index_090(
             self.path, profile_id="owned", authorize=self.authorize)
         with ReplayPacketCursor090(
                 self.path, profile_id="owned", authorize=self.authorize) as cursor:
-            return build_clean_event_markers_090(clean, cursor)
+            return build_clean_event_markers_090(
+                clean, cursor, race_session_uid=race_session_uid)
+
+    def test_pit_stops_require_count_increment_in_pit_with_timer(self):
+        self.write([
+            lap_packet(1, 0), lap_packet(2, 0), lap_packet(3, 1),
+            packet(3, "COLL"), lap_packet(4, 1), lap_packet(5, 2, status=0),
+            lap_packet(6, 2), lap_packet(7, 4), lap_packet(8, 5, timer=0),
+            packet(9, "SPTP"), lap_packet(10, 6),
+        ])
+        self.assertEqual(self.collect().page()["total"], 1)
+        catalog = self.collect(race_session_uid=b"RACEUID1")
+        self.assertEqual([m.code for m in catalog.journal_markers],
+                         ["PIT_STOP", "COLL", "PIT_STOP"])
+        stops = catalog.page(code="PIT_STOP")["items"]
+        self.assertEqual([m.sequence for m in stops], [3, 11])
+        self.assertEqual(stops[0].vehicle_indices, (1,))
+        self.assertEqual(stops[0].details, ("car", 1, "lap", 4, "stop_count", 1))
+
+    def test_pit_stop_is_not_inferred_across_flashback_or_from_erased_branch(self):
+        self.write([
+            lap_packet(1, 0), lap_packet(2, 0), lap_packet(3, 1),
+            packet(4, "FLBK", target=2.5), lap_packet(2.5, 1), lap_packet(3, 1),
+            lap_packet(4, 2),
+        ])
+        stops = self.collect(race_session_uid=b"RACEUID1").page(code="PIT_STOP")["items"]
+        self.assertEqual([m.sequence for m in stops], [7])
+
+    def test_pit_stop_uses_original_row_between_checkpoints(self):
+        self.write([lap_packet(i, int(i >= 95)) for i in range(1, 150)])
+        stops = self.collect(race_session_uid=b"RACEUID1").page(code="PIT_STOP")["items"]
+        self.assertEqual([(m.sequence, m.game_seconds) for m in stops], [(95, 95.)])
 
     def test_only_retained_messages_and_windowed_lookup(self):
         self.write([
