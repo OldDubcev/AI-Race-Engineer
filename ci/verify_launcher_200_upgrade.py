@@ -2,12 +2,13 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path("previous/client").resolve()))
 from launcher_binary_update import (
-    MANIFEST_NAME, REPOSITORY, archive_name, embedded_trust, healthcheck,
+    MANIFEST_NAME, REPOSITORY, activate_desktop_shortcut, archive_name, embedded_trust, healthcheck,
     prepare_user_update, stage_runtime, verify_manifest,
 )
 
@@ -51,16 +52,28 @@ def main():
         recording.write_bytes(b"synthetic recording")
         runtime = base / "launcher-runtimes"
         old_exe = stage_runtime(old_manifest, old_package / old_manifest["filename"], runtime)
-        activated = []
+        desktop = Path(subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command",
+             "[Environment]::GetFolderPath('DesktopDirectory')"], text=True
+        ).strip())
+        shortcut = desktop / "AI Race Engineer.lnk"
+        if shortcut.exists():
+            raise RuntimeError("The isolated runner already has an ARE desktop shortcut")
+        # Existing 1.8.4 installations have a shortcut. Set it up using the
+        # current helper, then exercise the historical updater unmodified.
+        current_source = Path("client/launcher_binary_update.py").resolve()
+        from runpy import run_path
+        run_path(str(current_source))["activate_desktop_shortcut"](old_exe)
+        previous_shortcut = shortcut.read_bytes()
         outcome = prepare_user_update(
             "1.8.4", key, runtime, fetcher=fetch,
             confirm=lambda version, notes: version == "2.0.0",
-            shortcut_switch=activated.append,
+            shortcut_switch=activate_desktop_shortcut,
         )
-        if outcome != "updated" or len(activated) != 1:
-            raise RuntimeError("The 1.8.4 updater did not stage and activate 2.0.0")
-        if "launcher-v2.0.0" not in activated[0].parts:
-            raise RuntimeError("New runtime not staged side by side")
+        backup = runtime / "launcher-v2.0.0" / "previous-desktop-shortcut.lnk"
+        if outcome != "updated" or backup.read_bytes() != previous_shortcut:
+            raise RuntimeError("The updater did not activate 2.0.0 and preserve the old shortcut")
+        backup.replace(shortcut)
         healthcheck(old_exe)
         if recording.read_bytes() != b"synthetic recording":
             raise RuntimeError("Update changed the synthetic recording")

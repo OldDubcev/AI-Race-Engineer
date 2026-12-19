@@ -353,7 +353,7 @@ $target = $env:ARE_NEW_LAUNCHER_EXE
 if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Missing launcher EXE' }
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $shortcut = Join-Path $desktop 'AI Race Engineer.lnk'
-$staging = Join-Path $desktop 'AI Race Engineer.lnk.new'
+$staging = Join-Path $desktop 'AI Race Engineer.new.lnk'
 $backup = $env:ARE_LAUNCHER_SHORTCUT_BACKUP
 if (Test-Path -LiteralPath $staging) { throw 'Stale pending launcher shortcut' }
 if (Test-Path -LiteralPath $backup) { throw 'Launcher version has a pending shortcut backup' }

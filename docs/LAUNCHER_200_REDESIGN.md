@@ -35,3 +35,8 @@ Build with Python 3.11, PyInstaller 6.16.0, Pillow >=10,<13 and cryptography >=4
 Run python ci/build_windows_launcher_200.py. Keep the entire out/windows-launcher-200/dist/AI Race Launcher folder together.
 Run the EXE with --healthcheck and --probe-frozen-launcher-ui-v2 for isolated checks.
 The probe uses simulated version data. Repeat signed application and DPI checks before release.
+
+The published 1.8.4 updater stages a Windows shortcut with a filename ending in
+`.lnk.new`. WScript.Shell rejects that filename. The 2.0 source uses `.new.lnk`.
+The stable release workflow exercises the published updater's actual shortcut activation
+on the Windows runner and requires both activation and rollback to pass before publishing.
