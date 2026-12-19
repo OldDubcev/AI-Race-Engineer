@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import math
 
 from lap_analytics import completed_laps, pace_summary, pace_trend
-from strategy import assess as strategy_assess, valid as valid_strategy_state
+from strategy import assess as strategy_assess
 
 MAX_ASSESSMENT_ROWS = 100_000
 
