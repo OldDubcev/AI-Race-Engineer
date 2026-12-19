@@ -37,10 +37,15 @@ jobs:
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-091-portable-smoke'
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
           $exe = 'out/windows-091-release/dist/AI Race Engineer/AI Race Engineer.exe'
-          & $exe --healthcheck
-          if ($LASTEXITCODE -ne 0) { throw 'Release EXE healthcheck failed' }
-          & $exe --probe-host
-          if ($LASTEXITCODE -ne 0) { throw 'Release EXE host probe failed' }
+          foreach ($flag in @('--healthcheck','--probe-host')) {
+            $process = Start-Process -FilePath $exe -ArgumentList $flag -PassThru
+            try {
+              if (-not $process.WaitForExit(40000)) { throw "Release EXE timed out: $flag" }
+              if ($process.ExitCode -ne 0) { throw "Release EXE failed: $flag / $($process.ExitCode)" }
+            } finally {
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
       - name: Pack versioned portable
         shell: pwsh
         run: |
