@@ -1,0 +1,155 @@
+name: Release Launcher 2.0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: launcher-200-release
+
+jobs:
+  qa:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/launcher-200-visual-qa.yml
+
+  bridge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "pyinstaller==6.16.0" "cryptography>=43,<47" "Pillow>=10,<13"
+      - run: python ci/build_windows_launcher_185.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-185-unsigned
+          path: out/windows-launcher-185/dist/AI Race Launcher/
+          if-no-files-found: error
+
+  sign:
+    needs: [qa, bridge]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "cryptography>=43,<47"
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-200-unsigned-windows-qa
+          path: staging/AI Race Launcher
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-185-unsigned
+          path: bridge/AI Race Launcher
+      - name: Pack and sign approved Windows build
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+        run: |
+          mkdir package transition
+          python -c "import shutil; shutil.make_archive('package/AI-Race-Launcher-v2.0.0-Windows', 'zip', 'staging', 'AI Race Launcher')"
+          python -c "import shutil; shutil.make_archive('transition/AI-Race-Launcher-v1.8.5-Windows', 'zip', 'bridge', 'AI Race Launcher')"
+          python ci/sign_launcher_binary.py transition/AI-Race-Launcher-v1.8.5-Windows.zip 1.8.5 docs/release-notes/launcher-v1.8.5.md
+          python ci/sign_launcher_binary.py package/AI-Race-Launcher-v2.0.0-Windows.zip 2.0.0 docs/release-notes/launcher-v2.0.0.md
+          mv package/launcher-release.json package/launcher-release-200.json
+          (cd transition && sha256sum AI-Race-Launcher-v1.8.5-Windows.zip > AI-Race-Launcher-v1.8.5-Windows.zip.sha256)
+          cd package
+          sha256sum AI-Race-Launcher-v2.0.0-Windows.zip > AI-Race-Launcher-v2.0.0-Windows.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-200-signed-release
+          path: package/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-185-signed-transition
+          path: transition/
+          if-no-files-found: error
+
+  verify:
+    needs: sign
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: launcher-v1.8.4
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "cryptography>=43,<47"
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-200-signed-release
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-185-signed-transition
+          path: transition
+      - name: Check signed upgrade and retained rollback runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download launcher-v1.8.4 --dir rollback --pattern '*.zip' --pattern launcher-release.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python ci/verify_launcher_200_upgrade.py
+
+  publish-transition:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-185-signed-transition
+          path: transition
+      - name: Publish signed manual bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/launcher-v1.8.5" --jq 'map(select(.ref == "refs/tags/launcher-v1.8.5")) | length')" = 0
+          (cd transition && sha256sum --check AI-Race-Launcher-v1.8.5-Windows.zip.sha256)
+          gh release create launcher-v1.8.5 transition/* \
+            --target "$GITHUB_SHA" --title "AI Race Launcher v1.8.5" \
+            --notes-file docs/release-notes/launcher-v1.8.5.md --prerelease --latest=false
+
+  publish:
+    needs: publish-transition
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-200-signed-release
+          path: package
+      - name: Publish new immutable Launcher tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/launcher-v2.0.0" --jq 'map(select(.ref == "refs/tags/launcher-v2.0.0")) | length')" = 0
+          (cd package && sha256sum --check AI-Race-Launcher-v2.0.0-Windows.zip.sha256)
+          gh release create launcher-v2.0.0 package/* \
+            --target "$GITHUB_SHA" --title "AI Race Launcher v2.0.0" \
+            --notes-file docs/release-notes/launcher-v2.0.0.md --latest=false

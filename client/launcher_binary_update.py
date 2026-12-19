@@ -126,7 +126,8 @@ def release_assets(release):
         raise LauncherUpdateError("Неверный тег выпуска Launcher")
     version = tag.removeprefix("launcher-v")
     parse_version(version)
-    names = {MANIFEST_NAME, archive_name(version)}
+    manifest_name = release_manifest_name(tag)
+    names = {manifest_name, archive_name(version)}
     assets = release.get("assets")
     if not isinstance(assets, list) or len(assets) > 40:
         raise LauncherUpdateError("Список файлов выпуска недоступен")
@@ -216,11 +217,17 @@ def read_limited(url, maximum, opener=None, timeout=8):
 
 def verified_candidate(release, trusted_keys, reader=read_limited):
     tag, assets = release_assets(release)
-    manifest = reader(assets[MANIFEST_NAME], MAX_MANIFEST)
+    manifest = reader(assets[release_manifest_name(tag)], MAX_MANIFEST)
     signed = verify_manifest(manifest, trusted_keys, tag)
     if release.get("draft") or release.get("prerelease"):
         raise LauncherUpdateError("Недопустимый канал обновлений Launcher")
     return signed, assets[signed["filename"]]
+
+
+def release_manifest_name(tag):
+    # Published 1.8.4 only recognises the original filename and would fail
+    # after staging 2.0. Make this one release discoverable to the fixed updater.
+    return "launcher-release-200.json" if tag == "launcher-v2.0.0" else MANIFEST_NAME
 
 
 def download_verified(signed, url, destination, reader=read_limited):
@@ -353,12 +360,12 @@ $target = $env:ARE_NEW_LAUNCHER_EXE
 if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Missing launcher EXE' }
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $shortcut = Join-Path $desktop 'AI Race Engineer.lnk'
-$staging = Join-Path $desktop 'AI Race Engineer.lnk.new'
+$staging = Join-Path $desktop 'AI Race Engineer.new.lnk'
 $backup = $env:ARE_LAUNCHER_SHORTCUT_BACKUP
 if (Test-Path -LiteralPath $staging) { throw 'Stale pending launcher shortcut' }
 if (Test-Path -LiteralPath $backup) { throw 'Launcher version has a pending shortcut backup' }
 $w = New-Object -ComObject WScript.Shell
-$created = $false
+$installed = $false
 $backedUp = $false
 try {
     $s = $w.CreateShortcut($staging)
@@ -368,19 +375,19 @@ try {
     $s.Save()
     $test = $w.CreateShortcut($staging)
     if ($test.TargetPath -ne $target) { throw 'Shortcut precommit validation failed' }
-    $created = $true
     if (Test-Path -LiteralPath $shortcut) {
         Move-Item -LiteralPath $shortcut -Destination $backup -ErrorAction Stop
         $backedUp = $true
     }
     Move-Item -LiteralPath $staging -Destination $shortcut -ErrorAction Stop
+    $installed = $true
     $check = $w.CreateShortcut($shortcut)
     if ($check.TargetPath -ne $target) { throw 'Shortcut activation verification failed' }
 } catch {
     if ($backedUp -and (Test-Path -LiteralPath $backup)) {
         if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
         Move-Item -LiteralPath $backup -Destination $shortcut -ErrorAction Stop
-    } elseif (-not $backedUp -and (Test-Path -LiteralPath $shortcut)) {
+    } elseif ($installed -and (Test-Path -LiteralPath $shortcut)) {
         Remove-Item -LiteralPath $shortcut -Force
     }
     throw

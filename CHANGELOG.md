@@ -1,3 +1,13 @@
+## Launcher 2.0 — development candidate (NOT RELEASED)
+
+- Fixed-width centred window with automatic height adjustment for the tools drawer. Manual resizing and maximisation are disabled.
+
+- Single native window header, panoramic PNG, high-resolution logo and complete status icons. The layout caps scaling and keeps all eight tools collapsed by default.
+- Unified app + binary version-check control with independent nonblocking statuses, desktop launch and secondary diagnostic/archive tools.
+- Signed manager remains untouched: existing app installation and Ed25519 binary update mechanisms are reused. No live user Data, profile or recordings changes.
+- Local frozen UI probe passed. Owner visual review, signed app recheck, production release and real 1.8.4→2.0 updater acceptance are pending.
+
+---
 ## Launcher 1.8.4 — published 17 December 2026
 
 - Fix the **actual 1.8.3 packaging error**: PyInstaller `--add-data <file>;bootstrap/launcher-183.json` created a nested folder rather than the expected runtime file. Frozen 1.8.3 identity lookup failed, disabling host UI decoration and Launcher self-update checks while EXE FileVersion was correct.
