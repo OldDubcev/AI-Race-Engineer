@@ -32,10 +32,16 @@ def asset_file(name):
         raise ValueError("Неизвестный графический ресурс")
     subpath = Path(_NAMES[name])
     # __file__: app/ui/assets_090.py -> project root = parents[2].
-    roots = [Path(__file__).resolve().parents[2]]
+    # A signed Launcher-hosted version lives at versions/<key>/ui/assets_090.py
+    # and owns its PNGs at versions/<key>/assets/. During development the
+    # project-wide assets folder is two parents above this module. Always
+    # prefer the version's own resources over the *Launcher's* _MEIPASS,
+    # whose bundled assets may belong to a different application version.
+    module_path = Path(__file__).resolve()
+    roots = [module_path.parents[1], module_path.parents[2]]
     frozen_root = getattr(sys, "_MEIPASS", None)
     if frozen_root:
-        roots.insert(0, Path(frozen_root))
+        roots.append(Path(frozen_root))
     if getattr(sys, "frozen", False):
         roots.append(Path(sys.executable).resolve().parent)
     for root in roots:
