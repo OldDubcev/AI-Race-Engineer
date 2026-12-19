@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / "ci"), str(ROOT / "app"), str(ROOT / "client")]
 
 from preflight_release_092 import SIGNED_ASSETS, release_member_bytes, stage_manifest
 from ui.assets_090 import _NAMES, asset_file
-from client.update_crypto import safe_app_member
+from update_crypto import safe_app_member
 
 
 class ARE092ReleaseTests(unittest.TestCase):
