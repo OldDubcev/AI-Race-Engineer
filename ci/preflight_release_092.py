@@ -28,7 +28,7 @@ def release_member_bytes(root, name):
         if not asset.is_file() or asset.is_symlink():
             raise RuntimeError("Missing or unsafe G4 release asset: " + name)
         data = asset.read_bytes()
-        if not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("Not a PNG: " + name)
         return data
     return legacy_member_bytes(root, name)
