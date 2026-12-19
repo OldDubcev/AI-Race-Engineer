@@ -10,7 +10,7 @@
 
 > **0.9.1 · Пит-стопы в Replay Studio.** Журнал гонки получил фильтр «Пит-стопы». Событие появляется после наблюдаемого увеличения счётчика LapData на единицу, когда машина находится на пит-стопе и таймер остановки ненулевой. В Bahrain все 51 события по 22 машинам совпали с итоговой классификацией. [Проверка #93](docs/ARE_091_BUG_TRIAGE_20261216.md#пит-стопы-bahrain-по-lapdata)
 
-> **Windows-кандидат 0.9.1 для ручной приёмки.** Сборка `python ci/build_windows_candidate_090.py --version 0.9.1` использует отдельный профильный каталог `%LOCALAPPDATA%\AI Race Engineer 0.9.1 QA`. [Инструкция и контрольные точки Bahrain](docs/release-notes/v0.9.1-windows-qa.md)
+> **Владелец принял Windows-кандидат 0.9.1 по сценарию Replay Bahrain.** Сборка `python ci/build_windows_candidate_090.py --version 0.9.1` использует отдельный профильный каталог `%LOCALAPPDATA%\AI Race Engineer 0.9.1 QA`. Перед выпуском остаётся проверить подписанное обновление и откат. [Инструкция и контрольные точки Bahrain](docs/release-notes/v0.9.1-windows-qa.md)
 
 > **0.9.1 · Профили и навигация.** При создании профиля имя инженера вводится явно. Из боковой навигации убраны «Темп», «Разбор гонки» и «Шины». [Имя инженера #68](https://github.com/OldDubcev/AI-Race-Engineer/issues/68) · [Изменения навигации #114](https://github.com/OldDubcev/AI-Race-Engineer/issues/114)
 
