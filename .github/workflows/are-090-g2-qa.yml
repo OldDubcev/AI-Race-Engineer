@@ -21,7 +21,7 @@ jobs:
   g2-qa:
     runs-on: windows-latest
     timeout-minutes: 18
-    name: G3 QA EXE / real Tk + SQLite + graceful shutdown
+    name: G4 QA EXE / real Tk + SQLite + graceful shutdown
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -29,7 +29,7 @@ jobs:
           python-version: '3.11'
       - name: Install frozen QA dependencies
         run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
-      - name: Verify G3 QA isolation and source regression
+      - name: Verify G4 QA isolation and source regression
         shell: pwsh
         run: |
           python -m unittest discover -s tests -p test_090_g2_qa_bundle.py -v
@@ -42,19 +42,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'G2 completion regression failed' }
           python -m unittest discover -s tests -p test_090_replay_tk_smoke.py -v
           if ($LASTEXITCODE -ne 0) { throw 'G3 clean Replay real Tk navigation smoke failed' }
-      - name: Build unsigned portable G3 QA EXE
+      - name: Build unsigned portable G4 QA EXE
         shell: pwsh
         run: |
           python ci/build_windows_g2_qa_090.py
-          if ($LASTEXITCODE -ne 0) { throw 'G3 QA frozen build failed' }
-      - name: Check real packaged G3 QA profile, UDP and Replay
+          if ($LASTEXITCODE -ne 0) { throw 'G4 QA frozen build failed' }
+      - name: Check real packaged G4 QA profile, UDP and Replay
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-G2-QA-ISOLATED-LOCALAPPDATA'
           $env:GITHUB_ACTIONS = 'true'
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-          $exe = (Resolve-Path 'out/windows-g2-qa-090/dist/AI Race Engineer G3 QA/AI Race Engineer G3 QA.exe').Path
+          $exe = (Resolve-Path 'out/windows-g2-qa-090/dist/AI Race Engineer G4 QA/AI Race Engineer G4 QA.exe').Path
           $check = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
           if (!$check.WaitForExit(30000) -or $check.ExitCode -ne 0) {
             throw 'G2 frozen healthcheck failed'
@@ -66,7 +66,7 @@ jobs:
           try {
             Start-Sleep -Seconds 4
             $app.Refresh()
-            if ($app.HasExited) { throw "G3 QA EXE exited during Tk startup: $($app.ExitCode)" }
+            if ($app.HasExited) { throw "G4 QA EXE exited during Tk startup: $($app.ExitCode)" }
             python ci/simulate_f1_udp_090.py --simulate --seconds 4 --hz 6
             if ($LASTEXITCODE -ne 0) { throw 'Synthetic UDP generator failed' }
             # The QA build automatically publishes ONLY a fully completed
@@ -108,7 +108,7 @@ jobs:
           }
           '@
             if (![AreG2QaClose]::CloseForProcess($app.Id)) {
-              throw "No visible G3 QA Tk window for graceful WM_CLOSE"
+              throw "No visible G4 QA Tk window for graceful WM_CLOSE"
             }
             if (!$app.WaitForExit(20000) -or $app.ExitCode -ne 0) {
               throw 'QA GUI did not terminate cleanly on WM_CLOSE'
@@ -142,11 +142,11 @@ jobs:
           print("G2_QA_FROZEN_UDP_PROFILE_ARCHIVE_PASS",count,frames,path)
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'Frozen original SQLite replay acceptance failed' }
-      - name: Upload G3 QA portable bundle for Windows Replay acceptance
+      - name: Upload G4 QA portable bundle for Windows Replay acceptance
         if: success()
         uses: actions/upload-artifact@v6
         with:
-          name: AI-Race-Engineer-v0.9-G3-QA-Windows-unsigned
-          path: out/windows-g2-qa-090/dist/AI Race Engineer G3 QA/
+          name: AI-Race-Engineer-v0.9-G4-QA-Windows-unsigned
+          path: out/windows-g2-qa-090/dist/AI Race Engineer G4 QA/
           if-no-files-found: error
           retention-days: 14

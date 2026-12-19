@@ -1,4 +1,4 @@
-"""Regression gates for double-click Windows G3 QA, no user Data side effects."""
+"""Regression gates for double-click Windows G4 QA, no user Data side effects."""
 import os
 from pathlib import Path
 import subprocess
@@ -30,7 +30,7 @@ class G2QABundleTests(unittest.TestCase):
                 [sys.executable,str(SCRIPT),"--healthcheck"],
                 cwd=ROOT,env=env,capture_output=True,text=True,timeout=20)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertIn("ARE_G3_QA_HEALTHCHECK_OK",result.stdout)
+            self.assertIn("ARE_G4_QA_HEALTHCHECK_OK",result.stdout)
             self.assertFalse(root.exists())
 
     def test_ci_auto_profile_refused_outside_github_actions(self):
@@ -75,7 +75,7 @@ class G2QABundleTests(unittest.TestCase):
         self.assertIn("store.recording_dir(active.profile_id, create=True)",source)
         self.assertNotIn("folder = _Path(args.data_root)",source)
 
-    def test_g3_qa_display_name_without_legacy_data_migration(self):
+    def test_g4_qa_display_name_without_legacy_data_migration(self):
         # User-facing executable/artifact/window says G3; the existing
         # isolated G2-QA data root remains stable for previous QA profiles.
         source=(ROOT/"ci"/"build_windows_g2_qa_090.py").read_text(
@@ -83,13 +83,20 @@ class G2QABundleTests(unittest.TestCase):
         workflow=(ROOT/".github"/"workflows"/"are-090-g2-qa.yml").read_text(
             encoding="utf-8")
         gui=(ROOT/"app"/"entrypoint_090.py").read_text(encoding="utf-8")
-        self.assertIn('NAME="AI Race Engineer G3 QA"',source)
-        self.assertIn("AI-Race-Engineer-v0.9-G3-QA-Windows-unsigned",workflow)
-        self.assertIn("AI Race Engineer G3 QA.exe",workflow)
-        self.assertIn("G3 QA · НЕ РЕЛИЗ",gui)
-        self.assertIn("G3 QA · АВТОЗАПИСЬ",gui)
+        self.assertIn('NAME="AI Race Engineer G4 QA"',source)
+        self.assertIn("AI-Race-Engineer-v0.9-G4-QA-Windows-unsigned",workflow)
+        self.assertIn("AI Race Engineer G4 QA.exe",workflow)
+        self.assertIn("G4 QA · НЕ РЕЛИЗ",gui)
+        self.assertIn("G4 QA · АВТОЗАПИСЬ",gui)
         self.assertIn('"AI Race Engineer G2 QA"',SCRIPT.read_text(encoding="utf-8"))
         self.assertNotIn("AI Race Engineer G2 QA.exe",workflow)
+
+    def test_g4_qa_first_profile_uses_blank_engineer_policy(self):
+        source=(ROOT/"app"/"entrypoint_090.py").read_text(encoding="utf-8")
+        self.assertIn("from ui.onboarding_091 import choose_profile", source)
+        sys.path.insert(0,str(ROOT/"app"))
+        from ui.onboarding_091 import initial_engineer_name
+        self.assertEqual(initial_engineer_name(None),"")
 
     def test_build_command_requires_windows_and_does_not_modify_release(self):
         sys.path.insert(0,str(ROOT/"ci"))

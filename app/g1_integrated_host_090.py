@@ -132,8 +132,8 @@ class G1IntegratedHost090:
             else:
                 snap = self.live.latest()
                 if snap.status == "LIVE":
-                    label = ("LIVE · F1 25 · "
-                             + f"{snap.packet_rate:.0f} пак/с")
+                    source = "СИМУЛЯЦИЯ UDP" if getattr(self.screens, "simulation", False) else "LIVE · F1 25"
+                    label = f"{source} · {snap.packet_rate:.0f} пак/с"
                 elif snap.status == "СИГНАЛ ПОТЕРЯН":
                     label = "LIVE · СИГНАЛ ПОТЕРЯН"
                 else:

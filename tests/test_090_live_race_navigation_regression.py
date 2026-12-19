@@ -40,9 +40,13 @@ class LiveRaceOverviewRegressionTests(unittest.TestCase):
 
     def test_exact_navigation_and_bolid_first_not_overview_replacement(self):
         self.assertEqual(self.shell.sections[0],("live_race","LIVE RACE"))
-        self.assertEqual(self.shell.sections[1],("overview","Обзор"))
-        self.assertEqual(list(self.shell._nav_buttons)[:2],
-                         ["live_race","overview"])
+        # G4 adds LIVE ANALYTICS directly after LIVE RACE while keeping
+        # the distinct historical Replay overview screen intact.
+        self.assertEqual(self.shell.sections[1],("live_analytics","LIVE ANALYTICS"))
+        self.assertEqual(self.shell.sections[2],("overview","Обзор"))
+        visible = [key for row in self.shell.sidebar.pack_slaves()
+                   for key, widget in self.shell._nav_rows.items() if row == widget]
+        self.assertEqual(visible[:3],["live_race","live_analytics","overview"])
         self.assertNotIn("compare",self.shell._nav_buttons)
         self.assertEqual(self.shell.current_section,"live_race")
         live=self.shell.content.winfo_children()
