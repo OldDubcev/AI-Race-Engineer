@@ -1,0 +1,8 @@
+{
+  "version": "0.9.2",
+  "g4_qa_owner_accepted": true,
+  "g4_qa_pr": 150,
+  "evidence": "20 December 2026: owner tested corrected Windows G4 QA build with LIVE ANALYTICS, new icon layout and blank first engineer; reported everything is OK and requested inclusion in the next application release 0.9.2. Published signed installation is separately gated in CI.",
+  "launcher_version": "2.0.1",
+  "release_publication": "workflow_dispatch after full signed Windows verification; no automatic publication on merge"
+}
