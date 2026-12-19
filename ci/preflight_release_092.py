@@ -17,14 +17,23 @@ from stage_release_manifest_090 import build_manifest
 from update_crypto import APP_FILES, MAX_MEMBERS, MAX_UNPACKED, safe_app_member
 from ui.assets_090 import _NAMES
 
-SIGNED_ASSETS = tuple(sorted({"assets/" + path for path in _NAMES.values()}))
+# Published Launcher 2.0.1 validates names with its immutable updater:
+# hyphens are not accepted in signed assets. Store identical image bytes
+# under underscore aliases inside the signed update; never loosen trust.
+SIGNED_ASSET_SOURCES = {
+    "assets/" + path.replace("-", "_"): "assets/" + path
+    for path in _NAMES.values()
+}
+if len(SIGNED_ASSET_SOURCES) != len(set(_NAMES.values())):
+    raise RuntimeError("Colliding version-safe asset aliases")
+SIGNED_ASSETS = tuple(sorted(SIGNED_ASSET_SOURCES))
 
 
 def release_member_bytes(root, name):
     """Provide strictly manifest-listed assets in addition to legacy modules."""
     root = Path(root)
     if name in SIGNED_ASSETS:
-        asset = root / name
+        asset = root / SIGNED_ASSET_SOURCES[name]
         if not asset.is_file() or asset.is_symlink():
             raise RuntimeError("Missing or unsafe G4 release asset: " + name)
         data = asset.read_bytes()
