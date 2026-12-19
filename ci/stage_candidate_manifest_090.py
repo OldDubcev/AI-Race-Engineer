@@ -14,7 +14,9 @@ REQUIRED = ("production_bootstrap_090.py", "g1_integrated_host_090.py",
             "recording_sink_090.py")
 
 
-def build_manifest(app=APP):
+def build_manifest(app=APP, *, version="0.9.0"):
+    if version not in ("0.9.0", "0.9.1"):
+        raise ValueError("Unsupported Windows candidate version")
     app = Path(app)
     original = json.loads((app / "version.json").read_text(encoding="utf-8"))
     if original.get("version") != "0.8.4":
@@ -33,7 +35,7 @@ def build_manifest(app=APP):
         hashes[name] = hashlib.sha256(file.read_bytes()).hexdigest()
     return {
         "product": "AI Race Engineer",
-        "version": "0.9.0",
+        "version": version,
         "candidate_only": True,
         "signed": False,
         "sha256": dict(sorted(hashes.items())),

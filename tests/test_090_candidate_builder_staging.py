@@ -27,6 +27,12 @@ class CandidateBuilderStagingTests(unittest.TestCase):
         self.assertIn("str(metadata_file) + os.pathsep", source)
         self.assertNotIn('str(root / "app" / "version.json") + os.pathsep', source)
 
+    def test_091_stages_separate_native_and_app_versions(self):
+        manifest = build_manifest(ROOT / "app", version="0.9.1")
+        self.assertEqual(manifest["version"], "0.9.1")
+        self.assertTrue(manifest["candidate_only"])
+        self.assertFalse(manifest["signed"])
+
 
 if __name__ == "__main__":
     unittest.main()

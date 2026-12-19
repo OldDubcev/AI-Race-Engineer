@@ -12,15 +12,19 @@ import re
 import sys
 
 
-def validate_version(root):
-    """Reject old signed-version metadata before touching profiles or Tk."""
+def _validated_metadata(root):
     metadata = json.loads((Path(root) / "version.json").read_text("utf-8"))
     version = metadata.get("version")
     if not isinstance(version, str) or not re.fullmatch(r"0\.9\.\d+", version):
         raise RuntimeError("ARE 0.9 production bootstrap requires 0.9.x metadata")
     if metadata.get("product") != "AI Race Engineer":
         raise RuntimeError("Unexpected application product")
-    return version
+    return metadata
+
+
+def validate_version(root):
+    """Reject old signed-version metadata before touching profiles or Tk."""
+    return _validated_metadata(root)["version"]
 
 
 def data_directory(localappdata):
@@ -79,7 +83,8 @@ def main(argv=None):
         app_root = source_root
     else:
         app_root = Path(getattr(sys, "_MEIPASS", source_root))
-    version = validate_version(app_root)
+    metadata = _validated_metadata(app_root)
+    version = metadata["version"]
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
         return 0
@@ -121,6 +126,10 @@ def main(argv=None):
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise RuntimeError("LOCALAPPDATA is required for the Windows application")
+    if version == "0.9.1" and metadata.get("candidate_only") is True:
+        base = str(Path(base) / "AI Race Engineer 0.9.1 QA")
+        # Scope legacy modules before they resolve paths at import time.
+        os.environ["LOCALAPPDATA"] = base
     destination = select_data_directory(base)
     if destination.is_symlink() or any(p.is_symlink() for p in destination.parents):
         raise RuntimeError("Unsafe profile data directory")

@@ -273,7 +273,7 @@ class CleanEventTests(unittest.TestCase):
         markers = self.collect()
         self.assertEqual(len(markers.markers), 3)
         self.assertEqual(markers.markers[0].label,
-                         "Обгон: машина (индекс UDP 1) → машина (индекс UDP 2)")
+                         "Сообщение об обгоне: машина (индекс UDP 1) → машина (индекс UDP 2)")
 
 
 if __name__ == "__main__":

@@ -62,7 +62,7 @@ def decode_event_details_090(packet, participants=None):
         a, b = d[0], d[1]
         one, two = _car(a, participants), _car(b, participants)
         if one and two and a != b:
-            return (f"Обгон: {one} → {two}",
+            return (f"Сообщение об обгоне: {one} → {two}",
                     (a, b), ("overtaker", a, "overtaken", b))
     elif code == "COLL":
         a, b, severity = d[:3]
