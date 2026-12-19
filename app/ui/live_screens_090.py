@@ -4,10 +4,13 @@ No network reads, no profile access and no Tk calls from background threads.
 The host owns the single polling timer and gives verified view models.
 """
 import tkinter as tk
+import time
 from tkinter import ttk
 
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
+from live_engineer_feed import LiveEngineerFeed
+from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
 from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
 
@@ -311,6 +314,12 @@ class LiveScreens090:
         self._timer=None
         self._closed=False
         self._widgets=[]
+        self._engineer_views=[]
+        self._engineer_feed=LiveEngineerFeed()
+        def engineer(parent):
+            screen=LiveEngineerScreen(parent)
+            self._engineer_views.append(screen)
+            return screen
         def race(parent):
             screen=RaceControl090(parent)
             self._widgets.append(screen)
@@ -324,6 +333,7 @@ class LiveScreens090:
         # must never be overwritten by the LIVE renderer.
         shell.register_screen("live_race",race)
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
+        shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "overview", engineer))
 
     def start(self):
         if self._closed:
@@ -337,12 +347,32 @@ class LiveScreens090:
             return
         try:
             model=project_live(self.service.latest())
+            # The verified facts projection belongs to ProductionLive090.
+            # An unowned preview service cannot fabricate profile identity.
+            read_facts=getattr(self.service, "latest_facts", None)
+            facts=read_facts() if callable(read_facts) else ()
+            if model.get("source") != "live-f1-25":
+                facts=()
+                self._engineer_feed.reset()
+            self._engineer_feed.update(facts, now=time.monotonic())
+            for view in self._engineer_views[:]:
+                if not view.winfo_exists():
+                    self._engineer_views.remove(view)
+                else:
+                    view.render_engineer(tuple(self._engineer_feed.messages),
+                                         live=bool(facts),
+                                         simulation=self.simulation)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)
                 else:
                     view.render(model,simulated=self.simulation)
         except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
+            self._engineer_feed.reset()
+            for view in self._engineer_views[:]:
+                if view.winfo_exists():
+                    view.render_engineer((), live=False,
+                                         simulation=self.simulation)
             for view in self._widgets[:]:
                 if view.winfo_exists():
                     view.render({"source":"unavailable"},simulated=self.simulation)
@@ -355,3 +385,5 @@ class LiveScreens090:
             self.shell.after_cancel(self._timer)
             self._timer=None
         self._widgets.clear()
+        self._engineer_views.clear()
+        self._engineer_feed.reset()
