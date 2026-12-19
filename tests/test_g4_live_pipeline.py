@@ -44,7 +44,8 @@ class G4LivePipelineTests(unittest.TestCase):
         self.live.receiver = FakeReceiver(SimpleNamespace(
             status="LIVE", session_uid="aabbccdd", player_car_index=1,
             generation=3, age_seconds=.05,
-            data={"speed": 262, "rpm": 12000, "throttle": .8, "brake": 0.0}))
+            data={"speed": 262, "rpm": 12000, "throttle": .8, "brake": 0.0},
+            data_ages={"speed": .05, "rpm": .05, "throttle": .05, "brake": .05}))
 
     def test_verified_owner_and_same_snapshot_produce_observations(self):
         facts = self.live.latest_facts()
@@ -70,6 +71,24 @@ class G4LivePipelineTests(unittest.TestCase):
         self.assertEqual(self.live.latest_facts(), ())
         self.live.receiver.snapshot.age_seconds = .05
         self.context._closed = True
+        self.assertEqual(self.live.latest_facts(), ())
+
+    def test_old_pedals_not_refreshed_by_new_speed_packet(self):
+        self.live.receiver.snapshot.data_ages["throttle"] = 2.0
+        self.live.receiver.snapshot.data_ages["brake"] = 2.0
+        result = self.live.latest_facts()
+        self.assertEqual({f.channel for f in result}, {"speed", "rpm"})
+        self.assertEqual(driving_observations(result), ())
+        self.live.receiver.snapshot.data_ages["throttle"] = .5
+        self.live.receiver.snapshot.data_ages["brake"] = .8
+        result = self.live.latest_facts()
+        self.assertEqual(
+            {f.channel: round(f.age_seconds, 2) for f in result
+             if f.channel in ("throttle", "brake")},
+            {"throttle": .5, "brake": .8})
+
+    def test_no_per_channel_timestamp_fails_closed(self):
+        del self.live.receiver.snapshot.data_ages
         self.assertEqual(self.live.latest_facts(), ())
 
     def test_observations_reject_cross_session_and_missing_pedals(self):
