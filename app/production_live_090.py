@@ -10,6 +10,7 @@ import time
 
 from live_service_090 import LiveTelemetryService090
 from verified_facts import from_live_snapshot
+from measured_race_status import measured_race_status
 from recording_sink_090 import RecordingSink090
 from replay import Archive
 
@@ -111,6 +112,10 @@ class ProductionLive090:
         return from_live_snapshot(
             snapshot, session_key=key, profile_key=str(profile_id),
             observed_at=now - snapshot.age_seconds, now=now)
+
+    def latest_race_status(self):
+        """Read-only measured fuel/ERS/lap status, using the same LIVE owner."""
+        return measured_race_status(self.latest_facts())
 
     @property
     def error(self):
