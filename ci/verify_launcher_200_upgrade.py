@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from runpy import run_path
 
@@ -13,6 +13,20 @@ from launcher_binary_update import (
     MANIFEST_NAME, REPOSITORY, activate_desktop_shortcut, archive_name, embedded_trust, healthcheck,
     prepare_user_update, release_manifest_name, stage_runtime, verify_manifest,
 )
+
+
+def restore_shortcut(backup, shortcut):
+    """Stage next to the shortcut so replacement works across drives."""
+    data = backup.read_bytes()
+    with NamedTemporaryFile(dir=shortcut.parent, suffix=".lnk", delete=False) as file:
+        staged = Path(file.name)
+    try:
+        staged.write_bytes(data)
+        staged.replace(shortcut)
+        if shortcut.read_bytes() != data:
+            raise RuntimeError("Rollback shortcut differs from the saved copy")
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def main():
@@ -87,9 +101,9 @@ def main():
         backup = runtime / "launcher-v2.0.0" / "previous-desktop-shortcut.lnk"
         if outcome != "updated" or backup.read_bytes() != bridge_shortcut:
             raise RuntimeError("The updater did not activate 2.0.0 and preserve the 1.8.5 shortcut")
-        backup.replace(shortcut)
+        restore_shortcut(backup, shortcut)
         healthcheck(bridge_exe)
-        bridge_backup.replace(shortcut)
+        restore_shortcut(bridge_backup, shortcut)
         healthcheck(old_exe)
         if recording.read_bytes() != b"synthetic recording":
             raise RuntimeError("Update changed the synthetic recording")
