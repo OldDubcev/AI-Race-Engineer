@@ -24,11 +24,16 @@ def command(root=ROOT):
         raise RuntimeError("Release EXE must be built on Windows")
     root = Path(root)
     metadata_file = stage_manifest(root)
+    return portable_command(root, metadata_file, OUT)
+
+
+def portable_command(root, metadata_file, out):
+    """Assemble Windows packaging arguments for already staged metadata."""
     meta = json.loads(metadata_file.read_text(encoding="utf-8"))
     app = root / "app"
     icon = build_brand_icon()
     version_file = build_version_file(
-        OUT / "resources", product="AI Race Engineer",
+        out / "resources", product="AI Race Engineer",
         description="AI Race Engineer", original_filename=NAME + ".exe",
         version=meta["version"])
     return [
@@ -37,9 +42,9 @@ def command(root=ROOT):
         "--name", NAME,
         "--icon", str(icon),
         "--version-file", str(version_file),
-        "--distpath", str(OUT / "dist"),
-        "--workpath", str(OUT / "build"),
-        "--specpath", str(OUT / "spec"),
+        "--distpath", str(out / "dist"),
+        "--workpath", str(out / "build"),
+        "--specpath", str(out / "spec"),
         "--paths", str(app),
         "--paths", str(root / "ci"),
         "--hidden-import", "g1_integrated_host_090",

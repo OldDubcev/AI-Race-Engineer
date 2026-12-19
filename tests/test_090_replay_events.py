@@ -45,6 +45,17 @@ def packet(game_time, code=None, target=None):
     return bytes(raw)
 
 
+def lap_packet(game_time, stops, *, status=1, timer=2500):
+    raw = bytearray(1399)
+    raw[:29] = packet(game_time)[:29]
+    raw[6] = 2
+    base = 29 + 57
+    raw[base + 32:base + 36] = bytes((2, 4, status, stops))
+    raw[base + 45] = 2
+    struct.pack_into("<H", raw, base + 49, timer)
+    return bytes(raw)
+
+
 class CleanEventTests(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -64,12 +75,43 @@ class CleanEventTests(unittest.TestCase):
     def authorize(self, profile, path):
         return self.owner and profile == "owned" and path == self.path
 
-    def collect(self):
+    def collect(self, *, race_session_uid=None):
         clean = build_clean_index_090(
             self.path, profile_id="owned", authorize=self.authorize)
         with ReplayPacketCursor090(
                 self.path, profile_id="owned", authorize=self.authorize) as cursor:
-            return build_clean_event_markers_090(clean, cursor)
+            return build_clean_event_markers_090(
+                clean, cursor, race_session_uid=race_session_uid)
+
+    def test_pit_stops_require_count_increment_in_pit_with_timer(self):
+        self.write([
+            lap_packet(1, 0), lap_packet(2, 0), lap_packet(3, 1),
+            packet(3, "COLL"), lap_packet(4, 1), lap_packet(5, 2, status=0),
+            lap_packet(6, 2), lap_packet(7, 4), lap_packet(8, 5, timer=0),
+            packet(9, "SPTP"), lap_packet(10, 6),
+        ])
+        self.assertEqual(self.collect().page()["total"], 1)
+        catalog = self.collect(race_session_uid=b"RACEUID1")
+        self.assertEqual([m.code for m in catalog.journal_markers],
+                         ["PIT_STOP", "COLL", "PIT_STOP"])
+        stops = catalog.page(code="PIT_STOP")["items"]
+        self.assertEqual([m.sequence for m in stops], [3, 11])
+        self.assertEqual(stops[0].vehicle_indices, (1,))
+        self.assertEqual(stops[0].details, ("car", 1, "lap", 4, "stop_count", 1))
+
+    def test_pit_stop_is_not_inferred_across_flashback_or_from_erased_branch(self):
+        self.write([
+            lap_packet(1, 0), lap_packet(2, 0), lap_packet(3, 1),
+            packet(4, "FLBK", target=2.5), lap_packet(2.5, 1), lap_packet(3, 1),
+            lap_packet(4, 2),
+        ])
+        stops = self.collect(race_session_uid=b"RACEUID1").page(code="PIT_STOP")["items"]
+        self.assertEqual([m.sequence for m in stops], [7])
+
+    def test_pit_stop_uses_original_row_between_checkpoints(self):
+        self.write([lap_packet(i, int(i >= 95)) for i in range(1, 150)])
+        stops = self.collect(race_session_uid=b"RACEUID1").page(code="PIT_STOP")["items"]
+        self.assertEqual([(m.sequence, m.game_seconds) for m in stops], [(95, 95.)])
 
     def test_only_retained_messages_and_windowed_lookup(self):
         self.write([
@@ -178,6 +220,32 @@ class CleanEventTests(unittest.TestCase):
         self.assertEqual(markers[0].details,
                          ("overtaker", 1, "overtaken", 2))
 
+    def test_unused_union_bytes_do_not_create_duplicate_messages(self):
+        overtake = packet(2, "OVTK")
+        repeated = bytearray(overtake)
+        repeated[35:45] = b"stale data"
+        other_driver = bytearray(repeated)
+        other_driver[34] = 3
+        later_frame = bytearray(repeated)
+        struct.pack_into("<I", later_frame, 23, 21)
+        flag = packet(3, "CHQF")
+        repeated_flag = flag[:33] + bytes(range(12))
+        self.write([packet(1), overtake, bytes(repeated), bytes(other_driver),
+                    bytes(later_frame), flag, repeated_flag])
+        markers = self.collect().markers
+        self.assertEqual([m.sequence for m in markers], [2, 4, 5, 6])
+        self.assertEqual([m.vehicle_indices for m in markers],
+                         [(1, 2), (1, 3), (1, 2), ()])
+
+    def test_full_speedtrap_payload_distinguishes_diagnostic_messages(self):
+        speed_trap = packet(2, "SPTP")
+        another = bytearray(speed_trap)
+        another[38] = 1  # isOverallFastestInSession is part of SpeedTrap
+        self.write([packet(1), speed_trap, bytes(another)])
+        catalog = self.collect()
+        self.assertEqual([m.sequence for m in catalog.markers], [2, 3])
+        self.assertEqual(catalog.journal_markers, ())
+
     def test_speedtraps_stay_in_evidence_but_not_in_race_journal(self):
         # 618 verified speed traps are meaningful technical telemetry but
         # NEVER shown in the 40-event feed, full journal, or incident tally.
@@ -205,7 +273,7 @@ class CleanEventTests(unittest.TestCase):
         markers = self.collect()
         self.assertEqual(len(markers.markers), 3)
         self.assertEqual(markers.markers[0].label,
-                         "Обгон: машина (индекс UDP 1) → машина (индекс UDP 2)")
+                         "Сообщение об обгоне: машина (индекс UDP 1) → машина (индекс UDP 2)")
 
 
 if __name__ == "__main__":

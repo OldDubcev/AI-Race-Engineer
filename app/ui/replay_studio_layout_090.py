@@ -281,6 +281,7 @@ def mount_replay_studio_090(panel, *, on_back):
                    bg=PALETTE["surface"], fg=PALETTE["text"])
     for label, codes in (
         ("Все категории", None), ("Обгоны", ("OVTK",)),
+        ("Пит-стопы", ("PIT_STOP",)),
         ("Инциденты и штрафы", ("COLL", "PENA", "RTMT", "SCAR")),
         ("Итоги сессии", ("CHQF", "SEND", "RCWN")),
     ):

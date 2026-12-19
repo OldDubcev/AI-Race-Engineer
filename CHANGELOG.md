@@ -1,3 +1,13 @@
+## ARE 0.9.1 — unreleased
+
+- Replay Studio labels OVTK entries as overtake messages. On the Bahrain recording, 938 of 990 messages had a nearby position reversal in LapData, and the winner and both retirements matched the final classification.
+- The unsigned Windows QA build can be built with version 0.9.1 and keeps its test profiles and recordings in a dedicated local directory.
+- Replay Studio lists pit stops corroborated by the F1 2026 LapData counter, pit status and stop timer in a race. A dedicated journal filter supports seeking to the first verified packet for each stop. A counter jump across discarded Flashback history does not create a marker.
+- Replay Studio deduplicates messages using the session, overall frame, game time, event code and code-specific UDP payload. Unused bytes in the event packet no longer create extra journal entries. Different frames and different event payloads remain distinct.
+- Regression tests cover repeated overtakes and chequered flags, distinct participants and frames, and preservation of speed-trap diagnostic messages. Windows acceptance with the real Bahrain recording remains open in [#93](https://github.com/OldDubcev/AI-Race-Engineer/issues/93).
+
+---
+
 ## Launcher 2.0 — development candidate (NOT RELEASED)
 
 - Fixed-width centred window with automatic height adjustment for the tools drawer. Manual resizing and maximisation are disabled.
