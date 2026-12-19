@@ -95,7 +95,7 @@ class Launcher200VisualTests(unittest.TestCase):
     def test_host_has_version_gated_separate_ui_with_real_frozen_probe(self):
         source = (ROOT/"client"/"launcher_host.py").read_text("utf-8")
         self.assertIn('("2.0.0", "ARE-LAUNCHER-200-v1", "launcher-200.json")', source)
-        self.assertIn("if _launcher_183_identity() == '2.0.0':", source)
+        self.assertIn("if _launcher_183_identity() in ('2.0.0', '2.0.1'):", source)
         self.assertIn("return _run_manager_v2()", source)
         self.assertIn("return _run_manager([])", source)
         self.assertIn("--probe-frozen-launcher-ui-v2", source)
@@ -113,7 +113,7 @@ class Launcher200VisualTests(unittest.TestCase):
         self.assertTrue(META.is_file())
         self.assertTrue(ART.is_file())
         code = (ROOT/"ci"/"build_windows_launcher_200.py").read_text("utf-8")
-        self.assertIn('str(META) + os.pathsep + "bootstrap"', code)
+        self.assertIn('str(metadata_file) + os.pathsep + "bootstrap"', code)
         self.assertIn('str(ART) + os.pathsep + "assets/launcher2"', code)
         self.assertIn('str(ICONS) + os.pathsep + "assets/launcher2"', code)
         self.assertIn('launcher_v2_ui', code)

@@ -1,0 +1,15 @@
+{
+  "schema": "ARE-LAUNCHER-200-v1",
+  "launcher_version": "2.0.1",
+  "launcher_tag": "launcher-v2.0.1",
+  "display_version": "2.0.1",
+  "compatible_app_release": "v0.9.1",
+  "type": "launcher-binary-only",
+  "signed_app_assets_unchanged": true,
+  "immutable_release": true,
+  "requires_previous_launcher": "launcher-v2.0.0",
+  "self_update_manifest": "launcher-release.json",
+  "product_scope": "launcher-200-signed-app-installer-fix",
+  "visuals_archive_sha256": "57261cb2c549834d838c1ec8ce4a5ca7efe65c3566e4d8f8bb61664c7ece30bc",
+  "icons_sprite_sha256": "884a0001f1c1be8e3caeecf8d49caad51e3f57891f93f7f968a95b3d6cf5a80a"
+}

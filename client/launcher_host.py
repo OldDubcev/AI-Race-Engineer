@@ -265,6 +265,7 @@ def _launcher_183_identity():
     # at the exact PyInstaller extraction path. Do not infer current version
     # from a mutable installed signed manager or from an arbitrary Data file.
     for version, schema, filename in (
+        ("2.0.1", "ARE-LAUNCHER-200-v1", "launcher-201.json"),
         ("2.0.0", "ARE-LAUNCHER-200-v1", "launcher-200.json"),
         ("1.8.5", "ARE-LAUNCHER-184-v1", "launcher-185.json"),
         ("1.8.4", "ARE-LAUNCHER-184-v1", "launcher-184.json"),
@@ -406,7 +407,7 @@ def _probe_frozen_launcher_signed_manager_v2():
         BASE.resolve().relative_to(pathlib.Path(os.environ["RUNNER_TEMP"]).resolve())
     except ValueError as exc:
         raise RuntimeError("Signed manager v2 probe outside CI sandbox") from exc
-    if _launcher_183_identity() != "2.0.0":
+    if _launcher_183_identity() not in ("2.0.0", "2.0.1"):
         raise RuntimeError("Expected Launcher v2.0 identity")
     from launcher_v2_bridge import SignedManagerBridge
     from launcher_v2_ui import open_launcher_v2
@@ -436,12 +437,12 @@ def _probe_frozen_launcher_signed_manager_v2():
 
 def _probe_frozen_launcher_ui_v2():
     """Validate actual frozen Tk layout and the packaged image assets."""
-    if _launcher_183_identity() != "2.0.0":
+    if _launcher_183_identity() not in ("2.0.0", "2.0.1"):
         raise RuntimeError("Launcher 2.0 identity unavailable")
     from launcher_v2_ui import open_launcher_v2, UpdateState
     class ProbeBridge:
         def current_app_version(self): return "v0.9.0"
-        def current_launcher_version(self): return "2.0.0"
+        def current_launcher_version(self): return _launcher_183_identity()
         def check_both(self): return UpdateState("current"), UpdateState("current")
     root = tk.Tk()
     root.withdraw()
@@ -606,7 +607,7 @@ def main():
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
     _repair_legacy_manager()
-    if _launcher_183_identity() == '2.0.0':
+    if _launcher_183_identity() in ('2.0.0', '2.0.1'):
         return _run_manager_v2()
     _spawn_launcher_update_check()
     return _run_manager([])

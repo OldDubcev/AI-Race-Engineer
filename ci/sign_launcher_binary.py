@@ -57,6 +57,7 @@ def main():
         "1.8.4": "launcher-184.json",
         "1.8.5": "launcher-185.json",
         "2.0.0": "launcher-200.json",
+        "2.0.1": "launcher-201.json",
     }
     if version not in metadata:
         raise RuntimeError("Unreviewed Launcher release version")
