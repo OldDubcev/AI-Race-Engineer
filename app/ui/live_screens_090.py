@@ -333,7 +333,7 @@ class LiveScreens090:
         # must never be overwritten by the LIVE renderer.
         shell.register_screen("live_race",race)
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
-        shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "overview", engineer))
+        shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "live_analytics", engineer), position=1)
 
     def start(self):
         if self._closed:

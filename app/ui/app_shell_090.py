@@ -168,9 +168,12 @@ class AppShell090(tk.Frame):
         self.identity_text.configure(
             text=f"ПИЛОТ  {pilot}    /    ИНЖЕНЕР  {engineer}")
 
-    def _mount_nav_section(self, key, title, icon_name):
+    def _mount_nav_section(self, key, title, icon_name, *, before=None):
         row = tk.Frame(self.sidebar, bg=PALETTE["sidebar"], height=53)
-        row.pack(fill="x", pady=0)
+        if before is None:
+            row.pack(fill="x", pady=0)
+        else:
+            row.pack(fill="x", pady=0, before=before)
         row.pack_propagate(False)
         # Native Tk PhotoImage from versioned assets/icons/<key>.png.
         photo = image(self, icon_name, subsample=2)
@@ -195,7 +198,7 @@ class AppShell090(tk.Frame):
         self._nav_icons[key] = icon
 
     
-    def add_section(self, spec, *, capabilities=()):
+    def add_section(self, spec, *, capabilities=(), position=None):
         """Register a new section without editing the central shell.
 
         The caller owns the feature's data source/lifecycle, supplies a
@@ -209,9 +212,16 @@ class AppShell090(tk.Frame):
         validate_section(spec)
         if spec.key in self._nav_buttons:
             raise ValueError("Раздел уже существует")
+        if position is not None and (type(position) is not int
+                                     or not 0 <= position <= len(self.sections)):
+            raise ValueError("Недопустимая позиция раздела")
+        target = len(self.sections) if position is None else position
+        before = (self._nav_rows[self.sections[target][0]]
+                  if target < len(self.sections) else None)
         self._section_registry.add(spec)
-        self.sections += ((spec.key, spec.title),)
-        self._mount_nav_section(spec.key, spec.title, spec.icon)
+        self.sections = (self.sections[:target] + ((spec.key, spec.title),)
+                         + self.sections[target:])
+        self._mount_nav_section(spec.key, spec.title, spec.icon, before=before)
         factory = screen_factory(spec, capabilities)
         if factory is not None:
             self.renderers[spec.key] = factory

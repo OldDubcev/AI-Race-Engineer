@@ -17,9 +17,18 @@ from ui_assets_manifest_090 import REQUIRED, pyinstaller_asset_args, verify_asse
 class AssetFileTests(unittest.TestCase):
     def test_all_required_files_exist_and_have_correct_signatures(self):
         self.assertTrue(verify_assets())
-        self.assertEqual(len(REQUIRED), 11)
+        self.assertEqual(len(REQUIRED), 13)
         self.assertTrue(asset_file("logo").is_file())
         self.assertTrue(asset_file("window").is_file())
+
+    def test_distinct_external_live_pngs_are_not_fallback_house(self):
+        from hashlib import sha256
+        racing = asset_file("live_race")
+        analytics = asset_file("live_analytics")
+        self.assertNotEqual(sha256(racing.read_bytes()).digest(),
+                            sha256(analytics.read_bytes()).digest())
+        self.assertNotEqual(sha256(racing.read_bytes()).digest(),
+                            sha256(asset_file("overview").read_bytes()).digest())
 
     def test_resource_loader_does_not_accept_unsafe_paths(self):
         for name in ("../../private.sqlite", "missing", "", "assets/icons/pace.png"):
@@ -70,7 +79,7 @@ class AssetTkTests(unittest.TestCase):
 
     def test_all_navigation_icons_load_at_target_resolution(self):
         for name in ("overview", "pace", "compare", "debrief",
-                     "tyres", "replay", "profiles"):
+                     "tyres", "replay", "profiles", "live_race", "live_analytics"):
             with self.subTest(name=name):
                 loaded = image(self.root, name, subsample=2)
                 self.assertEqual((loaded.width(), loaded.height()), (24, 24))

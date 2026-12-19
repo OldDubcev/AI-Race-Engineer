@@ -13,6 +13,8 @@ _NAMES = {
     "race_car_top": "race_control/car-top.png",
     "race_hud": "race_control/hud-radar.png",
     "window": "branding/are-window-icon.png",
+    "live_race": "icons/live_race.png",
+    "live_analytics": "icons/live_analytics.png",
     "overview": "icons/overview.png",
     "pace": "icons/pace.png",
     "compare": "icons/compare.png",
