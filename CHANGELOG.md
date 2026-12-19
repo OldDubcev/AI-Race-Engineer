@@ -1,3 +1,8 @@
+## ARE 0.9.1 — unreleased
+
+- Replay Studio deduplicates messages using the session, overall frame, game time, event code and code-specific UDP payload. Unused bytes in the event packet no longer create extra journal entries. Different frames and different event payloads remain distinct.
+- Regression tests cover repeated overtakes and chequered flags, distinct participants and frames, and preservation of speed-trap diagnostic messages. Windows acceptance with the real Bahrain recording remains open in [#93](https://github.com/OldDubcev/AI-Race-Engineer/issues/93).
+
 ## Launcher 1.8.4 — published 17 December 2026
 
 - Fix the **actual 1.8.3 packaging error**: PyInstaller `--add-data <file>;bootstrap/launcher-183.json` created a nested folder rather than the expected runtime file. Frozen 1.8.3 identity lookup failed, disabling host UI decoration and Launcher self-update checks while EXE FileVersion was correct.

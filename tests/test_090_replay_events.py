@@ -178,6 +178,32 @@ class CleanEventTests(unittest.TestCase):
         self.assertEqual(markers[0].details,
                          ("overtaker", 1, "overtaken", 2))
 
+    def test_unused_union_bytes_do_not_create_duplicate_messages(self):
+        overtake = packet(2, "OVTK")
+        repeated = bytearray(overtake)
+        repeated[35:45] = b"stale data"
+        other_driver = bytearray(repeated)
+        other_driver[34] = 3
+        later_frame = bytearray(repeated)
+        struct.pack_into("<I", later_frame, 23, 21)
+        flag = packet(3, "CHQF")
+        repeated_flag = flag[:33] + bytes(range(12))
+        self.write([packet(1), overtake, bytes(repeated), bytes(other_driver),
+                    bytes(later_frame), flag, repeated_flag])
+        markers = self.collect().markers
+        self.assertEqual([m.sequence for m in markers], [2, 4, 5, 6])
+        self.assertEqual([m.vehicle_indices for m in markers],
+                         [(1, 2), (1, 3), (1, 2), ()])
+
+    def test_full_speedtrap_payload_distinguishes_diagnostic_messages(self):
+        speed_trap = packet(2, "SPTP")
+        another = bytearray(speed_trap)
+        another[38] = 1  # isOverallFastestInSession is part of SpeedTrap
+        self.write([packet(1), speed_trap, bytes(another)])
+        catalog = self.collect()
+        self.assertEqual([m.sequence for m in catalog.markers], [2, 3])
+        self.assertEqual(catalog.journal_markers, ())
+
     def test_speedtraps_stay_in_evidence_but_not_in_race_journal(self):
         # 618 verified speed traps are meaningful technical telemetry but
         # NEVER shown in the 40-event feed, full journal, or incident tally.

@@ -23,6 +23,12 @@ EVENT_LABELS_090 = {
     "SEND": "Конец сессии",
     "RCWN": "Сообщение о победителе",
 }
+# Length of the code-specific EA 2026 EventDataDetails member. Bytes past
+# that member are outside the event payload, even though the union is 12 bytes.
+EVENT_DETAIL_BYTES_090 = {
+    "SCAR": 2, "COLL": 3, "OVTK": 2, "SPTP": 12, "PENA": 7,
+    "RTMT": 2, "CHQF": 0, "SEND": 0, "RCWN": 1,
+}
 MAX_MARKER_MESSAGES_090 = 12_000
 # Only actually decoded event messages. Deleted laps (DELE/DTSV etc.) are
 # NOT silently inferred; add them only with source-verified packet decoding.
@@ -131,8 +137,8 @@ def build_clean_event_markers_090(index, cursor, *,
     if len(chosen) > max_messages:
         raise ReplayTimelineError090("Too many event messages for bounded clean markers")
     result = []
-    # Only *identical source frame ID + payload* is safely a repeated UDP
-    # message. Two similar events at adjacent different frames remain distinct.
+    # Match the source frame and the complete payload for this event code.
+    # Similar events in separate frames remain distinct.
     seen_frame_payloads = set()
     for offset in range(0, len(chosen), 256):
         indexes = chosen[offset:offset + 256]
@@ -159,8 +165,8 @@ def build_clean_event_markers_090(index, cursor, *,
                 title, indices, details = decoded
                 uid = frame.packet[7:15]
                 overall_frame = struct.unpack_from("<I", frame.packet, 23)[0]
-                fingerprint = (uid, overall_frame, game, code,
-                               frame.packet[33:45])
+                payload = frame.packet[33:33 + EVENT_DETAIL_BYTES_090[code]]
+                fingerprint = (uid, overall_frame, game, code, payload)
                 if fingerprint in seen_frame_payloads:
                     continue
                 seen_frame_payloads.add(fingerprint)
