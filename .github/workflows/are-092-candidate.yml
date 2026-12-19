@@ -1,0 +1,94 @@
+name: ARE 0.9.2 LIVE ANALYTICS — Windows release candidate
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'assets/**'
+      - 'ci/preflight_release_092.py'
+      - 'ci/build_release.py'
+      - 'ci/verify_092_production_signed_ci.py'
+      - 'tests/test_092_release_preflight.py'
+      - 'docs/ARE_092_RELEASE_ACCEPTANCE.json'
+      - 'docs/release-notes/v0.9.2.md'
+      - '.github/workflows/are-092-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: are-092-candidate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/v0.9.2')
+    name: 0.9.2 production entrypoint / frozen Windows G4 visual gate
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install build dependencies
+        run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Validate full release source and G4 visuals
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_092_release_preflight.py -v
+          if ($LASTEXITCODE -ne 0) { throw '0.9.2 release source test failed' }
+          python ci/preflight_release_092.py
+          if ($LASTEXITCODE -ne 0) { throw '0.9.2 signed staging rejected' }
+      - name: Build unsigned production-entrypoint Windows candidate
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import subprocess
+          from ci.preflight_release_092 import stage_manifest
+          from ci.build_windows_release_090 import portable_command
+          root = Path('.').resolve()
+          stage = stage_manifest(root)
+          subprocess.run(portable_command(root, stage, root/'out/windows-092-candidate'),
+                         check=True, cwd=root)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw '0.9.2 frozen production build failed' }
+      - name: Verify actual frozen startup, UI and G4 assets without UDP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-092-FROZEN-SANDBOX'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-092-candidate/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-ui','--probe-host')) {
+            $process = Start-Process -FilePath $exe -ArgumentList $flag -PassThru
+            try {
+              if (!$process.WaitForExit(45000) -or $process.ExitCode -ne 0) {
+                throw "0.9.2 frozen $flag failed or timed out"
+              }
+            } finally {
+              if (!$process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $assets = (Get-ChildItem 'out/windows-092-candidate/dist/AI Race Engineer' -Recurse -File)
+          foreach ($filename in @('live_race.png','live_analytics.png')) {
+            $found = @($assets | Where-Object Name -eq $filename)
+            if ($found.Count -ne 1) { throw "Required G4 icon not exactly once: $filename" }
+          }
+          if (!(Test-Path (Join-Path $env:LOCALAPPDATA 'AI Race Engineer/Data/registry.sqlite'))) {
+            throw 'Isolated 0.9.2 profile-host probe did not initialize'
+          }
+          Write-Host 'ARE_092_WINDOWS_G4_FROZEN_PRODUCTION_ENTRY_PASS'
+      - name: Pack QA candidate separately from signed releases
+        shell: pwsh
+        run: |
+          $name='AI-Race-Engineer-v0.9.2-LIVE-ANALYTICS-Windows-Candidate-Unsigned.zip'
+          Compress-Archive -Path 'out/windows-092-candidate/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
+          $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ARE-v0.9.2-LIVE-ANALYTICS-Windows-Candidate-Unsigned
+          path: |
+            AI-Race-Engineer-v0.9.2-LIVE-ANALYTICS-Windows-Candidate-Unsigned.zip
+            AI-Race-Engineer-v0.9.2-LIVE-ANALYTICS-Windows-Candidate-Unsigned.zip.sha256
+          retention-days: 14
+          if-no-files-found: error

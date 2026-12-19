@@ -32,16 +32,28 @@ def asset_file(name):
         raise ValueError("Неизвестный графический ресурс")
     subpath = Path(_NAMES[name])
     # __file__: app/ui/assets_090.py -> project root = parents[2].
-    roots = [Path(__file__).resolve().parents[2]]
+    # A signed Launcher-hosted version lives at versions/<key>/ui/assets_090.py
+    # and owns its PNGs at versions/<key>/assets/. During development the
+    # project-wide assets folder is two parents above this module. Always
+    # prefer the version's own resources over the *Launcher's* _MEIPASS,
+    # whose bundled assets may belong to a different application version.
+    module_path = Path(__file__).resolve()
+    roots = [module_path.parents[1], module_path.parents[2]]
     frozen_root = getattr(sys, "_MEIPASS", None)
     if frozen_root:
-        roots.insert(0, Path(frozen_root))
+        roots.append(Path(frozen_root))
     if getattr(sys, "frozen", False):
         roots.append(Path(sys.executable).resolve().parent)
     for root in roots:
         candidate = root / "assets" / subpath
         if candidate.is_file():
             return candidate
+        # The published 2.0.1 updater accepts underscores but not hyphens
+        # in signed resource names. The image bytes are identical and the
+        # alias lives exclusively in the verified version's own directory.
+        alias = root / "assets" / Path(str(subpath).replace("-", "_"))
+        if alias != candidate and alias.is_file():
+            return alias
     raise FileNotFoundError(f"Графический ресурс ARE не найден: {name}")
 
 

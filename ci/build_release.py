@@ -14,9 +14,15 @@ import update_crypto as c
 def main():
     # The approved 0.9.0 workflow stages ephemeral production metadata.
     # Never overwrite the signed 0.8.4 baseline app/version.json.
+    is_092 = os.environ.get('ARE_RELEASE_092_STAGED') == '1'
     is_091 = os.environ.get('ARE_RELEASE_091_STAGED') == '1'
     is_090 = os.environ.get('ARE_RELEASE_090_STAGED') == '1'
-    if is_091:
+    if sum((is_090, is_091, is_092)) > 1:
+        raise RuntimeError('Conflicting staged release flags')
+    if is_092:
+        from preflight_release_092 import stage_manifest
+        manifest_path = stage_manifest(ROOT)
+    elif is_091:
         from preflight_release_091 import stage_manifest
         manifest_path = stage_manifest(ROOT)
     elif is_090:
@@ -27,15 +33,18 @@ def main():
     meta=json.loads(manifest_path.read_text('utf-8'))
     # v0.9 must not ship a green *Preview* as a full production release.
     # Check before any output directories, signed bytes, or secrets are used.
-    if is_090 or not is_091:
+    if is_090 or not (is_091 or is_092):
         from guard_090_release import assert_release_ready
         assert_release_ready(ROOT, meta)
     out=ROOT/'out';out.mkdir(parents=True,exist_ok=True)
     protocol=meta.get('bundle_protocol',1)
     app_names=(set(c.APP_FILES)-{'version.json'}) if protocol==1 else set(meta['sha256'])
     if protocol not in (1,2) or (protocol==2 and (not c.APP_FILES-{'version.json'} <= app_names or not all(c.safe_app_member(n) for n in app_names))):raise RuntimeError('invalid package protocol/members')
-    if is_090 or is_091:
-        from preflight_release_090 import release_member_bytes
+    if is_090 or is_091 or is_092:
+        if is_092:
+            from preflight_release_092 import release_member_bytes
+        else:
+            from preflight_release_090 import release_member_bytes
         app={name:release_member_bytes(ROOT,name) for name in app_names}
     else:
         app={name:(APP/name).read_bytes() for name in app_names}
