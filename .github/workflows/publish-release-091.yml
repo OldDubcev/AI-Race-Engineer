@@ -1,0 +1,127 @@
+name: Publish ARE 0.9.1 signed release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-are-091
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - run: python ci/preflight_release_091.py
+  windows:
+    needs: preflight
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Build release portable
+        shell: pwsh
+        run: |
+          python -c "import pathlib,subprocess; from ci.preflight_release_091 import stage_manifest; from ci.build_windows_release_090 import portable_command; root=pathlib.Path('.').resolve(); metadata=stage_manifest(root); subprocess.run(portable_command(root,metadata,root/'out/windows-091-release'),check=True)"
+      - name: Frozen healthcheck
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-091-portable-smoke'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = 'out/windows-091-release/dist/AI Race Engineer/AI Race Engineer.exe'
+          & $exe --healthcheck
+          if ($LASTEXITCODE -ne 0) { throw 'Release EXE healthcheck failed' }
+          & $exe --probe-host
+          if ($LASTEXITCODE -ne 0) { throw 'Release EXE host probe failed' }
+      - name: Pack versioned portable
+        shell: pwsh
+        run: |
+          $name = 'AI-Race-Engineer-v0.9.1-Windows-portable.zip'
+          Compress-Archive -Path 'out/windows-091-release/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Path "$name.sha256" -Encoding ASCII
+      - uses: actions/upload-artifact@v4
+        with:
+          name: are-091-portable
+          path: |
+            AI-Race-Engineer-v0.9.1-Windows-portable.zip
+            AI-Race-Engineer-v0.9.1-Windows-portable.zip.sha256
+          if-no-files-found: error
+  sign:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - name: Sign release with production key
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+          ARE_RELEASE_091_STAGED: '1'
+        run: python ci/build_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: are-091-signed-update
+          path: |
+            out/AI-Race-Engineer.bundle.zip
+            out/are-release.json
+          if-no-files-found: error
+  signed-install:
+    needs: sign
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-091-signed-update
+          path: out/release-091
+      - name: Download published 0.9.0 and Launcher 1.8.4
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.9.0 --repo $env:GITHUB_REPOSITORY --pattern 'AI-Race-Engineer.bundle.zip' --pattern 'are-release.json' --dir out/release-090
+          gh release download launcher-v1.8.4 --repo $env:GITHUB_REPOSITORY --pattern 'AI-Race-Launcher-v1.8.4-Windows.zip' --pattern 'launcher-release.json' --dir out/launcher-184
+      - run: python ci/verify_091_production_signed_ci.py --old out/release-090 --new out/release-091 --launcher out/launcher-184
+  publish:
+    needs: [preflight, windows, sign, signed-install]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-091-portable
+          path: out/release-091
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-091-signed-update
+          path: out/release-091
+      - name: Publish immutable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test ! "$(gh release view v0.9.1 --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null)" = 'v0.9.1'
+          cd out/release-091
+          sha256sum --check AI-Race-Engineer-v0.9.1-Windows-portable.zip.sha256
+          cd ../..
+          gh release create v0.9.1 out/release-091/AI-Race-Engineer.bundle.zip out/release-091/are-release.json out/release-091/AI-Race-Engineer-v0.9.1-Windows-portable.zip out/release-091/AI-Race-Engineer-v0.9.1-Windows-portable.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'AI Race Engineer v0.9.1' --notes-file docs/release-notes/v0.9.1.md
