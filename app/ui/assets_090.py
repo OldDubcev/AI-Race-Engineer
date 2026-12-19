@@ -48,6 +48,12 @@ def asset_file(name):
         candidate = root / "assets" / subpath
         if candidate.is_file():
             return candidate
+        # The published 2.0.1 updater accepts underscores but not hyphens
+        # in signed resource names. The image bytes are identical and the
+        # alias lives exclusively in the verified version's own directory.
+        alias = root / "assets" / Path(str(subpath).replace("-", "_"))
+        if alias != candidate and alias.is_file():
+            return alias
     raise FileNotFoundError(f"Графический ресурс ARE не найден: {name}")
 
 
