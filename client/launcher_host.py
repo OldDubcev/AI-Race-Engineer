@@ -265,6 +265,8 @@ def _launcher_183_identity():
     # at the exact PyInstaller extraction path. Do not infer current version
     # from a mutable installed signed manager or from an arbitrary Data file.
     for version, schema, filename in (
+        ("2.0.0", "ARE-LAUNCHER-200-v1", "launcher-200.json"),
+        ("1.8.5", "ARE-LAUNCHER-184-v1", "launcher-185.json"),
         ("1.8.4", "ARE-LAUNCHER-184-v1", "launcher-184.json"),
         ("1.8.3", "ARE-LAUNCHER-183-v1", "launcher-183.json"),
     ):
@@ -378,6 +380,130 @@ def _spawn_launcher_update_check(manual=False):
         pass
 
 
+
+def _run_manager_v2():
+    """Version 2 graphical shell over already signed manager operations."""
+    from launcher_v2_bridge import SignedManagerBridge
+    from launcher_v2_ui import open_launcher_v2
+    bridge = SignedManagerBridge(sys.modules[__name__])
+    with bridge._fn("lock")():
+        bridge._fn("migrate")()
+        root = tk.Tk()
+        open_launcher_v2(
+            root, bridge,
+            pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / "assets",
+        )
+        root.mainloop()
+
+
+def _probe_frozen_launcher_signed_manager_v2():
+    """Real source-backed UI test: CI-sandbox only, no personal files."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("RUNNER_TEMP"):
+        raise RuntimeError("Signed manager v2 probe requires CI")
+    if not os.environ.get("ARE_LAUNCHER_BASE"):
+        raise RuntimeError("Signed manager v2 probe requires isolated BASE")
+    try:
+        BASE.resolve().relative_to(pathlib.Path(os.environ["RUNNER_TEMP"]).resolve())
+    except ValueError as exc:
+        raise RuntimeError("Signed manager v2 probe outside CI sandbox") from exc
+    if _launcher_183_identity() != "2.0.0":
+        raise RuntimeError("Expected Launcher v2.0 identity")
+    from launcher_v2_bridge import SignedManagerBridge
+    from launcher_v2_ui import open_launcher_v2
+    bridge = SignedManagerBridge(sys.modules[__name__])
+    with bridge._fn("lock")():
+        bridge._fn("migrate")()
+        if not bridge.current_app_version().startswith("v0.9."):
+            raise RuntimeError("Authentic ARE 0.9 baseline unavailable")
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            shell = open_launcher_v2(
+                root, bridge,
+                pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / "assets",
+            )
+            root.update_idletasks()
+            shell._draw()
+            if shell.tools_open or len(shell.action_regions) != 3:
+                raise RuntimeError("Signed manager launcher 2.0 main actions not ready")
+            shell._hit(520, 555)()
+            if not shell.tools_open or len(shell.action_regions) != 11:
+                raise RuntimeError("Signed manager launcher 2.0 tools not ready")
+            print("LAUNCHER_200_SIGNED_ARE_090_UI_PASS")
+        finally:
+            root.destroy()
+
+
+def _probe_frozen_launcher_ui_v2():
+    """Validate actual frozen Tk layout and the packaged image assets."""
+    if _launcher_183_identity() != "2.0.0":
+        raise RuntimeError("Launcher 2.0 identity unavailable")
+    from launcher_v2_ui import open_launcher_v2, UpdateState
+    class ProbeBridge:
+        def current_app_version(self): return "v0.9.0"
+        def current_launcher_version(self): return "2.0.0"
+        def check_both(self): return UpdateState("current"), UpdateState("current")
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        shell = open_launcher_v2(
+            root, ProbeBridge(),
+            pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent)) / "assets",
+        )
+        root.update_idletasks()
+        shell._draw()
+        text_items = [shell.canvas.itemcget(item, "text")
+                      for item in shell.canvas.find_all()
+                      if shell.canvas.type(item) == "text"]
+        if root.title() != "AI Race Engineer — Launcher":
+            raise RuntimeError("Missing native Launcher title")
+        for expected in ("Launcher v2.0",
+                         "Проверить все обновления", "Дополнительные инструменты",
+                         "Запустить AI Race Engineer"):
+            if not any(expected in item for item in text_items):
+                raise RuntimeError("Launcher 2.0 UI missing: " + expected)
+        if shell.tools_open or len(shell.action_regions) != 3:
+            raise RuntimeError("Unexpected initial drawer state")
+        shell._hit(520, 555)()
+        root.update_idletasks()
+        if any(map(int, root.resizable())):
+            raise RuntimeError("Launcher must have a fixed-size native frame")
+        if not shell.tools_open or len(shell.action_regions) < 9:
+            raise RuntimeError("Launcher 2.0 tools drawer not wired")
+        screenshot = os.environ.get("ARE_LAUNCHER_V2_SCREENSHOT")
+        if screenshot:
+            target = pathlib.Path(screenshot)
+            runner = os.environ.get("RUNNER_TEMP")
+            if os.environ.get("GITHUB_ACTIONS") != "true" or not runner:
+                raise RuntimeError("Launcher UI screenshot is permitted only in isolated CI")
+            try:
+                target.resolve().relative_to(pathlib.Path(runner).resolve())
+            except ValueError as exc:
+                raise RuntimeError("Launcher UI screenshot escaped runner temp") from exc
+            # Capture the actual compiled UI rather than comparing source
+            # strings to the approved visual design. No user files are opened.
+            root.deiconify()
+            shell._toggle_tools()  # primary approved reference is collapsed
+            root.update()
+            from PIL import ImageGrab
+            import time
+            time.sleep(0.12)
+            # First Configure schedules a scaled redraw via root.after(40).
+            # Finish it *before* the visual screenshot, otherwise the
+            # screenshot only captures the stale 760px pre-layout drawing.
+            root.update()
+            shell._draw()
+            root.update_idletasks()
+            left, top = root.winfo_rootx(), root.winfo_rooty()
+            width, height = root.winfo_width(), root.winfo_height()
+            ImageGrab.grab(bbox=(left, top, left+width, top+height)).save(target)
+            if not target.is_file() or target.stat().st_size < 10000:
+                raise RuntimeError("Frozen visual screenshot missing or implausibly small")
+        print("LAUNCHER_200_FROZEN_UI_PASS")
+    finally:
+        root.destroy()
+
+
 def _probe_frozen_launcher_ui():
     """Real Windows/Tk integration gate. Never reads or modifies user Data.
 
@@ -410,6 +536,35 @@ def _probe_frozen_launcher_ui():
 
 def main():
     args=sys.argv[1:]
+    if args == ['--probe-transition-identity']:
+        if _launcher_183_identity() != "1.8.5":
+            raise RuntimeError("Missing embedded Launcher 1.8.5 identity")
+        return
+    if args == ['--install-transition']:
+        if _launcher_183_identity() != "1.8.5":
+            raise RuntimeError("The transition command requires Launcher 1.8.5")
+        from launcher_binary_update import activate_desktop_shortcut, healthcheck
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            if messagebox.askyesno(
+                "AI Race Launcher 1.8.5",
+                "Переключить ярлык на переходную версию 1.8.5? "
+                "Предыдущий ярлык будет сохранён.",
+                parent=root,
+            ):
+                healthcheck(sys.executable)
+                activate_desktop_shortcut(sys.executable)
+                messagebox.showinfo("AI Race Launcher 1.8.5", "Ярлык обновлён.", parent=root)
+        finally:
+            root.destroy()
+        return
+    if args==['--probe-frozen-signed-manager-v2']:
+        _probe_frozen_launcher_signed_manager_v2()
+        return
+    if args==['--probe-frozen-launcher-ui-v2']:
+        _probe_frozen_launcher_ui_v2()
+        return
     if args==['--probe-frozen-launcher-ui']:
         _probe_frozen_launcher_ui()
         return
@@ -451,6 +606,8 @@ def main():
     if not (BASE/'manager.py').is_file() or not (BASE/'active-version.txt').is_file():
         _bootstrap()
     _repair_legacy_manager()
+    if _launcher_183_identity() == '2.0.0':
+        return _run_manager_v2()
     _spawn_launcher_update_check()
     return _run_manager([])
 
@@ -463,7 +620,9 @@ if __name__=='__main__':
         # messagebox on failure can block Start-Process -Wait indefinitely.
         # Fail closed with status 1, preserving the real exception in the
         # explicit test output file only when authorized by the environment.
-        if (any(x in sys.argv for x in ('--probe-frozen-launcher-ui',
+        if (any(x in sys.argv for x in ('--probe-frozen-signed-manager-v2',
+                '--probe-frozen-launcher-ui-v2',
+                '--probe-frozen-launcher-ui',
                 '--probe-frozen-launcher-identity',
                 '--healthcheck','--manager-healthcheck',
                 '--probe-startup-imports','--probe-host','--probe-ui',

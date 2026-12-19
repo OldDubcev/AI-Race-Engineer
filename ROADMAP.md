@@ -4,7 +4,7 @@
 
 > **Launcher 1.8.3 — релиз опубликован 16.12.2026:** [официальный signed Windows Release](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v1.8.3). Включены отдельное самообновление и кнопка ручной проверки, корректная версия frozen EXE, хранение текущей + предыдущей **управляемых** копий Launcher. GitHub Actions подписал полный пакет Ed25519 и проверил его на Windows вместе с настоящим ARE 0.9.0. Внешние ZIP папки не удаляются, никакого изменения записей/профилей/архива приложения. Первоначальный переход с 1.8.2 — ручное скачивание полного ZIP.
 
-> **Launcher 2.0** проходит отдельную разработку и приёмку. До выпуска нужно проверить подписанное самообновление **1.8.4 → 2.0**, ярлык, откат и новый интерфейс на Windows. [Редизайн #127](https://github.com/OldDubcev/AI-Race-Engineer/issues/127) · [Самообновление #23](https://github.com/OldDubcev/AI-Race-Engineer/issues/23)
+> **Launcher 2.0** вошёл в `main` и проходит отдельную приёмку. До выпуска нужно проверить подписанное обновление, ярлык, откат и новый интерфейс на Windows. [Редизайн #127](https://github.com/OldDubcev/AI-Race-Engineer/issues/127) · [Самообновление #23](https://github.com/OldDubcev/AI-Race-Engineer/issues/23)
 
 > **Launcher #14 maintenance:** проверить все дочерние процессы (gh, PowerShell, app, worker, selftest, relaunch) с `CREATE_NO_WINDOW`, а затем real Windows process trace на новой версии Launcher. [Документ и QA](docs/ARE_091_LAUNCHER_CONSOLE_WORKERS.md).
 

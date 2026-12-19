@@ -2,7 +2,7 @@
 
 > **ARE 0.9.1 в разработке.** В `main` вошли правки навигации, имени инженера, быстрой перемотки Replay и папки данных. В работе точность журнала Replay. Перед выпуском нужны проверка эталонной записи Bahrain, проверка чистой установки и существующих профилей, Windows-приёмка и проверка подписанного обновления и отката. [Трекер 0.9.1](https://github.com/OldDubcev/AI-Race-Engineer/issues/117) · [Актуальные проверки](docs/ARE_091_BUG_TRIAGE_20261216.md#состояние-подготовки-19122026)
 
-> **Launcher 2.0** разрабатывается отдельно. Для выпуска нужны визуальная приёмка на Windows и проверка подписанного самообновления с 1.8.4, восстановления ярлыка и отката. [Draft PR #138](https://github.com/OldDubcev/AI-Race-Engineer/pull/138) · [Самообновление Launcher](https://github.com/OldDubcev/AI-Race-Engineer/issues/23)
+> **Launcher 2.0** вошёл в `main` как отдельный кандидат. В нём новый интерфейс и общая проверка обновлений приложения и Launcher. Для выпуска нужны визуальная приёмка на Windows и сквозная проверка подписанного обновления, ярлыка и отката. [PR #138](https://github.com/OldDubcev/AI-Race-Engineer/pull/138) · [Спецификация](docs/LAUNCHER_200_REDESIGN.md) · [Самообновление Launcher](https://github.com/OldDubcev/AI-Race-Engineer/issues/23)
 
 > **ARE 0.9.1 · единая папка данных на чистой установке:** [BUGARE #120](https://github.com/OldDubcev/AI-Race-Engineer/issues/120) — Launcher и приложение используют `%LOCALAPPDATA%\AI Race Engineer` (профили/гонки в `Data`). Уже существующие данные 0.9.0 в старой `AI Race Engineer 0.9\AI Race Engineer\Data` остаются на месте и не мигрируются автоматически. [Контракт хранения и приёмка](docs/ARE_091_LOCALAPPDATA_ROOT.md). Релиз 0.9.1 ещё не опубликован.
 

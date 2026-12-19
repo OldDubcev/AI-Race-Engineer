@@ -17,13 +17,13 @@ VERSION = "1.8.4"
 META = ROOT / "release" / "launcher-184.json"
 
 
-def command():
+def command(*, version=VERSION, meta_path=META, output=OUT):
     if os.name != "nt":
         raise RuntimeError("Launcher must be frozen on Windows")
-    meta = json.loads(META.read_text(encoding="utf-8"))
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
     if (meta.get("schema") != "ARE-LAUNCHER-184-v1"
-            or meta.get("launcher_version") != VERSION
-            or meta.get("launcher_tag") != "launcher-v" + VERSION
+            or meta.get("launcher_version") != version
+            or meta.get("launcher_tag") != "launcher-v" + version
             or meta.get("self_update_manifest") != "launcher-release.json"
             or meta.get("type") != "launcher-binary-only"
             or meta.get("signed_app_assets_unchanged") is not True):
@@ -32,22 +32,22 @@ def command():
     verify_race_visuals(ROOT)
     argv = launcher_182_command()
     version_file = build_version_file(
-        OUT / "resources", product="AI Race Engineer",
+        output / "resources", product="AI Race Engineer",
         description="AI Race Launcher",
-        original_filename="AI Race Launcher.exe", version=VERSION,
+        original_filename="AI Race Launcher.exe", version=version,
     )
     for name, value in (
         ("--version-file", version_file),
-        ("--distpath", OUT / "dist"),
-        ("--workpath", OUT / "build"),
-        ("--specpath", OUT / "spec"),
+        ("--distpath", output / "dist"),
+        ("--workpath", output / "build"),
+        ("--specpath", output / "spec"),
     ):
         argv[argv.index(name) + 1] = str(value)
     # The binary updater must ship inside the frozen EXE. App release bundles
     # are independently signed and are not changed by this builder.
     argv[-1:-1] = [
         "--hidden-import", "launcher_binary_update",
-        "--add-data", str(META) + os.pathsep + "bootstrap",
+        "--add-data", str(meta_path) + os.pathsep + "bootstrap",
     ]
     return argv
 

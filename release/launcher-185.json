@@ -1,0 +1,8 @@
+{
+  "schema": "ARE-LAUNCHER-184-v1",
+  "launcher_version": "1.8.5",
+  "launcher_tag": "launcher-v1.8.5",
+  "type": "launcher-binary-only",
+  "signed_app_assets_unchanged": true,
+  "self_update_manifest": "launcher-release.json"
+}
