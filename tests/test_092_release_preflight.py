@@ -31,7 +31,7 @@ class ARE092ReleaseTests(unittest.TestCase):
                 data = release_member_bytes(ROOT, member)
                 self.assertEqual(hashlib.sha256(data).hexdigest(),
                                  manifest["sha256"][member])
-                self.assertTrue(data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+                self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
         for name in ("live_engineer_feed.py", "verified_facts.py",
                      "measured_race_status.py", "ui/live_engineer_screen.py"):
             self.assertIn(name, manifest["sha256"])
