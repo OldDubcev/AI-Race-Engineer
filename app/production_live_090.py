@@ -5,7 +5,11 @@ v0.8.4 ProfileStore/replay.Archive via RecordingSink090. Host owns this
 session and MUST stop it before switching profiles or closing Archive.
 The isolated preview constructs LiveTelemetryService090 without this sink.
 """
+import math
+import time
+
 from live_service_090 import LiveTelemetryService090
+from verified_facts import from_live_snapshot
 from recording_sink_090 import RecordingSink090
 from replay import Archive
 
@@ -76,6 +80,37 @@ class ProductionLive090:
         if self._closed or self.receiver is None:
             raise RuntimeError("LIVE not available")
         return self.receiver.latest()
+
+    def latest_facts(self):
+        """Read-only, bounded G4 view of the existing LIVE snapshot.
+
+        Does not bind a second UDP socket, write SQLite, or alter the recorder.
+        A changed profile, stopped receiver or stale packet fails closed.
+        """
+        if self._closed or self.receiver is None or getattr(self.context, "_failed", False):
+            return ()
+        if getattr(self.context, "_closed", False):
+            return ()
+        identity = self.context.identity
+        profile_id = getattr(identity, "profile_id", None)
+        if not profile_id:
+            return ()
+        active = self.context.store.active()
+        if active is None or active.profile_id != profile_id:
+            return ()
+        snapshot = self.receiver.latest()
+        if (snapshot.status != "LIVE" or not snapshot.session_uid
+                or snapshot.player_car_index is None
+                or snapshot.age_seconds is None
+                or not math.isfinite(snapshot.age_seconds)
+                or not isinstance(getattr(snapshot, "data_ages", None), dict)):
+            return ()
+        now = time.monotonic()
+        key = (f"{snapshot.session_uid}:"
+               f"{snapshot.player_car_index}:{snapshot.generation}")
+        return from_live_snapshot(
+            snapshot, session_key=key, profile_key=str(profile_id),
+            observed_at=now - snapshot.age_seconds, now=now)
 
     @property
     def error(self):

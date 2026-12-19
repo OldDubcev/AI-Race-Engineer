@@ -146,6 +146,7 @@ class LiveSnapshot090:
     packet_rate: float
     age_seconds: float | None
     generation: int
+    data_ages: dict | None = None  # per-channel monotonic seconds, for G4 only
 
 
 class LiveAccumulator090:
@@ -210,11 +211,12 @@ class LiveAccumulator090:
         if name != "LIVE":
             # Never keep displaying yesterday's fuel / another pilot's
             # peloton after UDP disconnect.
-            own, field = {}, {}
+            own, field, own_ages = {}, {}, {}
         else:
             own = {key: deepcopy(value)
                    for key, value in self.data.items()
                    if 0 <= now-self.data_at[key] < self.field_ttl}
+            own_ages = {key: now - self.data_at[key] for key in own}
             field = {key: deepcopy(value)
                      for key, value in self.field.items()
                      if 0 <= now-self.field_at[key] < (
@@ -225,4 +227,4 @@ class LiveAccumulator090:
             data=own, field=field,
             packet_rate=status.get("rate", 0.0),
             age_seconds=status.get("age"),
-            generation=self.generation)
+            generation=self.generation, data_ages=own_ages)

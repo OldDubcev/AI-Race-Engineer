@@ -62,8 +62,22 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
     if not isinstance(data, dict):
         return ()
     facts = []
+    # Real LIVE snapshots expose the monotonic age of each scalar field.
+    # The latest UDP packet may be a different packet family (lap/status),
+    # so its global age must never freshen an older throttle or brake sample.
+    data_ages = getattr(snapshot, "data_ages", None)
+    if data_ages is not None and not isinstance(data_ages, dict):
+        return ()
     for channel, unit in SCALAR_UNITS.items():
         value = data.get(channel)
+        channel_age = age
+        if data_ages is not None:
+            channel_age = data_ages.get(channel)
+            if (not isinstance(channel_age, (int, float))
+                    or isinstance(channel_age, bool)
+                    or not math.isfinite(channel_age)
+                    or channel_age < 0 or channel_age > max_age_seconds):
+                continue
         if (not isinstance(value, (int, float)) or isinstance(value, bool)
                 or not math.isfinite(value)):
             continue
@@ -74,6 +88,6 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         facts.append(VerifiedFact(
             channel=channel, value=float(value), unit=unit, source="LIVE",
             session_key=session_key, profile_key=profile_key,
-            observed_at=float(observed_at), age_seconds=float(age),
+            observed_at=float(now - channel_age), age_seconds=float(channel_age),
             provenance="validated-live-snapshot"))
     return tuple(facts)
