@@ -102,7 +102,8 @@ class ProductionLive090:
         if (snapshot.status != "LIVE" or not snapshot.session_uid
                 or snapshot.player_car_index is None
                 or snapshot.age_seconds is None
-                or not math.isfinite(snapshot.age_seconds)):
+                or not math.isfinite(snapshot.age_seconds)
+                or not isinstance(getattr(snapshot, "data_ages", None), dict)):
             return ()
         now = time.monotonic()
         key = (f"{snapshot.session_uid}:"
