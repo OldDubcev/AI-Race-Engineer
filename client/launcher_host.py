@@ -266,6 +266,7 @@ def _launcher_183_identity():
     # from a mutable installed signed manager or from an arbitrary Data file.
     for version, schema, filename in (
         ("2.0.0", "ARE-LAUNCHER-200-v1", "launcher-200.json"),
+        ("1.8.5", "ARE-LAUNCHER-184-v1", "launcher-185.json"),
         ("1.8.4", "ARE-LAUNCHER-184-v1", "launcher-184.json"),
         ("1.8.3", "ARE-LAUNCHER-183-v1", "launcher-183.json"),
     ):
@@ -423,8 +424,11 @@ def _probe_frozen_launcher_signed_manager_v2():
             )
             root.update_idletasks()
             shell._draw()
-            if len(shell.action_regions) < 5:
-                raise RuntimeError("Signed manager launcher 2.0 actions not ready")
+            if shell.tools_open or len(shell.action_regions) != 3:
+                raise RuntimeError("Signed manager launcher 2.0 main actions not ready")
+            shell._hit(520, 555)()
+            if not shell.tools_open or len(shell.action_regions) != 11:
+                raise RuntimeError("Signed manager launcher 2.0 tools not ready")
             print("LAUNCHER_200_SIGNED_ARE_090_UI_PASS")
         finally:
             root.destroy()
@@ -532,6 +536,29 @@ def _probe_frozen_launcher_ui():
 
 def main():
     args=sys.argv[1:]
+    if args == ['--probe-transition-identity']:
+        if _launcher_183_identity() != "1.8.5":
+            raise RuntimeError("Missing embedded Launcher 1.8.5 identity")
+        return
+    if args == ['--install-transition']:
+        if _launcher_183_identity() != "1.8.5":
+            raise RuntimeError("The transition command requires Launcher 1.8.5")
+        from launcher_binary_update import activate_desktop_shortcut, healthcheck
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            if messagebox.askyesno(
+                "AI Race Launcher 1.8.5",
+                "Переключить ярлык на переходную версию 1.8.5? "
+                "Предыдущий ярлык будет сохранён.",
+                parent=root,
+            ):
+                healthcheck(sys.executable)
+                activate_desktop_shortcut(sys.executable)
+                messagebox.showinfo("AI Race Launcher 1.8.5", "Ярлык обновлён.", parent=root)
+        finally:
+            root.destroy()
+        return
     if args==['--probe-frozen-signed-manager-v2']:
         _probe_frozen_launcher_signed_manager_v2()
         return

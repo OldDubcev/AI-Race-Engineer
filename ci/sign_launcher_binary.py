@@ -55,6 +55,7 @@ def main():
     metadata = {
         "1.8.3": "launcher-183.json",
         "1.8.4": "launcher-184.json",
+        "1.8.5": "launcher-185.json",
         "2.0.0": "launcher-200.json",
     }
     if version not in metadata:

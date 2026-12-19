@@ -1,4 +1,4 @@
-"""Verify the signed 2.0 package with the published 1.8.4 updater code."""
+"""Exercise the signed transition with real Windows shortcut activation."""
 import json
 import os
 from pathlib import Path
@@ -6,10 +6,12 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path("previous/client").resolve()))
+from runpy import run_path
+
+sys.path.insert(0, str(Path("client").resolve()))
 from launcher_binary_update import (
     MANIFEST_NAME, REPOSITORY, activate_desktop_shortcut, archive_name, embedded_trust, healthcheck,
-    prepare_user_update, stage_runtime, verify_manifest,
+    prepare_user_update, release_manifest_name, stage_runtime, verify_manifest,
 )
 
 
@@ -22,17 +24,26 @@ def main():
         (old_package / MANIFEST_NAME).read_bytes(), embedded_trust(key), "launcher-v1.8.4"
     )
     tag = "launcher-v2.0.0"
-    names = (MANIFEST_NAME, archive_name("2.0.0"))
+    names = (release_manifest_name(tag), archive_name("2.0.0"))
     assets = {
         f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}": Path("package") / name
         for name in names
     }
-    release_index = json.dumps([{
+    release = {
         "tag_name": tag,
         "draft": False,
         "prerelease": False,
         "assets": [{"name": path.name, "browser_download_url": url} for url, path in assets.items()],
-    }]).encode()
+    }
+    release_index = json.dumps([release]).encode()
+    old_updater = run_path("previous/client/launcher_binary_update.py")
+    if old_updater["pick_newer_release"]("1.8.4", [release]) is not None:
+        raise RuntimeError("Published 1.8.4 would offer a direct update")
+    bridge_archive = Path("transition") / archive_name("1.8.5")
+    bridge_manifest = verify_manifest(
+        (bridge_archive.parent / MANIFEST_NAME).read_bytes(),
+        embedded_trust(key), "launcher-v1.8.5",
+    )
 
     def fetch(url, maximum):
         if url == f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=50":
@@ -59,25 +70,30 @@ def main():
         shortcut = desktop / "AI Race Engineer.lnk"
         if shortcut.exists():
             raise RuntimeError("The isolated runner already has an ARE desktop shortcut")
-        # Existing 1.8.4 installations have a shortcut. Set it up using the
-        # current helper, then exercise the historical updater unmodified.
-        current_source = Path("client/launcher_binary_update.py").resolve()
-        from runpy import run_path
-        run_path(str(current_source))["activate_desktop_shortcut"](old_exe)
+        activate_desktop_shortcut(old_exe)
         previous_shortcut = shortcut.read_bytes()
+        bridge_exe = stage_runtime(bridge_manifest, bridge_archive, runtime)
+        subprocess.run([str(bridge_exe), "--probe-transition-identity"], check=True, timeout=45)
+        activate_desktop_shortcut(bridge_exe)
+        bridge_shortcut = shortcut.read_bytes()
+        bridge_backup = bridge_exe.parent.parent / "previous-desktop-shortcut.lnk"
+        if bridge_backup.read_bytes() != previous_shortcut:
+            raise RuntimeError("Transition did not preserve the 1.8.4 shortcut")
         outcome = prepare_user_update(
-            "1.8.4", key, runtime, fetcher=fetch,
+            "1.8.5", key, runtime, fetcher=fetch,
             confirm=lambda version, notes: version == "2.0.0",
             shortcut_switch=activate_desktop_shortcut,
         )
         backup = runtime / "launcher-v2.0.0" / "previous-desktop-shortcut.lnk"
-        if outcome != "updated" or backup.read_bytes() != previous_shortcut:
-            raise RuntimeError("The updater did not activate 2.0.0 and preserve the old shortcut")
+        if outcome != "updated" or backup.read_bytes() != bridge_shortcut:
+            raise RuntimeError("The updater did not activate 2.0.0 and preserve the 1.8.5 shortcut")
         backup.replace(shortcut)
+        healthcheck(bridge_exe)
+        bridge_backup.replace(shortcut)
         healthcheck(old_exe)
         if recording.read_bytes() != b"synthetic recording":
             raise RuntimeError("Update changed the synthetic recording")
-        print("Signed 1.8.4 to 2.0.0 update and 1.8.4 rollback runtime passed")
+        print("Signed 1.8.4 to 1.8.5 to 2.0.0 upgrade and both rollbacks passed")
 
 
 if __name__ == "__main__":

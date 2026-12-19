@@ -37,6 +37,10 @@ Run the EXE with --healthcheck and --probe-frozen-launcher-ui-v2 for isolated ch
 The probe uses simulated version data. Repeat signed application and DPI checks before release.
 
 The published 1.8.4 updater stages a Windows shortcut with a filename ending in
-`.lnk.new`. WScript.Shell rejects that filename. The 2.0 source uses `.new.lnk`.
-The stable release workflow exercises the published updater's actual shortcut activation
-on the Windows runner and requires both activation and rollback to pass before publishing.
+`.lnk.new`. WScript.Shell rejects that filename. The manual, signed 1.8.5 bridge
+uses `.new.lnk` and backs up the old shortcut before switching targets.
+The 2.0 release uses `launcher-release-200.json` so 1.8.4 skips the direct
+upgrade. The signed manifest's schema and verification stay the same.
+The release workflow stages all three signed Windows packages, checks both
+shortcut changes, restores both backups and checks the retained launchers
+and synthetic data before publishing either new package.

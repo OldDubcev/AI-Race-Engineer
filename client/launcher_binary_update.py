@@ -126,7 +126,8 @@ def release_assets(release):
         raise LauncherUpdateError("Неверный тег выпуска Launcher")
     version = tag.removeprefix("launcher-v")
     parse_version(version)
-    names = {MANIFEST_NAME, archive_name(version)}
+    manifest_name = release_manifest_name(tag)
+    names = {manifest_name, archive_name(version)}
     assets = release.get("assets")
     if not isinstance(assets, list) or len(assets) > 40:
         raise LauncherUpdateError("Список файлов выпуска недоступен")
@@ -216,11 +217,17 @@ def read_limited(url, maximum, opener=None, timeout=8):
 
 def verified_candidate(release, trusted_keys, reader=read_limited):
     tag, assets = release_assets(release)
-    manifest = reader(assets[MANIFEST_NAME], MAX_MANIFEST)
+    manifest = reader(assets[release_manifest_name(tag)], MAX_MANIFEST)
     signed = verify_manifest(manifest, trusted_keys, tag)
     if release.get("draft") or release.get("prerelease"):
         raise LauncherUpdateError("Недопустимый канал обновлений Launcher")
     return signed, assets[signed["filename"]]
+
+
+def release_manifest_name(tag):
+    # Published 1.8.4 only recognises the original filename and would fail
+    # after staging 2.0. Make this one release discoverable to the fixed updater.
+    return "launcher-release-200.json" if tag == "launcher-v2.0.0" else MANIFEST_NAME
 
 
 def download_verified(signed, url, destination, reader=read_limited):

@@ -100,7 +100,7 @@ class FrozenIdentity184Tests(unittest.TestCase):
         source = (ROOT / "ci" / "build_windows_launcher_184.py").read_text(encoding="utf-8")
         self.assertIn('VERSION = "1.8.4"', source)
         self.assertIn('META = ROOT / "release" / "launcher-184.json"', source)
-        self.assertIn('str(META) + os.pathsep + "bootstrap"', source)
+        self.assertIn('str(meta_path) + os.pathsep + "bootstrap"', source)
         self.assertNotIn('"bootstrap/launcher-184.json"', source)
         self.assertIn('launcher_binary_update', source)
         metadata = json.loads((ROOT / "release" / "launcher-184.json").read_text("utf-8"))
