@@ -24,6 +24,8 @@ def parse_args(argv=None):
                    help="Verify packaged entrypoint without accessing Data")
     p.add_argument("--loopback",action="store_true",
                    help="QA synthetic UDP on 127.0.0.1 only")
+    p.add_argument("--analytics-demo", action="store_true",
+                   help="Run the 24-second LIVE ANALYTICS demo on loopback only")
     p.add_argument("--ci-smoke",action="store_true",
                    help="CI only: create a disposable test pilot without dialogs")
     args=p.parse_args(argv)
@@ -45,11 +47,17 @@ def main(argv=None):
     destination.mkdir(parents=True,exist_ok=True)
     # Force absolute QA path and bypass all CLI user-provided data override.
     from entrypoint_090 import run
+    demo = None
+    if args.analytics_demo:
+        from analytics_demo import start_demo
+        demo = start_demo
+        args.loopback = True
     flags=["--g1-acceptance","--data-root",str(destination),
            "--g2-live","--bind",
            "127.0.0.1" if args.loopback else "0.0.0.0",
            "--port","20777"]
-    return run(flags,qa_controls=True,qa_auto_profile=args.ci_smoke)
+    return run(flags,qa_controls=True,qa_auto_profile=args.ci_smoke,
+               qa_on_live_ready=demo)
 
 
 if __name__=="__main__":

@@ -39,6 +39,8 @@ def main():
     exe=OUT/"dist"/NAME/(NAME+".exe")
     if not exe.is_file():
         raise FileNotFoundError("G3 QA unsigned exe is missing")
+    (exe.parent / "LIVE ANALYTICS DEMO.cmd").write_bytes(
+        (f'@echo off\r\nstart "" "%~dp0{exe.name}" --analytics-demo\r\n').encode("ascii"))
     print("G3_QA_UNSIGNED_WINDOWS_EXE:",exe,flush=True)
 
 if __name__=="__main__":

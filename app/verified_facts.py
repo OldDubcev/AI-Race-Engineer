@@ -1,4 +1,4 @@
-"""G4 read-only verified telemetry fact boundary (not wired to LIVE yet).
+"""G4 read-only verified telemetry fact boundary (per-channel freshness).
 
 This module performs no UDP, SQLite, Tk, network or filesystem access.
 Facts may only be emitted from a current, explicitly owned LIVE snapshot.
@@ -84,6 +84,15 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         if (not isinstance(value, (int, float)) or isinstance(value, bool)
                 or not math.isfinite(value)):
             continue
+        if channel == "ers":
+            # Never guess from magnitude. 1% and a full store (1.0) overlap.
+            unit_in = getattr(snapshot, "ers_unit", "fraction")
+            if unit_in == "percent":
+                if not 0 <= value <= 100:
+                    continue
+                value = value / 100.0
+            elif unit_in != "fraction":
+                continue
         if channel in ("throttle", "brake", "ers") and not 0 <= value <= 1:
             continue
         if channel in ("speed", "rpm", "lap", "position", "fuel", "age") and value < 0:

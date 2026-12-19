@@ -53,7 +53,8 @@ def parse_args(argv=None):
     return args
 
 
-def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=False):
+def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=False,
+        qa_on_live_ready=None):
     """One Tk owner, one ProfileStore, one host; no UDP listener in G1."""
     args = parse_args(argv)
     # Legacy storage.py eagerly creates ROOT/recordings on import. Route ALL
@@ -137,6 +138,8 @@ def run(argv=None, *, root_factory=tk.Tk, qa_controls=False, qa_auto_profile=Fal
             host.start_live(host=args.bind, port=args.port,
                             completed_only=qa_controls)
             root.title("ARE v0.9.0-dev · G3 QA · LIVE/REPLAY · НЕ РЕЛИЗ")
+            if qa_controls and args.bind == "127.0.0.1" and qa_on_live_ready:
+                qa_on_live_ready(host)
         root.deiconify()
         root.mainloop()
         return 0

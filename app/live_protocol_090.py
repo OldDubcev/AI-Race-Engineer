@@ -138,6 +138,9 @@ def decode_packet(packet):
 
 @dataclass(frozen=True)
 class LiveSnapshot090:
+    # Packet 7 and LIVE RACE use percent, including readings below 1%.
+    ers_unit = "percent"
+
     status: str
     session_uid: str | None
     player_car_index: int | None
