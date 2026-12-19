@@ -64,6 +64,7 @@ def command():
         "--hidden-import", "launcher_v2_bridge",
         "--hidden-import", "PIL.ImageTk",
         "--add-data", str(META) + os.pathsep + "bootstrap",
+        "--add-data", str(ROOT / "assets/branding/are-window-icon.ico") + os.pathsep + "assets/branding",
         "--add-data", str(ART) + os.pathsep + "assets/launcher2",
         "--add-data", str(ICONS) + os.pathsep + "assets/launcher2",
     ]

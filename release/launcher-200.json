@@ -11,7 +11,7 @@
   "self_update_manifest": "launcher-release.json",
   "product_scope": "redesign-only-existing-update-backends",
   "design_approved": "ARE dark racing launcher mockup 2026-12-17",
-  "visuals_archive_sha256": "427ff0a35cf6f860f4b64a841c59c466393b9d7e4d1de245f8654811759c6a06",
+  "visuals_archive_sha256": "57261cb2c549834d838c1ec8ce4a5ca7efe65c3566e4d8f8bb61664c7ece30bc",
   "issue": 127,
-  "icons_sprite_sha256": "48bca66629b3edd71b573eb33864a1ffefba0d7f173f527690ccbdb9b75543d6"
+  "icons_sprite_sha256": "884a0001f1c1be8e3caeecf8d49caad51e3f57891f93f7f968a95b3d6cf5a80a"
 }

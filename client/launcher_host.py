@@ -451,12 +451,19 @@ def _probe_frozen_launcher_ui_v2():
         text_items = [shell.canvas.itemcget(item, "text")
                       for item in shell.canvas.find_all()
                       if shell.canvas.type(item) == "text"]
-        for expected in ("AI Race Engineer — Launcher", "Launcher v2.0",
+        if root.title() != "AI Race Engineer — Launcher":
+            raise RuntimeError("Missing native Launcher title")
+        for expected in ("Launcher v2.0",
                          "Проверить все обновления", "Дополнительные инструменты",
                          "Запустить AI Race Engineer"):
             if not any(expected in item for item in text_items):
                 raise RuntimeError("Launcher 2.0 UI missing: " + expected)
-        shell._toggle_tools()
+        if shell.tools_open or len(shell.action_regions) != 3:
+            raise RuntimeError("Unexpected initial drawer state")
+        shell._hit(520, 555)()
+        root.update_idletasks()
+        if any(map(int, root.resizable())):
+            raise RuntimeError("Launcher must have a fixed-size native frame")
         if not shell.tools_open or len(shell.action_regions) < 9:
             raise RuntimeError("Launcher 2.0 tools drawer not wired")
         screenshot = os.environ.get("ARE_LAUNCHER_V2_SCREENSHOT")

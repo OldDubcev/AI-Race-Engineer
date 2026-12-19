@@ -7,6 +7,7 @@ untouched. Network/update work runs outside Tk's event loop.
 from __future__ import annotations
 
 import pathlib
+import math
 import io
 import zipfile
 import queue
@@ -21,16 +22,39 @@ from PIL import Image, ImageTk
 
 CANVAS_WIDTH = 1040
 COLORS = {
-    "bg": "#080f1e", "header": "#0c1423", "panel": "#111d31",
-    "panel_light": "#172943", "border": "#304967",
+    "bg": "#020b19", "header": "#0c1423", "panel": "#0b192c",
+    "panel_light": "#13263e", "border": "#304967",
     "white": "#f5f8ff", "muted": "#aebdd2", "blue": "#126af4",
     "bright": "#1689ff", "green": "#4cef91", "amber": "#ffc46b",
     "red": "#ff738a",
 }
-EXPECTED_ASSETS = ("logo_are.png", "flag_art.webp", "circuit_art.webp")
-ICON_ORDER = ("play","refresh","check","settings","wrench","archive",
-              "diagnostics","journal","restore","export","promote",
-              "archived","shortcut")
+EXPECTED_ASSETS = ("logo_are.png", "hero.png", "legacy_icons.png")
+ICON_ORDER = ("play", "refresh", "check", "wrench", "archive",
+              "diagnostics", "journal", "restore", "export", "shortcut")
+
+
+def work_area(root):
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes.wintypes import RECT
+        rect = RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right, rect.bottom
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
+
+def window_sizes(width, height):
+    # Reserve room for the native frame and taskbar-free margins.
+    available = max(1, height - 60)
+    scale = min(1.0, (width - 20) / CANVAS_WIDTH, max(.73, available / 660))
+    fixed_width = math.floor(CANVAS_WIDTH * scale)
+    return (fixed_width, min(available, math.ceil(660 * fixed_width / CANVAS_WIDTH)),
+            min(available, math.ceil(900 * fixed_width / CANVAS_WIDTH)))
+
+
+def layout_scale(width, height):
+    # Both drawer states share the same scale. Short windows can scroll.
+    return min(1.0, width / CANVAS_WIDTH, max(.73, height / 660))
 
 
 @dataclass(frozen=True)
@@ -74,7 +98,7 @@ def asset_paths(resource_root: pathlib.Path):
     if not icons.is_file():
         raise RuntimeError("Launcher 2.0: отсутствует пакет оригинальных иконок")
     with Image.open(icons) as sprite:
-        if sprite.size != (192,192):
+        if sprite.size != (1254, 1254):
             raise RuntimeError("Launcher 2.0: повреждён атлас иконок")
         sprite.verify()
     if not archive.is_file():
@@ -83,7 +107,7 @@ def asset_paths(resource_root: pathlib.Path):
         with zipfile.ZipFile(archive) as package:
             if set(package.namelist()) != set(EXPECTED_ASSETS):
                 raise ValueError("incomplete image asset package")
-            if any(not package.getinfo(name).file_size <= 160000
+            if any(not package.getinfo(name).file_size <= 3000000
                    for name in EXPECTED_ASSETS):
                 raise ValueError("oversized graphics")
             for name in EXPECTED_ASSETS:
@@ -110,6 +134,8 @@ class LauncherV2Window:
         self.resource_root = pathlib.Path(resource_root)
         self.assets = asset_paths(self.resource_root)
         self.icon_sheet = Image.open(self.resource_root / "launcher2" / "icons.png").convert("RGBA")
+        with zipfile.ZipFile(self.assets) as package:
+            self.shortcut_icon = Image.open(io.BytesIO(package.read("legacy_icons.png"))).crop((0,144,48,192))
         self.app = UpdateState()
         self.binary = UpdateState()
         self.busy = False
@@ -122,14 +148,16 @@ class LauncherV2Window:
         self.scale_factor = 1.0
         self.width = CANVAS_WIDTH
         self.root.title("AI Race Engineer — Launcher")
+        if sys.platform == "win32":
+            root.iconbitmap(str(self.resource_root / "branding" / "are-window-icon.ico"))
         self.root.configure(bg=COLORS["bg"])
-        self.root.minsize(760, 575)
-        # Native screen bounds first: 1024x768 CI desktop and high-DPI owner
-        # screens should not clip the UI into the Windows taskbar.
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        w = max(760, min(1080, sw - 34))
-        h = max(575, min(725, sh - 90))
-        self.root.geometry(f"{w}x{h}+{max(0,(sw-w)//2)}+0")
+        root.resizable(False, False)
+        left, top, right, bottom = work_area(root)
+        self.width, self.collapsed_height, self.expanded_height = window_sizes(
+            right-left, bottom-top)
+        x = left + (right-left-self.width)//2
+        y = top + max(0, (bottom-top-self.collapsed_height-32)//2)
+        root.geometry(f"{self.width}x{self.collapsed_height}+{x}+{y}")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.canvas = tk.Canvas(
             root, bg=COLORS["bg"], highlightthickness=0,
@@ -414,11 +442,11 @@ class LauncherV2Window:
 
     def _text(self, x, y, value, size=12, color=None, bold=False, anchor="center"):
         family = "Segoe UI Semibold" if bold else "Segoe UI"
-        self.canvas.create_text(
+        return self.canvas.create_text(
             self.offset_x + round(x * self.scale_factor),
             round(y * self.scale_factor),
             text=value, anchor=anchor, fill=color or COLORS["white"],
-            font=(family, max(8, round(size * self.scale_factor))),
+            font=(family, -max(10, round(size * 1.25 * self.scale_factor))),
         )
 
     def _image(self, key, x, y, width, height=None):
@@ -439,20 +467,31 @@ class LauncherV2Window:
     def _icon(self, name, x, y, size=28):
         if name not in ICON_ORDER:
             raise ValueError("Unknown graphic asset icon")
-        index = ICON_ORDER.index(name)
-        sx, sy = index%4*48, index//4*48
-        crop = self.icon_sheet.crop((sx,sy,sx+48,sy+48))
+        if name == "shortcut":
+            crop = self.shortcut_icon
+        else:
+            index = ICON_ORDER.index(name)
+            # Centres measured on the artist sheet, with padding around each glyph.
+            cx = (240, 626, 1014)[index % 3]
+            cy = (243, 620, 1004)[index // 3]
+            crop = self.icon_sheet.crop((cx-127, cy-127, cx+127, cy+127))
         target = max(8,round(size*self.scale_factor))
         photo = ImageTk.PhotoImage(crop.resize((target,target),Image.Resampling.LANCZOS))
         self.photos.append(photo)
         self.canvas.create_image(self.offset_x + round(x*self.scale_factor),
                                  round(y*self.scale_factor),image=photo,anchor="nw")
 
+    def _caption(self, x, y, text, size, icon, color=None):
+        # Centre the actual glyph run and icon as one unit at every DPI.
+        item = self._text(x+24, y, text, size=size, bold=True, color=color)
+        left = self.canvas.bbox(item)[0]
+        self._icon(icon, (left-self.offset_x)/self.scale_factor-48, y-17, 34)
+
     def _button(self, x0, y0, x1, y1, text, fn, primary=False):
         self._rect(x0,y0,x1,y1,
                    COLORS["blue"] if primary else COLORS["panel_light"],
                    COLORS["bright"] if primary else "#647eab",radius=17,width=2)
-        self._text((x0+x1)/2, (y0+y1)/2, text, size=20, bold=True)
+        self._caption((x0+x1)/2, (y0+y1)/2, text, 20, "play" if primary else "refresh")
         self.action_regions.append((x0,y0,x1,y1,fn))
 
     def _tool_tile(self,x,y,w,h,name,label,desc,icon):
@@ -463,7 +502,7 @@ class LauncherV2Window:
                    "current_notes":"journal"}.get(name,"wrench")
         self._icon(graphic,x+17,y+13,38)
         self._text(x+65,y+25,label,size=14,bold=True,anchor="w")
-        self._text(x+65,y+49,desc,size=10,color=COLORS["muted"],anchor="w")
+        self._text(x+65,y+47,desc,size=11,color=COLORS["muted"],anchor="w")
         self.action_regions.append((x,y,x+w,y+h,lambda n=name:self._tool(n)))
 
     def _status_chip(self,x,y,w,label,status):
@@ -475,7 +514,10 @@ class LauncherV2Window:
             self._icon("check",x+17,y+8,27)
         else:
             self._text(x+20,y+22,"◉",size=18,color=palette[status.state],anchor="w")
-        self._text(x+54,y+22,label + ": " + status.label,size=13,anchor="w")
+        item = self._text(x+54,y+22,label + ": " + status.label,size=13,anchor="w")
+        left, _, right, _ = self.canvas.bbox(item)
+        if right-left > (w-64)*self.scale_factor:
+            self.canvas.itemconfigure(item, font=("Segoe UI", -round(13*self.scale_factor)))
 
     def _draw(self):
         self._pending_draw = None
@@ -485,48 +527,42 @@ class LauncherV2Window:
         c.delete("all")
         self.action_regions.clear()
         self.photos.clear()
-        width = max(760, c.winfo_width())
-        self.scale_factor = max(.72, min(1.6, width / CANVAS_WIDTH))
+        width = self.width
+        height = c.winfo_height()
+        self.scale_factor = layout_scale(width, height)
         self.offset_x = max(0,(width-round(CANVAS_WIDTH*self.scale_factor))//2)
-        content_height = 937 if self.tools_open else 715
-        self.canvas.configure(scrollregion=(0,0,width,round(content_height*self.scale_factor)))
-        self._rect(0,0,1040,content_height,COLORS["bg"])
-        self._rect(0,0,1040,55,COLORS["header"])
-        self._image("logo_are.png", 22, 12, 100, 33)
-        self._text(129,29,"│  AI Race Engineer — Launcher",size=16,anchor="w")
-        self._icon("settings",948,12,32)
-        self._text(1007,29,"×",size=22,anchor="center")
-        self.action_regions.append((981,0,1040,55,self.close))
-        self.action_regions.append((943,0,981,55,self._toggle_tools))
-        self._image("flag_art.webp",0,55,265,210)
-        self._image("circuit_art.webp",793,75,247,206)
-        self._image("logo_are.png",383,74,274,92)
+        content_height = 900 if self.tools_open else 660
+        pixels = round(content_height*self.scale_factor)
+        self.offset_y = max(0, (height-pixels)//2)
+        c.configure(scrollregion=(0,0,width,max(height,pixels)))
+        self._image("hero.png",0,0,1040)
+        self._image("logo_are.png",348,29,344)
         version = self.bridge.current_app_version()
-        self._text(520,205,version,size=35,bold=True)
-        self._text(520,239,"Launcher v"+display_binary_version(self.bridge.current_launcher_version()),
+        self._text(520,171,version,size=35,bold=True)
+        self._text(520,208,"Launcher v"+display_binary_version(self.bridge.current_launcher_version()),
                    size=15,color=COLORS["muted"])
         status,color = overall_status(self.app,self.binary)
-        self._text(520,277,status,size=18,bold=True,color=color)
         if color == COLORS["green"]:
-            self._icon("check",285,260,30)
-        self._button(210,319,830,383,"Запустить AI Race Engineer",self.launch,primary=True)
-        self._icon("play",274,334,33)
+            self._caption(520, 250, status, 17, "check", color)
+        else:
+            self._text(520, 250, status, size=17, bold=True, color=color)
+        self._button(200,290,840,352,"Запустить AI Race Engineer",self.launch,primary=True)
         update_caption = ("Выполняется операция…" if self.busy else
                           "Установить доступные обновления"
                           if "available" in (self.app.state, self.binary.state) else
                           "Проверить все обновления")
-        self._button(210,404,830,464,update_caption,self.install_updates)
-        self._icon("refresh",274,418,32)
-        self._status_chip(210,483,295,"Приложение",self.app)
-        self._status_chip(535,483,295,"Launcher",self.binary)
-        self._rect(45,565,995,656 if not self.tools_open else 902,
+        self._button(200,370,840,428,update_caption,self.install_updates)
+        self._status_chip(210,448,300,"Приложение",self.app)
+        self._status_chip(530,448,300,"Launcher",self.binary)
+        self._rect(35,525,1005,607 if not self.tools_open else 837,
                    COLORS["panel"],COLORS["border"],radius=17)
-        self._icon("wrench",74,576,35)
-        self._text(130,594,"Дополнительные инструменты",size=20,bold=True,anchor="w")
-        self._text(130,626,"Архив версий  ·  Диагностика  ·  Журнал  ·  Восстановление",
+        self._icon("wrench",63,542,36)
+        self._text(120,557 if self.tools_open else 551,"Дополнительные инструменты",size=20,bold=True,anchor="w")
+        if not self.tools_open:
+            self._text(120,582,"Архив версий  ·  Диагностика  ·  Журнал  ·  Восстановление",
                    size=12,color=COLORS["muted"],anchor="w")
-        self._text(954,605,"⌃" if self.tools_open else "⌄",size=28)
-        self.action_regions.append((45,565,995,656,self._toggle_tools))
+        self._text(964,561,"⌃" if self.tools_open else "⌄",size=28)
+        self.action_regions.append((35,525,1005,587 if self.tools_open else 607,self._toggle_tools))
         if self.tools_open:
             cards = [
                 ("archive","Архив версий","Установка и управление","▤"),
@@ -539,19 +575,31 @@ class LauncherV2Window:
                 ("current_notes","История изменений","Основная версия ARE","▤"),
             ]
             for i,(code,label,desc,symbol) in enumerate(cards):
-                x=63+(i%3)*313; y=668+(i//3)*75
+                x=63+(i%3)*313; y=592+(i//3)*75
                 self._tool_tile(x,y,295,66,code,label,desc,symbol)
         self._text(520,content_height-27,"AI Race Engineer Launcher 2.0  •  Центр управления приложением",
                    size=11,color=COLORS["muted"])
+        c.move("all", 0, self.offset_y)
         self._hover(None)
 
     def _toggle_tools(self):
         self.tools_open = not self.tools_open
+        height = self.expanded_height if self.tools_open else self.collapsed_height
+        geometry = f"{self.width}x{height}"
+        if self.root.state() == "normal":
+            x, y = self.root.winfo_x(), self.root.winfo_y()
+            left, top, right, bottom = work_area(self.root)
+            if left <= x < right and top <= y < bottom:
+                delta = (self.root.winfo_height() - height)//2
+                y = max(top, min(y + delta, bottom-height-44))
+                geometry += f"+{x}+{y}"
+        self.root.geometry(geometry)
+        self.canvas.yview_moveto(0)
         self._draw()
 
     def _pointer(self,event):
         x = (event.x-self.offset_x)/self.scale_factor
-        y = self.canvas.canvasy(event.y)/self.scale_factor
+        y = (self.canvas.canvasy(event.y)-self.offset_y)/self.scale_factor
         return x,y
 
     def _hit(self,x,y):

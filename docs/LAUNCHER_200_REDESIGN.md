@@ -1,6 +1,6 @@
 # Launcher 2.0 — approved design, implementation candidate
 
-**Status:** development branch / PR, no production release, no installer or binary asset published. Source of truth is the owner-approved mockup dated 17 Dec 2026, not the legacy Launcher 1.8.4 Tk widgets. Future release needs image-by-image Windows review.
+**Status:** development branch / PR, no production release, no installer or binary asset published. Source of truth is the owner-approved mockup with the single native title bar and panoramic background, not the legacy Launcher 1.8.4 Tk widgets. Future release needs image-by-image Windows review.
 
 ## Existing signed services reused
 - Signed manager source in LOCALAPPDATA is loaded in non-main mode, preserving existing verified launch/archived launch, release notes, file diagnostics, restore shortcut, schema-safe promotion and app update_worker.
@@ -10,10 +10,12 @@
 - All dialogs and popup confirmations must run on Tk's main thread. Heavy I/O runs in a worker.
 - Archived app remains isolated; no silent promotions and no deletion of recordings, profiles or app archives.
 
-## Original graphics (NOT programmatically drawn)
-- \`assets/launcher2/visuals.zip\`: binary archive containing **ImageGen-created** \`logo_are.png\` (transparent brand logo), \`flag_art.webp\` and \`circuit_art.webp\` (cropped ImageGen racetrack artwork).
-- SHA-256 pinned in \`release/launcher-200.json\`. Build and runtime must reject missing or corrupted artwork. No external fonts or runtime graphic downloads.
-- Tk Canvas handles layout/hitboxes only. The graphic identity and photographic background are actual packaged images, not Python-drawn imitation.
+## Original graphics
+
+- assets/launcher2/visuals.zip contains the 2172 x 724 hero and transparent logo PNGs plus the original monitor glyph in legacy_icons.png.
+- assets/launcher2/icons.png contains nine ImageGen glyphs. Both SHA-256 values are pinned in release/launcher-200.json.
+- The Tk window uses the ARE icon and a single native title bar. The OS controls title bar colour.
+- The window opens centred with a fixed width and no maximise or manual resize. At full scale it changes from 1040 x 660 to 1040 x 900 when the eight tools open. Smaller desktops use the available work area with scrolling. Click anywhere on the drawer header to close it.
 
 ## Candidate and acceptance gates
 - [x] Independent 2.0.0 frozen identity/metadata contract; compatibility path keeps 1.8.4 unchanged.
@@ -27,8 +29,9 @@
 
 **Never publish automatically on this PR.** Launcher v1.8.4 remains the only accepted production Launcher.
 
-### Дизайнерские иконки
-Добавлен отдельный PNG-атлас `assets/launcher2/icons.png`: 13 графических пиктограмм (запуск, обновление, статус, настройки, инструменты, архив, диагностика, журнал, восстановление, экспорт, совместимая версия, отдельный запуск, ярлык). Иконки извлечены из сгенерированного ImageGen-артворка и упакованы как **настоящий графический файл**; программно пиктограммы не рисуются. SHA-256 прикреплён к контракту сборки 2.0.0. Это устраняет проблему отсутствующих символов Segoe UI из первой Windows-превью.
+### Local Windows QA
 
-### Цикл визуальной QA
-Windows CI визуально обнаружил и помог исправить обрезку первого кадра при масштабировании, отсутствующие Segoe UI пиктограммы и наложение художественных иконок на текст главных кнопок. Фирменные пиктограммы теперь строго слева от подписи и загружаются из PNG-атласа. Диагностика и отдельный запуск архивной версии переданы в worker thread, чтобы не блокировать новый GUI. Кнопка настроек в шапке открывает дополнительные инструменты.
+Build with Python 3.11, PyInstaller 6.16.0, Pillow >=10,<13 and cryptography >=43,<47.
+Run python ci/build_windows_launcher_200.py. Keep the entire out/windows-launcher-200/dist/AI Race Launcher folder together.
+Run the EXE with --healthcheck and --probe-frozen-launcher-ui-v2 for isolated checks.
+The probe uses simulated version data. Repeat signed application and DPI checks before release.

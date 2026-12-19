@@ -14,6 +14,15 @@ import launcher_v2_bridge as bridge
 
 
 class Launcher200VisualTests(unittest.TestCase):
+    def test_fixed_width_drawer_heights(self):
+        self.assertEqual(ui.window_sizes(2560, 1392), (1040, 660, 900))
+        for w, h in ((1024, 728), (1366, 728), (800, 560)):
+            width, closed, opened = ui.window_sizes(w, h)
+            self.assertLess(width, w)
+            self.assertLessEqual(closed, opened)
+            self.assertLessEqual(opened, h - 60)
+            self.assertEqual(ui.layout_scale(width, closed), ui.layout_scale(width, opened))
+
     def test_original_imagegen_assets_are_real_files_and_integrity_pinned(self):
         path = ui.asset_paths(ROOT / "assets")
         self.assertEqual(path, ROOT/"assets"/"launcher2"/"visuals.zip")
@@ -21,8 +30,7 @@ class Launcher200VisualTests(unittest.TestCase):
         with zipfile.ZipFile(path) as art:
             self.assertEqual(set(art.namelist()), set(ui.EXPECTED_ASSETS))
             self.assertTrue(art.read("logo_are.png").startswith(b"\x89PNG\r\n\x1a\n"))
-            self.assertTrue(art.read("flag_art.webp").startswith(b"RIFF"))
-            self.assertTrue(art.read("circuit_art.webp").startswith(b"RIFF"))
+            self.assertTrue(art.read("hero.png").startswith(b"\x89PNG"))
         meta = json.loads((ROOT/"release"/"launcher-200.json").read_text("utf-8"))
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
                          meta["visuals_archive_sha256"])
@@ -31,8 +39,15 @@ class Launcher200VisualTests(unittest.TestCase):
                          meta["icons_sprite_sha256"])
         from PIL import Image
         with Image.open(icons) as sprite:
-            self.assertEqual(sprite.size,(192,192))
+            self.assertEqual(sprite.size,(1254,1254))
             sprite.verify()
+
+    def test_scale_caps_large_displays_and_fits_short_windows(self):
+        self.assertEqual(ui.layout_scale(2560, 1390), 1)
+        for width, height in ((760, 500), (1280, 575), (1040, 660)):
+            scale = ui.layout_scale(width, height)
+            self.assertLessEqual(round(scale*1040), width)
+            self.assertLessEqual(round(scale*660), height)
 
     def test_never_show_current_when_one_check_failed_or_unknown(self):
         current = ui.UpdateState("current")
@@ -88,8 +103,8 @@ class Launcher200VisualTests(unittest.TestCase):
         actual = (ROOT/"client"/"launcher_v2_ui.py").read_text(encoding="utf-8")
         # Exact placement derived from real frozen Windows screenshot: no
         # sprite must overlap the centered button text.
-        self.assertIn('self._icon("play",274,334,33)', actual)
-        self.assertIn('self._icon("refresh",274,418,32)', actual)
+        self.assertIn('"play" if primary else "refresh"', actual)
+        self.assertNotIn('self._icon("settings"', actual)
         self.assertIn('self._worker("diagnostics", self.bridge.diagnostics)', actual)
 
     def test_builder_requires_actual_pinned_assets_and_compat_runtime(self):

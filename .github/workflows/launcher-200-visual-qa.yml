@@ -1,6 +1,7 @@
 name: Launcher 2.0 — visual GUI and signed app QA (NO release)
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - "client/launcher_binary_update.py"
