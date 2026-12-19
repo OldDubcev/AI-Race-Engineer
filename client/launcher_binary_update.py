@@ -358,7 +358,7 @@ $backup = $env:ARE_LAUNCHER_SHORTCUT_BACKUP
 if (Test-Path -LiteralPath $staging) { throw 'Stale pending launcher shortcut' }
 if (Test-Path -LiteralPath $backup) { throw 'Launcher version has a pending shortcut backup' }
 $w = New-Object -ComObject WScript.Shell
-$created = $false
+$installed = $false
 $backedUp = $false
 try {
     $s = $w.CreateShortcut($staging)
@@ -368,19 +368,19 @@ try {
     $s.Save()
     $test = $w.CreateShortcut($staging)
     if ($test.TargetPath -ne $target) { throw 'Shortcut precommit validation failed' }
-    $created = $true
     if (Test-Path -LiteralPath $shortcut) {
         Move-Item -LiteralPath $shortcut -Destination $backup -ErrorAction Stop
         $backedUp = $true
     }
     Move-Item -LiteralPath $staging -Destination $shortcut -ErrorAction Stop
+    $installed = $true
     $check = $w.CreateShortcut($shortcut)
     if ($check.TargetPath -ne $target) { throw 'Shortcut activation verification failed' }
 } catch {
     if ($backedUp -and (Test-Path -LiteralPath $backup)) {
         if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
         Move-Item -LiteralPath $backup -Destination $shortcut -ErrorAction Stop
-    } elseif (-not $backedUp -and (Test-Path -LiteralPath $shortcut)) {
+    } elseif ($installed -and (Test-Path -LiteralPath $shortcut)) {
         Remove-Item -LiteralPath $shortcut -Force
     }
     throw
