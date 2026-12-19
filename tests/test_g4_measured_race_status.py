@@ -86,7 +86,9 @@ class MeasuredRaceStatusTests(unittest.TestCase):
             snap, session_key="123:0:1", profile_key="owner",
             observed_at=2.6 - snap.age_seconds, now=2.6)
         s = measured_race_status(facts)
-        self.assertIsNone(s)
+        self.assertIsNotNone(s)  # fresh zero-age tyre sample is measured
+        self.assertIsNone(s.fuel_kg)
+        self.assertIsNone(s.ers_percent)
         self.assertNotIn("fuel", [f.channel for f in facts])
         self.assertNotIn("ers", [f.channel for f in facts])
 
