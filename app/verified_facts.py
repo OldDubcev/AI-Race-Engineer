@@ -6,7 +6,6 @@ An absent, stale or malformed field is unknown, never guessed.
 """
 from dataclasses import dataclass
 import math
-from typing import Optional
 
 
 # Deliberately small verified scalar subset; expand only against decoded tests.
@@ -18,6 +17,10 @@ SCALAR_UNITS = {
     "gear": "gear",
     "lap": "lap",
     "position": "position",
+    "fuel": "kg",
+    "ers": "fraction",
+    "lastlap": "ms",
+    "age": "laps",
 }
 
 
@@ -81,9 +84,17 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         if (not isinstance(value, (int, float)) or isinstance(value, bool)
                 or not math.isfinite(value)):
             continue
-        if channel in ("throttle", "brake") and not 0 <= value <= 1:
+        if channel in ("throttle", "brake", "ers") and not 0 <= value <= 1:
             continue
-        if channel in ("speed", "rpm", "lap", "position") and value < 0:
+        if channel in ("speed", "rpm", "lap", "position", "fuel", "age") and value < 0:
+            continue
+        # Zero is the decoder's "not measured" sentinel for last lap time.
+        # Do not report it as an actual completed lap.
+        if channel == "lastlap" and not 0 < value < 3_600_000:
+            continue
+        if channel == "position" and not 1 <= value <= 24:
+            continue
+        if channel == "age" and value > 255:
             continue
         facts.append(VerifiedFact(
             channel=channel, value=float(value), unit=unit, source="LIVE",
