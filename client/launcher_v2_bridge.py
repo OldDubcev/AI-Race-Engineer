@@ -5,6 +5,7 @@ operations, without showing its legacy Tk UI or editing signed source files.
 """
 from __future__ import annotations
 import pathlib
+import os
 import runpy
 import subprocess
 import sys
@@ -167,12 +168,12 @@ class SignedManagerBridge:
             [sys.executable, "--update-worker", "--apply",
              str(self.base), str(package), str(manifest), tag],
             cwd=self.base, close_fds=True,
-            creationflags=self._fn("hidden_child_flags")(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
 
     def rollback_app(self):
         return subprocess.Popen(
             [sys.executable, "--update-worker", "--rollback", str(self.base)],
             cwd=self.base, close_fds=True,
-            creationflags=self._fn("hidden_child_flags")(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
