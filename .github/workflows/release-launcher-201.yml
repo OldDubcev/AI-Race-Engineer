@@ -1,0 +1,97 @@
+name: Release Launcher 2.0.1 installer fix
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-201-release
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python -m unittest tests.test_200_launcher_ui -v
+      - run: python ci/build_windows_launcher_200.py 2.0.1
+      - name: Check frozen Launcher and version
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'out/windows-launcher-200/dist/AI Race Launcher/AI Race Launcher.exe').Path
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne '2.0.1.0') { throw 'Incorrect Launcher version' }
+          $p = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
+          if (-not $p.WaitForExit(40000) -or $p.ExitCode -ne 0) { throw 'Launcher healthcheck failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-201-frozen
+          path: out/windows-launcher-200/dist/AI Race Launcher/
+          if-no-files-found: error
+  sign:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-201-frozen
+          path: staging/AI Race Launcher
+      - name: Sign immutable Launcher ZIP
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+        run: |
+          mkdir package
+          python -c "import shutil; shutil.make_archive('package/AI-Race-Launcher-v2.0.1-Windows', 'zip', 'staging', 'AI Race Launcher')"
+          python ci/sign_launcher_binary.py package/AI-Race-Launcher-v2.0.1-Windows.zip 2.0.1 docs/release-notes/launcher-v2.0.1.md
+          cd package
+          sha256sum AI-Race-Launcher-v2.0.1-Windows.zip > AI-Race-Launcher-v2.0.1-Windows.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-201-signed
+          path: package/
+          if-no-files-found: error
+  verify:
+    needs: sign
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-201-signed
+          path: package
+      - name: Verify production signature and staged runtime
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-201-verify'
+          python -c "import sys,pathlib; sys.path.insert(0,'client'); import launcher_binary_update as u; root=pathlib.Path('.'); keys=u.embedded_trust(root/'keys/release-public.json'); signed=u.verify_manifest((root/'package/launcher-release.json').read_bytes(),keys,'launcher-v2.0.1'); exe=u.stage_runtime(signed,root/'package'/signed['filename'],root/'out/launcher-runtimes'); u.healthcheck(exe); print('SIGNED_LAUNCHER_201_OK')"
+  publish:
+    needs: [windows, sign, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-201-signed
+          path: package
+      - name: Publish signed update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/launcher-v2.0.1" --jq 'map(select(.ref == "refs/tags/launcher-v2.0.1")) | length')" = 0
+          (cd package && sha256sum --check AI-Race-Launcher-v2.0.1-Windows.zip.sha256)
+          gh release create launcher-v2.0.1 package/* --target "$GITHUB_SHA" --title 'AI Race Launcher v2.0.1' --notes-file docs/release-notes/launcher-v2.0.1.md --latest=false

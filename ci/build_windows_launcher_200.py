@@ -17,13 +17,14 @@ ART = ROOT / "assets" / "launcher2" / "visuals.zip"
 ICONS = ROOT / "assets" / "launcher2" / "icons.png"
 
 
-def command():
+def command(version=VERSION):
     if os.name != "nt":
         raise RuntimeError("Build v2 on Windows only")
-    meta = json.loads(META.read_text(encoding="utf-8"))
+    metadata_file = META if version == VERSION else ROOT / "release" / "launcher-201.json"
+    meta = json.loads(metadata_file.read_text(encoding="utf-8"))
     if (meta.get("schema") != "ARE-LAUNCHER-200-v1"
-            or meta.get("launcher_version") != VERSION
-            or meta.get("launcher_tag") != "launcher-v2.0.0"
+            or meta.get("launcher_version") != version
+            or meta.get("launcher_tag") != "launcher-v" + version
             or meta.get("self_update_manifest") != "launcher-release.json"
             or meta.get("signed_app_assets_unchanged") is not True):
         raise RuntimeError("Launcher 2.0 release metadata contract mismatch")
@@ -49,7 +50,7 @@ def command():
     file_version = build_version_file(
         OUT / "resources", product="AI Race Engineer",
         description="AI Race Launcher",
-        original_filename="AI Race Launcher.exe", version=VERSION,
+        original_filename="AI Race Launcher.exe", version=version,
     )
     for flag, value in (
         ("--version-file", file_version),
@@ -63,7 +64,7 @@ def command():
         "--hidden-import", "launcher_v2_ui",
         "--hidden-import", "launcher_v2_bridge",
         "--hidden-import", "PIL.ImageTk",
-        "--add-data", str(META) + os.pathsep + "bootstrap",
+        "--add-data", str(metadata_file) + os.pathsep + "bootstrap",
         "--add-data", str(ROOT / "assets/branding/are-window-icon.ico") + os.pathsep + "assets/branding",
         "--add-data", str(ART) + os.pathsep + "assets/launcher2",
         "--add-data", str(ICONS) + os.pathsep + "assets/launcher2",
@@ -72,8 +73,11 @@ def command():
 
 
 def main():
+    version = sys.argv[1] if len(sys.argv) > 1 else VERSION
+    if version not in (VERSION, "2.0.1"):
+        raise RuntimeError("Unreviewed Launcher version")
     OUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(command(), check=True, cwd=ROOT)
+    subprocess.run(command(version), check=True, cwd=ROOT)
     exe = OUT / "dist" / "AI Race Launcher" / "AI Race Launcher.exe"
     if not exe.is_file():
         raise RuntimeError("Frozen Launcher 2.0 not built")
