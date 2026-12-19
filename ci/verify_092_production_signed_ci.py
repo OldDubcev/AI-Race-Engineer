@@ -42,7 +42,7 @@ def main():
     if missing:
         raise RuntimeError("v0.9.2 signed bundle omitted G4 assets: " + repr(missing))
     for name in SIGNED_ASSETS:
-        if not new["app_files"][name].startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if not new["app_files"][name].startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("Invalid signed visual resource: " + name)
     oldkey = worker.prepare_new_version(base, old, "v0.9.1")
     for name, data in old["manager_files"].items():
