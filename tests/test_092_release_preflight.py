@@ -23,7 +23,7 @@ class ARE092ReleaseTests(unittest.TestCase):
         self.assertEqual(manifest["launcher_entry"], "race.py")
         self.assertEqual(manifest["bundle_protocol"], 2)
         self.assertEqual(set(SIGNED_ASSETS),
-                         {"assets/" + name for name in _NAMES.values()})
+                         {"assets/" + name.replace("-", "_") for name in _NAMES.values()})
         self.assertEqual(len(SIGNED_ASSETS), len(set(SIGNED_ASSETS)))
         for member in SIGNED_ASSETS:
             with self.subTest(member=member):
@@ -32,6 +32,8 @@ class ARE092ReleaseTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(data).hexdigest(),
                                  manifest["sha256"][member])
                 self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+                # No changes to the immutable published Launcher's filename parser.
+                self.assertNotIn("-", member)
         for name in ("live_engineer_feed.py", "verified_facts.py",
                      "measured_race_status.py", "ui/live_engineer_screen.py"):
             self.assertIn(name, manifest["sha256"])
