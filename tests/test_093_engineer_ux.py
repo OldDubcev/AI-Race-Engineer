@@ -30,7 +30,7 @@ class InterventionModeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "settings.json"
             store = EngineerPreferences(path)
-            self.assertEqual(store.get("profile-one"), "important")
+            self.assertEqual(store.get("profile-one"), "all")
             self.assertFalse(store.set("", "all"))
             self.assertFalse(store.set("profile-one", "invalid"))
             self.assertTrue(store.set("profile-one", "all"))
@@ -38,7 +38,7 @@ class InterventionModeTests(unittest.TestCase):
             second = EngineerPreferences(path)
             self.assertEqual(second.get("profile-one"), "all")
             self.assertEqual(second.get("profile-two"), "silent")
-            self.assertEqual(second.get("profile-three"), "important")
+            self.assertEqual(second.get("profile-three"), "all")
             raw = path.read_text(encoding="utf-8")
             self.assertNotIn("profile-one", raw)
             self.assertEqual(len(json.loads(raw)), 2)
@@ -48,7 +48,7 @@ class InterventionModeTests(unittest.TestCase):
             path = Path(root) / "settings.json"
             path.write_text("{bad", encoding="utf-8")
             store = EngineerPreferences(path)
-            self.assertEqual(store.get("profile-one"), "important")
+            self.assertEqual(store.get("profile-one"), "all")
             self.assertTrue(store.set("profile-one", "silent"))
             self.assertEqual(store.get("profile-one"), "silent")
 
