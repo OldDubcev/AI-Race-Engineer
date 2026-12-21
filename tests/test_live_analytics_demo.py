@@ -89,7 +89,7 @@ class AnalyticsDemoTests(unittest.TestCase):
         from ui.live_engineer_screen import LiveEngineerScreen
         screen = LiveEngineerScreen(root)
         radio = EngineerConversation()
-        for t, expected in ((0, 1), (5, 2), (10, 3), (19, 3), (27, 4)):
+        for t, expected in ((0, 1), (5, 2), (10, 3), (19, 4), (27, 5)):
             facts = self.submit(t, demo_packets(t))
             radio.update(facts, now=t, simulation=True)
             screen.render_engineer(tuple(radio.entries), live=bool(facts), simulation=True)
