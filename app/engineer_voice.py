@@ -138,7 +138,10 @@ class LocalRadioVoice:
             if not self.enabled:
                 self._queue.clear()
                 if self._active_process is not None:
-                    self._active_process.terminate()
+                    try:
+                        self._active_process.terminate()
+                    except OSError:
+                        pass
 
     def close(self):
         # Closing never waits for a potentially hung system speech driver.
@@ -146,5 +149,8 @@ class LocalRadioVoice:
             self._closed = True
             self._queue.clear()
             if self._active_process is not None:
-                self._active_process.terminate()
+                try:
+                    self._active_process.terminate()
+                except OSError:
+                    pass
             self._condition.notify_all()
