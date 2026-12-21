@@ -87,6 +87,8 @@ class AnalyticsDemoTests(unittest.TestCase):
         root.withdraw()
         from ui.live_engineer_screen import LiveEngineerScreen
         screen = LiveEngineerScreen(root)
+        # Default is 'important'; the legacy demo explicitly verifies all alerts.
+        screen.set_mode('all')
         feed = LiveEngineerFeed()
         for t, expected in ((0, 0), (5, 1), (10, 2), (19, 2), (27, 0)):
             facts = self.submit(t, demo_packets(t))
