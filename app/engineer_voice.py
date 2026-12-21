@@ -17,6 +17,10 @@ Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 try {
     $s.SetOutputToDefaultAudioDevice()
+    $ru = @($s.GetInstalledVoices() | Where-Object {
+        $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'ru-RU'
+    })
+    if ($ru.Count -gt 0) { $s.SelectVoice($ru[0].VoiceInfo.Name) }
     $s.Rate = -1
     $s.Volume = 85
     $s.Speak([string]$env:ARE_RADIO_TEXT)
