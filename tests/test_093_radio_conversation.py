@@ -14,7 +14,7 @@ from verified_facts import VerifiedFact
 def facts(*, ers=.12, fuel=10, lap=2, now=10, session="race"):
     values = {"ers": (ers, "fraction"), "fuel": (fuel, "kg"), "lap": (lap, "lap")}
     return tuple(VerifiedFact(
-        channel=key, value=value, unit=unit, source="LIVE",
+        channel=key, value=float(value), unit=unit, source="LIVE",
         session_key=session, profile_key="pilot", observed_at=now,
         age_seconds=0, provenance="validated-live-snapshot", confidence="measured")
         for key, (value, unit) in values.items())
