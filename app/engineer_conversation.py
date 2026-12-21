@@ -9,13 +9,10 @@ from collections import deque
 from dataclasses import dataclass
 import math
 
-from live_engineer_feed import LiveEngineerFeed, EngineerMessage
+from live_engineer_feed import LiveEngineerFeed
 from measured_race_status import measured_race_status
 from verified_facts import VerifiedFact
 
-_RECOVERY = {
-    "LOW_ERS": ("ERS восстановился", "Заряд ERS снова выше 35%. Запас энергии восстановлен.", "ers", 35),
-}
 _VARIANTS = {
     "LOW_ERS": (
         "Заряд ERS снизился. Сейчас {value:.0f}%. Лучше восстановить энергию.",
@@ -133,6 +130,8 @@ class EngineerConversation:
                     lap=lap, simulation=simulation, evidence=("ers",),
                     text=f"Отлично, ERS восстановился до {charge:.0f}%. Запас энергии снова есть."))
         self._prev_codes = current_codes
+        if lap is not None and lap % 2 == 0 and (produced or new):
+            self._last_summary_lap = lap
         # A real engineer also provides occasional grounded status, rather
         # than only speaking when something has become abnormal. This is a
         # neutral measurement report, NEVER a weather/tyre strategy claim.
