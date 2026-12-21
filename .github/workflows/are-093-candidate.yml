@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/are-093') || startsWith(github.head_ref, 'fix/are-093')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/are-093') || startsWith(github.head_ref, 'fix/are-093') || startsWith(github.head_ref, 'feat/are-093')
     runs-on: windows-latest
     timeout-minutes: 25
     name: 0.9.3 real decoder scenarios / production-entry frozen UI QA
@@ -30,6 +30,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_093_candidate_udp_advice.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic decoded 0.9.3 advice gate failed' }
+          python -m unittest discover -s tests -p test_093_radio_conversation.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Radio conversation and TTS QA failed' }
           python -m unittest discover -s tests -p test_093_engineer_ux.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Engineer intervention / TTL gate failed' }
       - name: Stage signed-layout source manifest as UNSIGNED candidate only
