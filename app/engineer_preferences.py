@@ -43,13 +43,13 @@ class EngineerPreferences:
     def get(self, profile_key):
         key = self._key(profile_key)
         if key is None:
-            return "important"
+            return "all"
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             mode = data.get(key) if isinstance(data, dict) else None
-            return mode if mode in MODES else "important"
+            return mode if mode in MODES else "all"
         except (OSError, ValueError, UnicodeError, TypeError):
-            return "important"
+            return "all"
 
     def set(self, profile_key, mode):
         key = self._key(profile_key)

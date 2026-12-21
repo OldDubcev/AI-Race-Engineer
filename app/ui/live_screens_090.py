@@ -320,7 +320,7 @@ class LiveScreens090:
         self._engineer_feed=LiveEngineerFeed()
         self._engineer_preferences=EngineerPreferences()
         self._engineer_profile=None
-        self._engineer_mode='important'
+        self._engineer_mode='all'
         # Bounded observational memory; no SQLite/UDP owner or advice yet.
         self._race_context=LiveRaceContext()
         def engineer(parent):
@@ -387,7 +387,8 @@ class LiveScreens090:
                 else:
                     view.render_engineer(tuple(self._engineer_feed.messages),
                                          live=bool(facts),
-                                         simulation=self.simulation)
+                                         simulation=self.simulation, now=now,
+                                         context_progress=len(context_state.boundaries))
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)

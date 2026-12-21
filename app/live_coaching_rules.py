@@ -39,6 +39,47 @@ def assess_live_context(state: LiveRaceContextState) -> tuple[ContextAdvice, ...
     if not isinstance(state, LiveRaceContextState) or not state.session_key             or not state.profile_key or state.evidence_quality != "boundary-observations-only":
         return ()
     boundaries = state.boundaries[-4:]
+    # Short races must not be forced to run four laps merely to expose an
+    # *observation*. Two adjacent, same-stint boundaries can support a
+    # narrowly worded measurement, never a race strategy prediction.
+    if 2 <= len(boundaries) < 4:
+        a, b = boundaries[-2:]
+        if (a.lap + 1 != b.lap or a.observed_at >= b.observed_at
+                or state.current_lap != b.lap
+                or a.tyre_compound is None or a.tyre_age_laps is None
+                or b.tyre_compound != a.tyre_compound
+                or b.tyre_age_laps != a.tyre_age_laps + 1):
+            return ()
+        short = []
+        if (a.ers_percent is not None and b.ers_percent is not None
+                and 0 <= b.ers_percent <= 40
+                and 0 <= a.ers_percent <= 100
+                and a.ers_percent - b.ers_percent >= 18):
+            short.append(ContextAdvice(
+                code="EARLY_ERS_DROP", priority=2,
+                title_ru="Измерено заметное снижение ERS",
+                explanation_ru=(f"Между кругами {a.lap} и {b.lap} заряд ERS "
+                                f"снизился с {a.ers_percent:.0f}% до {b.ers_percent:.0f}%."),
+                action_ru="Проверь запас ERS перед следующей атакой.",
+                profile_key=state.profile_key, session_key=state.session_key,
+                lap=b.lap, supporting_channels=("ers", "lap", "age", "compound"),
+                observed_laps=(a.lap, b.lap)))
+        if (a.tyre_wear_max_percent is not None
+                and b.tyre_wear_max_percent is not None
+                and 0 <= a.tyre_wear_max_percent <= 100
+                and 35 <= b.tyre_wear_max_percent <= 100
+                and 12 <= b.tyre_wear_max_percent - a.tyre_wear_max_percent <= 35):
+            short.append(ContextAdvice(
+                code="EARLY_TYRE_WEAR", priority=2,
+                title_ru="Измерен рост износа шин",
+                explanation_ru=(f"Максимальный износ между кругами {a.lap} и {b.lap} "
+                                f"вырос с {a.tyre_wear_max_percent:.0f}% "
+                                f"до {b.tyre_wear_max_percent:.0f}%."),
+                action_ru="Следи за состоянием шин; пит-окно не рассчитано.",
+                profile_key=state.profile_key, session_key=state.session_key,
+                lap=b.lap, supporting_channels=("tyre_wear_max", "lap", "age", "compound"),
+                observed_laps=(a.lap, b.lap)))
+        return tuple(short)
     if len(boundaries) != 4:
         return ()
     if (any(b.lap <= 0 or not math.isfinite(b.observed_at) for b in boundaries)

@@ -18,12 +18,13 @@ class LiveEngineerScreen(tk.Frame):
     def __init__(self, master, on_mode_change=None):
         super().__init__(master, bg=BG)
         self._on_mode_change = on_mode_change
-        self._mode = "important"
+        self._mode = "all"
         self._shown = None
         self._last_messages = ()
         self._live = False
         self._simulation = False
         self._now = None
+        self._context_progress = 0
 
         tk.Label(self, text="LIVE ANALYTICS  /  ИНЖЕНЕР", bg=BG, fg=FG,
                  font=("Segoe UI", 18, "bold"), anchor="w").pack(
@@ -55,7 +56,8 @@ class LiveEngineerScreen(tk.Frame):
         self.mode_button.configure(text=LABELS[mode] + "  ▾")
         self._shown = None
         self.render_engineer(self._last_messages, live=self._live,
-                             simulation=self._simulation, now=self._now)
+                             simulation=self._simulation, now=self._now,
+                             context_progress=self._context_progress)
 
     def _choose_mode(self, mode):
         if mode not in MODES:
@@ -64,18 +66,20 @@ class LiveEngineerScreen(tk.Frame):
             return
         self.set_mode(mode)
 
-    def render_engineer(self, messages, *, live=False, simulation=False, now=None):
+    def render_engineer(self, messages, *, live=False, simulation=False, now=None,
+                        context_progress=0):
         self._last_messages = tuple(messages)
         self._live = bool(live)
         self._simulation = bool(simulation)
         self._now = now
+        self._context_progress = max(0, min(4, int(context_progress)))
         status = ("СИМУЛЯЦИЯ UDP · искусственные измерения" if simulation and live else
                   "LIVE · данные F1 25" if live else
                   "Нет проверенных LIVE-данных · рекомендации недоступны")
         if self.status.cget("text") != status:
             self.status.configure(text=status)
         visible = select_messages(self._last_messages, mode=self._mode, now=now) if live else ()
-        signature = (live, simulation, self._mode,
+        signature = (live, simulation, self._mode, self._context_progress,
                      tuple((m.code, m.priority, m.title, m.text, m.session_key)
                            for m in visible))
         if self._shown == signature:
@@ -88,7 +92,20 @@ class LiveEngineerScreen(tk.Frame):
         elif self._mode == "silent":
             notice = "Режим без уведомлений. Инженер продолжает наблюдение."
         elif not visible:
-            notice = "Инженер наблюдает. Актуальных подтверждённых рекомендаций нет."
+            if self._mode == "important" and self._last_messages:
+                notice = ("Есть измеренные наблюдения, но режим «Только важное» "
+                          "скрывает обычные рекомендации. Выбери «Все рекомендации».")
+            elif self._context_progress < 2:
+                notice = ("Недостаточно данных для сравнения кругов: "
+                          f"{self._context_progress}/2 последовательных наблюдений. "
+                          "Инженер не будет придумывать советы.")
+            elif self._context_progress < 4:
+                notice = (f"Получено {self._context_progress} наблюдения(й) за кругами. "
+                          "Нет подтверждённых изменений, требующих совета. "
+                          "Для устойчивой тенденции нужно четыре наблюдения.")
+            else:
+                notice = ("Инженер наблюдает. Тенденций выше порогов не обнаружено; "
+                          "при нормальном состоянии сообщения не создаются.")
         else:
             notice = None
         if notice:
