@@ -71,7 +71,9 @@ class EngineerConversation:
     @staticmethod
     def _lap(facts):
         for fact in facts:
-            if fact.channel == "lap" and fact.value.is_integer() and 1 <= fact.value <= 255:
+            if (fact.channel == "lap" and type(fact.value) in (int, float)
+                    and math.isfinite(fact.value) and 1 <= fact.value <= 255
+                    and fact.value == int(fact.value)):
                 return int(fact.value)
         return None
 
