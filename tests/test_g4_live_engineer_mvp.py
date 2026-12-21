@@ -25,7 +25,8 @@ class LiveEngineerMvpTests(unittest.TestCase):
         first=feed.update(facts(fuel=1.5,ers=.12),now=11)
         self.assertEqual([x.code for x in first],["LOW_FUEL","LOW_ERS"])
         self.assertEqual(feed.update(facts(fuel=1.4,ers=.10),now=200),())
-        self.assertEqual(len(feed.messages),2)
+        # Block C withdraws expired cards even if the condition remains active.
+        self.assertEqual(len(feed.messages),0)
 
     def test_requires_recovery_and_cooldown(self):
         feed=LiveEngineerFeed(cooldown_s=45)
