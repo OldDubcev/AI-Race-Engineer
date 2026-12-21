@@ -97,7 +97,7 @@ class G4LiveContextTests(unittest.TestCase):
         right = sample(1,t=10,profile="intruder")
         self.assertEqual(c.update(left + right,now=10).reset_reason, "mixed-session")
         self.assertEqual(c.snapshot().boundaries, ())
-        self.assertEqual(c.update(left + left,now=11).reset_reason, "duplicate-channel")
+        self.assertEqual(c.update(left + left,now=10.4).reset_reason, "duplicate-channel")
         self.assertEqual(c.snapshot().boundaries, ())
 
     def test_missing_lap_must_not_fake_completed_lap(self):
