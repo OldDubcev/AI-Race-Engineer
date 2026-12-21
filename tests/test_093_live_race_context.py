@@ -35,7 +35,7 @@ class G4LiveContextTests(unittest.TestCase):
         self.assertEqual(c.snapshot().evidence_quality, "boundary-observations-only")
 
     def test_bounded_samples_and_observed_not_green_fuel_deltas(self):
-        c = LiveRaceContext(capacity=4)
+        c = LiveRaceContext(capacity=4, max_gap_s=15)
         for n in range(1, 9):
             c.update(sample(n, t=n * 12.0, fuel=30 - n * 1.5),
                      now=n * 12.0)
@@ -57,7 +57,7 @@ class G4LiveContextTests(unittest.TestCase):
         self.assertEqual(len(state.boundaries), 1)
 
     def test_flashback_and_missing_lap_cannot_bridge_rate(self):
-        c = LiveRaceContext()
+        c = LiveRaceContext(max_gap_s=15)
         for lap,t in ((4,10),(5,20),(6,30)):
             c.update(sample(lap,t=t),now=t)
         self.assertEqual(len(c.snapshot().observed_fuel_deltas_kg), 0)
@@ -69,7 +69,7 @@ class G4LiveContextTests(unittest.TestCase):
         self.assertEqual(c.snapshot().observed_fuel_deltas_kg, ())
 
     def test_out_of_order_lap_timestamp_clears_previous(self):
-        c = LiveRaceContext()
+        c = LiveRaceContext(max_gap_s=15)
         c.update(sample(2,t=20),now=20)
         c.update(sample(3,t=22),now=22)
         state = c.update(sample(4,t=18),now=23)
@@ -84,7 +84,7 @@ class G4LiveContextTests(unittest.TestCase):
         self.assertIsNone(c.snapshot().session_key)
 
     def test_bad_field_age_is_not_trusted(self):
-        c = LiveRaceContext(max_field_age_s=1)
+        c = LiveRaceContext(max_field_age_s=.5)
         s = c.update(sample(1,t=10,lagged_fuel=True),now=10)
         # Fuel was not recorded at the lap boundary; no valid rate claim.
         self.assertIsNone(s.boundaries[0].fuel_kg)
