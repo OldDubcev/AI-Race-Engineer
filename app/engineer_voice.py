@@ -41,6 +41,8 @@ class LocalRadioVoice:
         self._seen = set()
         self._seen_order = deque(maxlen=4096)
         self.error = None
+        self._active_process = None
+        self._active_priority = None
 
     def submit(self, entry):
         """Never blocks UI on speech; one unique sequence per session."""
@@ -55,7 +57,14 @@ class LocalRadioVoice:
                 self._seen.discard(self._seen_order[0])
             self._seen_order.append(identity)
             self._seen.add(identity)
-            self._queue.append(entry.text)
+            if entry.priority <= 1:
+                # A real urgent radio call moves ahead of ordinary chatter.
+                self._queue.appendleft((entry.text, entry.priority))
+                if (self._active_process is not None and self._active_priority is not None
+                        and self._active_priority > 1):
+                    self._active_process.terminate()
+            else:
+                self._queue.append((entry.text, entry.priority))
             if self._thread is None:
                 self._thread = threading.Thread(
                     target=self._work, name="ARE-Radio-TTS", daemon=True)
@@ -63,17 +72,29 @@ class LocalRadioVoice:
             self._condition.notify()
         return True
 
-    @staticmethod
-    def _speak(text):
+    def _speak(self, text):
         env = dict(os.environ, ARE_RADIO_TEXT=text)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         # No shell=True, no network, no voice files, bounded child lifetime.
-        subprocess.run(
+        process = subprocess.Popen(
             ["powershell.exe", "-NoProfile", "-NonInteractive",
              "-EncodedCommand", _CODE],
-            env=env, timeout=25, check=True,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=creationflags)
+        with self._condition:
+            self._active_process = process
+        try:
+            process.wait(timeout=25)
+            if process.returncode != 0 and self.enabled and not self._closed:
+                raise subprocess.CalledProcessError(process.returncode, "powershell.exe")
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        finally:
+            with self._condition:
+                if self._active_process is process:
+                    self._active_process = None
 
     def _work(self):
         while True:
@@ -82,21 +103,29 @@ class LocalRadioVoice:
                     self._condition.wait()
                 if self._closed:
                     return
-                text = self._queue.popleft()
+                text, priority = self._queue.popleft()
+                self._active_priority = priority
             try:
                 self._runner(text)
             except (OSError, subprocess.SubprocessError) as exc:
                 self.error = type(exc).__name__
+            finally:
+                with self._condition:
+                    self._active_priority = None
 
     def set_enabled(self, enabled):
         with self._condition:
             self.enabled = bool(enabled) and self.supported and not self._closed
             if not self.enabled:
                 self._queue.clear()
+                if self._active_process is not None:
+                    self._active_process.terminate()
 
     def close(self):
         # Closing never waits for a potentially hung system speech driver.
         with self._condition:
             self._closed = True
             self._queue.clear()
+            if self._active_process is not None:
+                self._active_process.terminate()
             self._condition.notify_all()
