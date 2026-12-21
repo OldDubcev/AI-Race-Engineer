@@ -9,8 +9,8 @@ from tkinter import ttk
 
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
-from live_engineer_feed import LiveEngineerFeed
-from engineer_preferences import EngineerPreferences
+from engineer_conversation import EngineerConversation
+from engineer_voice import LocalRadioVoice
 from live_race_context import LiveRaceContext
 from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
@@ -317,15 +317,15 @@ class LiveScreens090:
         self._closed=False
         self._widgets=[]
         self._engineer_views=[]
-        self._engineer_feed=LiveEngineerFeed()
-        self._engineer_preferences=EngineerPreferences()
-        self._engineer_profile=None
-        self._engineer_mode='all'
-        # Bounded observational memory; no SQLite/UDP owner or advice yet.
+        self._radio=EngineerConversation()
+        # Compatibility alias for existing G4 tests and QA inspection.
+        self._engineer_feed=self._radio.feed
+        self._voice=LocalRadioVoice(enabled=not self.simulation)
+        self._voice_enabled=not self.simulation
         self._race_context=LiveRaceContext()
         def engineer(parent):
-            screen=LiveEngineerScreen(parent, on_mode_change=self._change_engineer_mode)
-            screen.set_mode(self._engineer_mode)
+            screen=LiveEngineerScreen(parent, on_voice_change=self._change_voice)
+            screen.set_voice(self._voice_enabled)
             self._engineer_views.append(screen)
             return screen
         def race(parent):
@@ -343,12 +343,9 @@ class LiveScreens090:
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
         shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "live_analytics", engineer), position=1)
 
-    def _change_engineer_mode(self, mode):
-        if self._engineer_profile is None:
-            return False
-        if not self._engineer_preferences.set(self._engineer_profile, mode):
-            return False
-        self._engineer_mode=mode
+    def _change_voice(self, enabled):
+        self._voice_enabled=bool(enabled)
+        self._voice.set_enabled(self._voice_enabled)
         return True
 
     def start(self):
@@ -369,38 +366,32 @@ class LiveScreens090:
             facts=read_facts() if callable(read_facts) else ()
             if model.get("source") != "live-f1-25":
                 facts=()
-                self._engineer_feed.reset()
             now=time.monotonic()
             context_state=self._race_context.update(facts, now=now)
-            profile=facts[0].profile_key if facts else None
-            if profile != self._engineer_profile:
-                self._engineer_profile=profile
-                self._engineer_mode=self._engineer_preferences.get(profile)
-                for view in self._engineer_views:
-                    if view.winfo_exists():
-                        view.set_mode(self._engineer_mode)
-            self._engineer_feed.update(
-                facts, now=now, context_state=context_state)
+            # Exactly the same owned message stream feeds text and audio.
+            published=self._radio.update(
+                facts, now=now, context_state=context_state, simulation=self.simulation)
+            if not self.simulation:
+                for entry in published:
+                    self._voice.submit(entry)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
                     self._engineer_views.remove(view)
                 else:
-                    view.render_engineer(tuple(self._engineer_feed.messages),
-                                         live=bool(facts),
-                                         simulation=self.simulation, now=now,
-                                         context_progress=len(context_state.boundaries))
+                    view.render_engineer(tuple(self._radio.entries),
+                                         live=bool(facts), simulation=self.simulation,
+                                         now=now)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)
                 else:
                     view.render(model,simulated=self.simulation)
         except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
-            self._engineer_feed.reset()
+            self._radio.update((), now=time.monotonic(), simulation=self.simulation)
             self._race_context.reset("host-error")
-            self._engineer_profile=None
             for view in self._engineer_views[:]:
                 if view.winfo_exists():
-                    view.render_engineer((), live=False,
+                    view.render_engineer(tuple(self._radio.entries), live=False,
                                          simulation=self.simulation)
             for view in self._widgets[:]:
                 if view.winfo_exists():
@@ -415,5 +406,6 @@ class LiveScreens090:
             self._timer=None
         self._widgets.clear()
         self._engineer_views.clear()
-        self._engineer_feed.reset()
+        self._radio.reset()
+        self._voice.close()
         self._race_context.reset("closed")
