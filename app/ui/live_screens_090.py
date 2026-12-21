@@ -358,8 +358,9 @@ class LiveScreens090:
                 facts=()
                 self._engineer_feed.reset()
             now=time.monotonic()
-            self._race_context.update(facts, now=now)
-            self._engineer_feed.update(facts, now=now)
+            context_state=self._race_context.update(facts, now=now)
+            self._engineer_feed.update(
+                facts, now=now, context_state=context_state)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
                     self._engineer_views.remove(view)

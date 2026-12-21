@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 import math
 from measured_race_status import measured_race_status
+from live_coaching_rules import assess_live_context
 from verified_facts import VerifiedFact
 
 
@@ -39,7 +40,7 @@ class LiveEngineerFeed:
         self._active.clear()
         self._owner = None
 
-    def update(self, facts, *, now):
+    def update(self, facts, *, now, context_state=None):
         """One bounded verified fact snapshot; stale/unknown clears active alerts.
 
         No emission happens merely because a channel is absent. A repeated
@@ -79,6 +80,17 @@ class LiveEngineerFeed:
                                f"Измеренное топливо: {s.fuel_kg:.1f} кг. "
                                "Без проверенной дистанции до финиша дефицит не прогнозируем.",
                                ("fuel",)))
+        # Coaching consumes only the same owned, verified LIVE context.
+        # Different session/profile or missing continuity never leak advice.
+        if (context_state is not None
+                and context_state.session_key == s.session_key
+                and context_state.profile_key == s.profile_key):
+            for advice in assess_live_context(context_state):
+                candidates.append((
+                    advice.code, advice.priority, advice.title_ru,
+                    advice.explanation_ru + " " + advice.action_ru
+                    + " · Предварительная оценка, условия круга не подтверждены.",
+                    advice.supporting_channels))
         present = {c[0] for c in candidates}
         self._active.intersection_update(present)
         produced = []

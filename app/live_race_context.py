@@ -22,6 +22,9 @@ class LapBoundary:
     ers_percent: float | None
     last_lap_ms: int | None
     evidence: tuple[str, ...]
+    tyre_age_laps: int | None = None
+    tyre_wear_max_percent: float | None = None
+    tyre_compound: int | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +180,29 @@ class LiveRaceContext:
         fuel = value("fuel", 0, 200)
         ers = value("ers", 0, 1)
         lastlap = value("lastlap", 1, 3599999)
+        tyre_age = value("age", 0, 255)
+        tyre_compound = value("compound", 0, 255)
+        wear = value("tyre_wear_max", 0, 100)
+        # A tyre set can be replaced without a new compound. Either
+        # decreasing age or decreasing measured wear breaks the stint.
+        if self._boundaries:
+            previous = self._boundaries[-1]
+            changed = (
+                tyre_compound is not None
+                and previous.tyre_compound is not None
+                and int(tyre_compound) != previous.tyre_compound
+            ) or (
+                tyre_age is not None
+                and previous.tyre_age_laps is not None
+                and tyre_age < previous.tyre_age_laps
+            ) or (
+                wear is not None
+                and previous.tyre_wear_max_percent is not None
+                and wear < previous.tyre_wear_max_percent - 1.5
+            )
+            if changed:
+                self._boundaries.clear()
+                self._reset_reason = "tyre-set-changed"
         boundary = LapBoundary(
             lap=lap, observed_at=stamp, fuel_kg=fuel,
             ers_percent=round(ers * 100, 4) if ers is not None else None,
@@ -184,7 +210,14 @@ class LiveRaceContext:
                             and lastlap.is_integer() else None,
             evidence=tuple(name for name, val in
                            (("lap", lap), ("fuel", fuel), ("ers", ers),
-                            ("lastlap", lastlap)) if val is not None))
+                            ("lastlap", lastlap), ("age", tyre_age),
+                            ("compound", tyre_compound),
+                            ("tyre_wear_max", wear)) if val is not None),
+            tyre_age_laps=int(tyre_age) if tyre_age is not None
+                          and tyre_age.is_integer() else None,
+            tyre_compound=int(tyre_compound) if tyre_compound is not None
+                          and tyre_compound.is_integer() else None,
+            tyre_wear_max_percent=wear)
         self._boundaries.append(boundary)
         self._last_lap = lap
         self._last_lap_observed = stamp

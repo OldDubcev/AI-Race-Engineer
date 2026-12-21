@@ -21,6 +21,8 @@ SCALAR_UNITS = {
     "ers": "fraction",
     "lastlap": "ms",
     "age": "laps",
+    "compound": "code",
+    "tyre_wear_max": "percent",
 }
 
 
@@ -72,10 +74,21 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
     if data_ages is not None and not isinstance(data_ages, dict):
         return ()
     for channel, unit in SCALAR_UNITS.items():
-        value = data.get(channel)
+        if channel == "tyre_wear_max":
+            wheel_wear = data.get("wear")
+            value = (max(wheel_wear)
+                     if isinstance(wheel_wear, (tuple, list))
+                     and len(wheel_wear) == 4
+                     and all(type(w) in (float, int)
+                             and math.isfinite(w) and 0 <= w <= 100
+                             for w in wheel_wear) else None)
+            age_key = "wear"
+        else:
+            value = data.get(channel)
+            age_key = channel
         channel_age = age
         if data_ages is not None:
-            channel_age = data_ages.get(channel)
+            channel_age = data_ages.get(age_key)
             if (not isinstance(channel_age, (int, float))
                     or isinstance(channel_age, bool)
                     or not math.isfinite(channel_age)
@@ -104,6 +117,10 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         if channel == "position" and not 1 <= value <= 24:
             continue
         if channel == "age" and value > 255:
+            continue
+        if channel == "tyre_wear_max" and not 0 <= value <= 100:
+            continue
+        if channel == "compound" and (type(value) is not int or value not in (7, 8, 16, 17, 18)):
             continue
         facts.append(VerifiedFact(
             channel=channel, value=float(value), unit=unit, source="LIVE",
