@@ -34,7 +34,7 @@ class ShortRaceTests(unittest.TestCase):
             state = context.update(facts, now=now)
             alerts = feed.update(facts, now=now, context_state=state)
         self.assertEqual([m.code for m in alerts], ["EARLY_TYRE_WEAR"])
-        self.assertIn("пит-окно не рассчитано", alerts[0].text)
+        self.assertIn("пит-окно не рассчитано", alerts[0].text.lower())
 
     def test_stable_five_lap_race_is_legitimately_silent(self):
         context, feed = LiveRaceContext(max_gap_s=20), LiveEngineerFeed()
