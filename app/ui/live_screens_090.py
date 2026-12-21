@@ -10,6 +10,7 @@ from tkinter import ttk
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
 from live_engineer_feed import LiveEngineerFeed
+from live_race_context import LiveRaceContext
 from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
 from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
@@ -316,6 +317,8 @@ class LiveScreens090:
         self._widgets=[]
         self._engineer_views=[]
         self._engineer_feed=LiveEngineerFeed()
+        # Bounded observational memory; no SQLite/UDP owner or advice yet.
+        self._race_context=LiveRaceContext()
         def engineer(parent):
             screen=LiveEngineerScreen(parent)
             self._engineer_views.append(screen)
@@ -354,7 +357,9 @@ class LiveScreens090:
             if model.get("source") != "live-f1-25":
                 facts=()
                 self._engineer_feed.reset()
-            self._engineer_feed.update(facts, now=time.monotonic())
+            now=time.monotonic()
+            self._race_context.update(facts, now=now)
+            self._engineer_feed.update(facts, now=now)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
                     self._engineer_views.remove(view)
@@ -369,6 +374,7 @@ class LiveScreens090:
                     view.render(model,simulated=self.simulation)
         except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
             self._engineer_feed.reset()
+            self._race_context.reset("host-error")
             for view in self._engineer_views[:]:
                 if view.winfo_exists():
                     view.render_engineer((), live=False,
@@ -387,3 +393,4 @@ class LiveScreens090:
         self._widgets.clear()
         self._engineer_views.clear()
         self._engineer_feed.reset()
+        self._race_context.reset("closed")
