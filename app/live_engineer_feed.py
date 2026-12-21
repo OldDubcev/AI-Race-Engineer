@@ -19,15 +19,20 @@ class EngineerMessage:
     text: str
     session_key: str
     evidence: tuple[str, ...]
+    created_at: float = 0.0
+    expires_at: float = float('inf')
 
 
 class LiveEngineerFeed:
     """Small rolling feed with per-alert cooldown and owner/session reset."""
-    def __init__(self, *, capacity=30, cooldown_s=45):
+    def __init__(self, *, capacity=30, cooldown_s=45, ttl_s=60):
         if type(capacity) is not int or not 1 <= capacity <= 100:
             raise ValueError("Invalid message capacity")
         if type(cooldown_s) not in (int, float) or not math.isfinite(cooldown_s) or cooldown_s < 1:
             raise ValueError("Invalid cooldown")
+        if type(ttl_s) not in (int, float) or not math.isfinite(ttl_s) or ttl_s < 1:
+            raise ValueError("Invalid message TTL")
+        self.ttl = float(ttl_s)
         self.messages = deque(maxlen=capacity)
         self.cooldown = float(cooldown_s)
         self._owner = None
@@ -50,11 +55,13 @@ class LiveEngineerFeed:
         if type(now) not in (int, float) or not math.isfinite(now):
             return ()
         if not isinstance(facts, tuple) or not facts:
+            self.messages.clear()
             self._active.clear()
             return ()
         if any(not isinstance(f, VerifiedFact) or f.source != "LIVE"
                or f.confidence != "measured" or f.age_seconds > 1
                or f.age_seconds < 0 for f in facts):
+            self.messages.clear()
             self._active.clear()
             return ()
         owners = {(f.profile_key, f.session_key) for f in facts}
@@ -67,6 +74,7 @@ class LiveEngineerFeed:
             self._owner = owner
         s = measured_race_status(facts)
         if s is None:
+            self.messages.clear()
             self._active.clear()
             return ()
         candidates = []
@@ -93,6 +101,10 @@ class LiveEngineerFeed:
                     advice.supporting_channels))
         present = {c[0] for c in candidates}
         self._active.intersection_update(present)
+        # Never leave cards on screen after their verified predicate disappears.
+        self.messages = deque((m for m in self.messages
+                               if m.code in present and m.expires_at > now),
+                              maxlen=self.messages.maxlen)
         produced = []
         for code, priority, title, body, evidence in sorted(candidates, key=lambda x:x[1]):
             if code in self._active:
@@ -102,7 +114,7 @@ class LiveEngineerFeed:
             if last is not None and now - last < self.cooldown:
                 continue
             message = EngineerMessage(code, priority, title, body,
-                                      s.session_key, evidence)
+                                      s.session_key, evidence, now, now + self.ttl)
             self.messages.appendleft(message)
             self._emitted[code] = now
             produced.append(message)
