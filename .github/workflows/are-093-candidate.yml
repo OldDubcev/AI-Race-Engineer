@@ -40,6 +40,7 @@ jobs:
           @'
           from pathlib import Path
           import subprocess
+          from ci.preflight_candidate_093 import stage_candidate
           from ci.build_windows_release_090 import portable_command
           root = Path('.').resolve()
           manifest = root/'out/release-093-candidate/version.json'
