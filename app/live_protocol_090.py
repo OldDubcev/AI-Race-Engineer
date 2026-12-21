@@ -176,6 +176,16 @@ class LiveAccumulator090:
         now = time.monotonic() if now is None else float(now)
         if not math.isfinite(now):
             return False
+        # FLBK can rewind inside the SAME lap. Lap-number regression alone
+        # cannot detect that; native event packet #3 is the authoritative
+        # boundary. SCAR changes the neutralization regime and invalidates
+        # any pre-event trends. Preserve both packets for original Replay.
+        if (is_recordable_event_packet(packet) and
+                packet[29:33] in (b"FLBK", b"SCAR")):
+            if (self.uid is not None and packet[7:15] == self.uid
+                    and packet[27] == self.player):
+                self.invalidate()
+            return False
         decoded = decode_packet(packet)
         if decoded is None:
             return False
