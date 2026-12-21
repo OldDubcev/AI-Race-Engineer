@@ -39,6 +39,7 @@ class LocalRadioVoice:
         self._thread = None
         self._closed = False
         self._seen = set()
+        self._seen_order = deque(maxlen=4096)
         self.error = None
 
     def submit(self, entry):
@@ -50,6 +51,9 @@ class LocalRadioVoice:
             if len(self._queue) >= self.capacity:
                 self.error = "Очередь голосовых сообщений заполнена"
                 return False
+            if len(self._seen_order) == self._seen_order.maxlen:
+                self._seen.discard(self._seen_order[0])
+            self._seen_order.append(identity)
             self._seen.add(identity)
             self._queue.append(entry.text)
             if self._thread is None:
@@ -83,6 +87,12 @@ class LocalRadioVoice:
                 self._runner(text)
             except (OSError, subprocess.SubprocessError) as exc:
                 self.error = type(exc).__name__
+
+    def set_enabled(self, enabled):
+        with self._condition:
+            self.enabled = bool(enabled) and self.supported and not self._closed
+            if not self.enabled:
+                self._queue.clear()
 
     def close(self):
         # Closing never waits for a potentially hung system speech driver.
