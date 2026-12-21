@@ -9,7 +9,7 @@ from tkinter import ttk
 
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
-from engineer_conversation import EngineerConversation
+from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from live_race_context import LiveRaceContext
 from ui.live_engineer_screen import LiveEngineerScreen
@@ -322,9 +322,12 @@ class LiveScreens090:
         self._engineer_feed=self._radio.feed
         self._voice=LocalRadioVoice(enabled=not self.simulation)
         self._voice_enabled=self._voice.enabled
+        self._voice_test_sequence=0
         self._race_context=LiveRaceContext()
         def engineer(parent):
-            screen=LiveEngineerScreen(parent, on_voice_change=self._change_voice)
+            screen=LiveEngineerScreen(
+                parent, on_voice_change=self._change_voice,
+                on_voice_test=self._test_radio_voice)
             screen.set_voice(self._voice_enabled)
             self._engineer_views.append(screen)
             return screen
@@ -347,6 +350,18 @@ class LiveScreens090:
         self._voice_enabled=bool(enabled)
         self._voice.set_enabled(self._voice_enabled)
         return True
+
+    def _test_radio_voice(self):
+        # Explicit manual audio probe. Not race advice; never logged as
+        # telemetry or written to user recording data.
+        if self._closed or not self._voice.enabled or self.simulation:
+            return False
+        self._voice_test_sequence += 1
+        return self._voice.submit(RadioEntry(
+            sequence=self._voice_test_sequence, created_at=time.monotonic(),
+            lap=None, session_key="LOCAL-TTS-TEST", profile_key="LOCAL-TTS-TEST",
+            code="VOICE_TEST", text="Проверка связи. Инженер на связи.",
+            evidence=(), priority=2, simulation=False))
 
     def start(self):
         if self._closed:
