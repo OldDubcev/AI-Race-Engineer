@@ -13,9 +13,10 @@ MUTED = PALETTE["muted"]
 
 
 class LiveEngineerScreen(tk.Frame):
-    def __init__(self, master, on_voice_change=None):
+    def __init__(self, master, on_voice_change=None, on_voice_test=None):
         super().__init__(master, bg=BG)
         self._on_voice_change = on_voice_change
+        self._on_voice_test = on_voice_test
         self._last_signature = None
         self._voice_enabled = True
         tk.Label(self, text="LIVE ENGINEER  /  РАДИО", bg=BG, fg=FG,
@@ -31,6 +32,9 @@ class LiveEngineerScreen(tk.Frame):
             fg=FG, bg=PALETTE["surface_raised"], activebackground=PALETTE["accent_soft"],
             activeforeground=FG, padx=12, pady=6, command=self._toggle_voice)
         self.voice_button.pack(side="right")
+        tk.Button(bar, text="Проверить голос", relief="flat", cursor="hand2",
+                  fg=FG, bg=PALETTE["surface"], padx=10, pady=6,
+                  command=self._test_voice).pack(side="right", padx=(0, 8))
         viewport = tk.Frame(self, bg=BG)
         viewport.pack(fill="both", expand=True)
         self.canvas = tk.Canvas(viewport, bg=BG, highlightthickness=0,
@@ -49,6 +53,10 @@ class LiveEngineerScreen(tk.Frame):
 
     def _width(self, event):
         self.canvas.itemconfigure(self._window, width=event.width)
+
+    def _test_voice(self):
+        if callable(self._on_voice_test):
+            self._on_voice_test()
 
     def _toggle_voice(self):
         next_value = not self._voice_enabled
