@@ -49,7 +49,7 @@ class EngineerPreferences:
             mode = data.get(key) if isinstance(data, dict) else None
             return mode if mode in MODES else "all"
         except (OSError, ValueError, UnicodeError, TypeError):
-            return "important"
+            return "all"
 
     def set(self, profile_key, mode):
         key = self._key(profile_key)
