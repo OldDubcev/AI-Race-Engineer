@@ -113,10 +113,16 @@ class LiveRaceContext:
                or f.confidence != "measured" or not f.profile_key
                or not f.session_key or not math.isfinite(f.observed_at)
                or not math.isfinite(f.age_seconds)
-               or f.age_seconds < 0 or f.age_seconds > self.max_field_age_s
-               or f.observed_at > now + 0.01 for f in facts):
+               or f.age_seconds < 0 or f.observed_at > now + 0.01
+               for f in facts):
             self.reset("invalid-provenance")
             return self.snapshot()
+        # A stale ancillary channel cannot refresh itself or poison an
+        # otherwise current lap boundary. Reject it alone; stale lap data
+        # will cause a deliberate loss of continuity below.
+        fresh = tuple(f for f in facts
+                      if f.age_seconds <= self.max_field_age_s
+                      and now - f.observed_at <= self.max_field_age_s + .01)
         owners = {(f.profile_key, f.session_key) for f in facts}
         if len(owners) != 1:
             self.reset("mixed-session")
@@ -129,7 +135,7 @@ class LiveRaceContext:
         self._owner = owner
         self._last_seen = float(now)
         unique = {}
-        for f in facts:
+        for f in fresh:
             if f.channel in unique:
                 self.reset("duplicate-channel")
                 return self.snapshot()
