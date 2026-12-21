@@ -59,6 +59,7 @@ class EngineerConversation:
         self._sequence = 0
         self._prev_codes = set()
         self._had_signal = False
+        self._last_summary_lap = None
 
     def _append(self, *, now, code, text, priority=2, evidence=(),
                 lap=None, simulation=False):
@@ -83,6 +84,7 @@ class EngineerConversation:
         self._owner = None
         self._prev_codes.clear()
         self._had_signal = False
+        self._last_summary_lap = None
 
     def update(self, facts, *, now, context_state=None, simulation=False):
         if type(now) not in (int, float) or not math.isfinite(now):
@@ -131,6 +133,25 @@ class EngineerConversation:
                     lap=lap, simulation=simulation, evidence=("ers",),
                     text=f"Отлично, ERS восстановился до {charge:.0f}%. Запас энергии снова есть."))
         self._prev_codes = current_codes
+        # A real engineer also provides occasional grounded status, rather
+        # than only speaking when something has become abnormal. This is a
+        # neutral measurement report, NEVER a weather/tyre strategy claim.
+        if (not produced and not new and lap is not None and lap >= 2
+                and lap % 2 == 0 and lap != self._last_summary_lap
+                and status is not None
+                and status.ers_percent is not None
+                and status.fuel_kg is not None):
+            variants = (
+                f"Круг {lap}. ERS {status.ers_percent:.0f} процентов, "
+                f"топливо {status.fuel_kg:.1f} килограмма. Продолжаю следить.",
+                f"По данным на круге {lap}: заряд ERS {status.ers_percent:.0f} процентов, "
+                f"топлива {status.fuel_kg:.1f} килограмма. На связи.",
+            )
+            new.append(self._append(
+                now=now, code="LAP_STATUS", priority=2,
+                lap=lap, simulation=simulation, evidence=("ers", "fuel", "lap"),
+                text=variants[(lap // 2) % len(variants)]))
+            self._last_summary_lap = lap
         for msg in produced:
             body = msg.text
             # Constrained varied speech; never turn unknown signals into claims.
