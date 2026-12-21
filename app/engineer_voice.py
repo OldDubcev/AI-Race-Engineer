@@ -1,0 +1,92 @@
+"""Local nonblocking Windows radio TTS: SAPI via System.Speech, no API keys.
+
+Engine events are consumed once on the Tk polling thread, never on UDP/
+SQLite worker callbacks. Windows output follows the PC's default audio
+device: PS5 console headsets are NOT automatically bridged to this audio.
+"""
+from collections import deque
+import base64
+import os
+import subprocess
+import sys
+import threading
+
+# Strictly plain UTF-16LE encoded PowerShell, never interpolation into shell.
+_SCRIPT = r"""
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $s.SetOutputToDefaultAudioDevice()
+    $s.Rate = -1
+    $s.Volume = 85
+    $s.Speak([string]$env:ARE_RADIO_TEXT)
+} finally { $s.Dispose() }
+"""
+_CODE = base64.b64encode(_SCRIPT.encode("utf-16le")).decode("ascii")
+
+
+class LocalRadioVoice:
+    """One daemon worker; FIFO speech, finite queue and safe shutdown."""
+    def __init__(self, *, enabled=True, capacity=32, runner=None):
+        if type(capacity) is not int or not 2 <= capacity <= 200:
+            raise ValueError("Invalid voice capacity")
+        self.supported = sys.platform == "win32" or runner is not None
+        self.enabled = bool(enabled) and self.supported
+        self.capacity = capacity
+        self._runner = runner or self._speak
+        self._queue = deque()
+        self._condition = threading.Condition()
+        self._thread = None
+        self._closed = False
+        self._seen = set()
+        self.error = None
+
+    def submit(self, entry):
+        """Never blocks UI on speech; one unique sequence per session."""
+        identity = (entry.profile_key, entry.session_key, entry.sequence)
+        with self._condition:
+            if not self.enabled or self._closed or identity in self._seen:
+                return False
+            if len(self._queue) >= self.capacity:
+                self.error = "Очередь голосовых сообщений заполнена"
+                return False
+            self._seen.add(identity)
+            self._queue.append(entry.text)
+            if self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._work, name="ARE-Radio-TTS", daemon=True)
+                self._thread.start()
+            self._condition.notify()
+        return True
+
+    @staticmethod
+    def _speak(text):
+        env = dict(os.environ, ARE_RADIO_TEXT=text)
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # No shell=True, no network, no voice files, bounded child lifetime.
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive",
+             "-EncodedCommand", _CODE],
+            env=env, timeout=25, check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=creationflags)
+
+    def _work(self):
+        while True:
+            with self._condition:
+                while not self._queue and not self._closed:
+                    self._condition.wait()
+                if self._closed:
+                    return
+                text = self._queue.popleft()
+            try:
+                self._runner(text)
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.error = type(exc).__name__
+
+    def close(self):
+        # Closing never waits for a potentially hung system speech driver.
+        with self._condition:
+            self._closed = True
+            self._queue.clear()
+            self._condition.notify_all()
