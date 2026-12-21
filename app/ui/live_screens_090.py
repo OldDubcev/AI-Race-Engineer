@@ -10,6 +10,7 @@ from tkinter import ttk
 from ui.design_system import PALETTE
 from ui.section_registry_090 import Section090
 from live_engineer_feed import LiveEngineerFeed
+from engineer_preferences import EngineerPreferences
 from live_race_context import LiveRaceContext
 from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
@@ -317,10 +318,14 @@ class LiveScreens090:
         self._widgets=[]
         self._engineer_views=[]
         self._engineer_feed=LiveEngineerFeed()
+        self._engineer_preferences=EngineerPreferences()
+        self._engineer_profile=None
+        self._engineer_mode='important'
         # Bounded observational memory; no SQLite/UDP owner or advice yet.
         self._race_context=LiveRaceContext()
         def engineer(parent):
-            screen=LiveEngineerScreen(parent)
+            screen=LiveEngineerScreen(parent, on_mode_change=self._change_engineer_mode)
+            screen.set_mode(self._engineer_mode)
             self._engineer_views.append(screen)
             return screen
         def race(parent):
@@ -337,6 +342,14 @@ class LiveScreens090:
         shell.register_screen("live_race",race)
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
         shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "live_analytics", engineer), position=1)
+
+    def _change_engineer_mode(self, mode):
+        if self._engineer_profile is None:
+            return False
+        if not self._engineer_preferences.set(self._engineer_profile, mode):
+            return False
+        self._engineer_mode=mode
+        return True
 
     def start(self):
         if self._closed:
@@ -359,6 +372,13 @@ class LiveScreens090:
                 self._engineer_feed.reset()
             now=time.monotonic()
             context_state=self._race_context.update(facts, now=now)
+            profile=facts[0].profile_key if facts else None
+            if profile != self._engineer_profile:
+                self._engineer_profile=profile
+                self._engineer_mode=self._engineer_preferences.get(profile)
+                for view in self._engineer_views:
+                    if view.winfo_exists():
+                        view.set_mode(self._engineer_mode)
             self._engineer_feed.update(
                 facts, now=now, context_state=context_state)
             for view in self._engineer_views[:]:
@@ -376,6 +396,7 @@ class LiveScreens090:
         except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
             self._engineer_feed.reset()
             self._race_context.reset("host-error")
+            self._engineer_profile=None
             for view in self._engineer_views[:]:
                 if view.winfo_exists():
                     view.render_engineer((), live=False,
