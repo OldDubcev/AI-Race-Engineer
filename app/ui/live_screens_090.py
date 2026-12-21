@@ -323,6 +323,7 @@ class LiveScreens090:
         self._voice=LocalRadioVoice(enabled=not self.simulation)
         self._voice_enabled=self._voice.enabled
         self._voice_test_sequence=0
+        self._voice_owner=None
         self._race_context=LiveRaceContext()
         def engineer(parent):
             screen=LiveEngineerScreen(
@@ -383,6 +384,14 @@ class LiveScreens090:
                 facts=()
             now=time.monotonic()
             context_state=self._race_context.update(facts, now=now)
+            # Queued advice from a disconnected or previous session must
+            # never be spoken during a new driver's run.
+            owners={(f.profile_key, f.session_key) for f in facts}
+            voice_owner=next(iter(owners)) if len(owners)==1 else None
+            if voice_owner != self._voice_owner:
+                if self._voice_owner is not None:
+                    self._voice.cancel_pending()
+                self._voice_owner=voice_owner
             # Exactly the same owned message stream feeds text and audio.
             published=self._radio.update(
                 facts, now=now, context_state=context_state, simulation=self.simulation)
