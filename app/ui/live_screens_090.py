@@ -321,7 +321,7 @@ class LiveScreens090:
         # Compatibility alias for existing G4 tests and QA inspection.
         self._engineer_feed=self._radio.feed
         self._voice=LocalRadioVoice(enabled=not self.simulation)
-        self._voice_enabled=not self.simulation
+        self._voice_enabled=self._voice.enabled
         self._race_context=LiveRaceContext()
         def engineer(parent):
             screen=LiveEngineerScreen(parent, on_voice_change=self._change_voice)
@@ -381,6 +381,7 @@ class LiveScreens090:
                     view.render_engineer(tuple(self._radio.entries),
                                          live=bool(facts), simulation=self.simulation,
                                          now=now)
+                    view.set_voice_error(self._voice.error)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)
