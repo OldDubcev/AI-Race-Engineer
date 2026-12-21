@@ -1,0 +1,88 @@
+name: ARE 0.9.3 — unsigned intelligent engineer Windows candidate
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'ci/preflight_candidate_093.py'
+      - 'tests/test_093_candidate_udp_advice.py'
+      - 'docs/release-notes/v0.9.3.md'
+      - '.github/workflows/are-093-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: are-093-candidate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/are-093')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    name: 0.9.3 real decoder scenarios / production-entry frozen UI QA
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Confirm 3 contextual scenarios from real packet decoder
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_093_candidate_udp_advice.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic decoded 0.9.3 advice gate failed' }
+          python -m unittest discover -s tests -p test_093_engineer_ux.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Engineer intervention / TTL gate failed' }
+      - name: Stage signed-layout source manifest as UNSIGNED candidate only
+        run: python ci/preflight_candidate_093.py
+      - name: Build true production entrypoint (unsigned)
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import subprocess
+          from ci.build_windows_release_090 import portable_command
+          root = Path('.').resolve()
+          manifest = root/'out/release-093-candidate/version.json'
+          subprocess.run(portable_command(root, manifest, root/'out/windows-093-candidate'),
+                         check=True, cwd=root)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'v0.9.3 portable build failed' }
+      - name: Real frozen startup and UI probes (no PS5 or game data)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-093-ISOLATED-LOCALAPPDATA'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe = (Resolve-Path 'out/windows-093-candidate/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-ui','--probe-host')) {
+            $p = Start-Process -FilePath $exe -ArgumentList $flag -PassThru
+            try {
+              if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) {
+                throw "0.9.3 frozen $flag failed or timed out"
+              }
+            } finally {
+              if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $assets = Get-ChildItem 'out/windows-093-candidate/dist/AI Race Engineer' -Recurse -File
+          foreach ($icon in @('live_race.png','live_analytics.png')) {
+            if (@($assets | Where-Object Name -eq $icon).Count -ne 1) {
+              throw "Required LIVE icon not exactly once: $icon"
+            }
+          }
+          Write-Host 'ARE_093_FROZEN_WINDOWS_UI_QA_PASS'
+      - name: Pack isolated unsigned QA candidate and SHA256
+        shell: pwsh
+        run: |
+          $name='AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip'
+          Compress-Archive -Path 'out/windows-093-candidate/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
+          $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ARE-v0.9.3-Windows-Candidate-Unsigned
+          path: |
+            AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip
+            AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip.sha256
+          retention-days: 14
+          if-no-files-found: error
