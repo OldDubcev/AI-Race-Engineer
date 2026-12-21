@@ -55,11 +55,24 @@ class TranscriptTests(unittest.TestCase):
 
     def test_unchanged_normal_conditions_do_not_invent_dialogue(self):
         radio = EngineerConversation()
-        intro = radio.update(facts(ers=.75, now=10), now=10)
+        intro = radio.update(facts(ers=.75, lap=1, now=10), now=10)
         self.assertEqual([e.code for e in intro], ["RADIO_ON"])
         for i in range(11, 200):
-            self.assertEqual(radio.update(facts(ers=.75, now=i), now=i), ())
+            self.assertEqual(radio.update(facts(ers=.75, lap=1, now=i), now=i), ())
         self.assertEqual(len(radio.entries), 1)
+
+    def test_short_race_neutral_radio_updates_on_laps_two_and_four(self):
+        radio = EngineerConversation()
+        codes = []
+        for lap in range(1, 6):
+            for tick in range(3):
+                now = lap * 10 + tick * .2
+                new = radio.update(facts(ers=.75, fuel=12.5, lap=lap, now=now),
+                                   now=now)
+                codes.extend(x.code for x in new)
+        self.assertEqual(codes, ["RADIO_ON", "LAP_STATUS", "LAP_STATUS"])
+        self.assertEqual([x.lap for x in radio.entries], [4, 2, 1])
+        self.assertTrue(all("12.5" in e.text for e in radio.entries if e.code == "LAP_STATUS"))
 
     def test_voice_worker_fifo_dedup_and_mute(self):
         done = threading.Event()
