@@ -59,7 +59,7 @@ class LiveAdviceLifecycleTests(unittest.TestCase):
         return (VerifiedFact(channel="fuel", value=fuel, unit="kg",
                              source="LIVE", session_key=session,
                              profile_key="pilot", observed_at=t,
-                             age_seconds=0.1, confidence="measured"),)
+                             age_seconds=0.1, provenance="synthetic-unit-test", confidence="measured"),)
 
     def test_recovery_withdraws_old_advice_before_ttl(self):
         feed = LiveEngineerFeed(ttl_s=20)
