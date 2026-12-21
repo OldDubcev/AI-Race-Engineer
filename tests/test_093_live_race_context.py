@@ -72,7 +72,7 @@ class G4LiveContextTests(unittest.TestCase):
         c = LiveRaceContext(max_gap_s=15)
         c.update(sample(2,t=20),now=20)
         c.update(sample(3,t=22),now=22)
-        state = c.update(sample(4,t=18),now=23)
+        state = c.update(sample(4,t=21.5),now=22.3)
         self.assertEqual([a.lap for a in state.boundaries], [4])
         self.assertEqual(state.observed_fuel_deltas_kg, ())
 
