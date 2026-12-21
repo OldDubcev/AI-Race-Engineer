@@ -66,7 +66,10 @@ class LocalRadioVoice:
                 self._queue.appendleft((entry.text, entry.priority))
                 if (self._active_process is not None and self._active_priority is not None
                         and self._active_priority > 1):
-                    self._active_process.terminate()
+                    try:
+                        self._active_process.terminate()
+                    except OSError:
+                        pass
             else:
                 self._queue.append((entry.text, entry.priority))
             if self._thread is None:
@@ -117,9 +120,21 @@ class LocalRadioVoice:
                 with self._condition:
                     self._active_priority = None
 
+    def cancel_pending(self):
+        """Invalidate queued speech on a race/profile boundary."""
+        with self._condition:
+            self._queue.clear()
+            if self._active_process is not None:
+                try:
+                    self._active_process.terminate()
+                except OSError:
+                    pass
+
     def set_enabled(self, enabled):
         with self._condition:
             self.enabled = bool(enabled) and self.supported and not self._closed
+            if self.enabled:
+                self.error = None
             if not self.enabled:
                 self._queue.clear()
                 if self._active_process is not None:
