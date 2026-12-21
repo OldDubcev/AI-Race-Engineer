@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/are-093')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/are-093') || startsWith(github.head_ref, 'fix/are-093')
     runs-on: windows-latest
     timeout-minutes: 25
     name: 0.9.3 real decoder scenarios / production-entry frozen UI QA
