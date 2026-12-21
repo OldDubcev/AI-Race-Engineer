@@ -30,6 +30,9 @@ def stage_candidate(root=ROOT):
     meta = build_manifest(root / "app")  # validates immutable v0.8.4 baseline
     meta.update(version="0.9.3", launcher_entry="race.py",
                 release_notes="ARE 0.9.3 intelligent LIVE engineer / unsigned candidate only")
+    # Launcher v2.0.1 must install the reviewed 0.9 source bridge, not the
+    # immutable legacy 0.8.4 race.py contained in the baseline inventory.
+    meta["sha256"]["race.py"] = hashlib.sha256(release_member_bytes(root, "race.py")).hexdigest()
     for name in SIGNED_ASSETS:
         meta["sha256"][name] = hashlib.sha256(release_member_bytes(root, name)).hexdigest()
     members = meta["sha256"]
