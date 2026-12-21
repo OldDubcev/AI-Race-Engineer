@@ -63,6 +63,12 @@ class LiveEngineerScreen(tk.Frame):
         self.voice_button.configure(
             text=("Голос: включён" if self._voice_enabled else "Голос: выключен"))
 
+    def set_voice_error(self, error):
+        if error:
+            self.voice_button.configure(text="Голос: ошибка · проверь Windows")
+        else:
+            self.set_voice(self._voice_enabled)
+
     def render_engineer(self, messages, *, live=False, simulation=False,
                         now=None, context_progress=0):
         # Accepting unused prior args keeps old preview hosts compatible.
