@@ -13,9 +13,10 @@ import time
 
 from qol import PacketHealth
 from setup_telemetry import decode_setup
+from dynamics_telemetry import decode_dynamics, PACKET_CHANNELS
 from session_metadata import from_packet as session_from_packet
 
-EXPECTED = {1: 926, 2: 1399, 4: 1470, 5: 1233, 6: 1448, 7: 1445, 10: 1133}
+EXPECTED = {0: 1325, 13: 273, 1: 926, 2: 1399, 4: 1470, 5: 1233, 6: 1448, 7: 1445, 10: 1133}
 VALID_PACKET_IDS = frozenset(EXPECTED)
 
 # F1 25: 2026 Season Pack UDP spec. All official raw packet types must
@@ -96,6 +97,7 @@ def decode_packet(packet):
         setup = decode_setup(packet)
         if setup is not None:
             own["setup"] = setup.as_dict()
+            own["setup_metadata"] = setup.as_metadata()
     elif p in (2, 6, 7, 10):
         offset = 29 + index * {2: 57, 6: 59, 7: 59, 10: 46}[p]
         if p == 2:
@@ -157,6 +159,7 @@ def decode_packet(packet):
                     own[direction + "_lastlap"] = peer["last"]
     if p == 10:
         own["damage_max"] = max(field["damage"])
+    own.update(decode_dynamics(packet))
     return (packet[7:15], index, p, own, field)
 
 
@@ -226,10 +229,14 @@ class LiveAccumulator090:
             self.uid, self.player = uid, player
             self.generation += 1
             self.health = PacketHealth(stale=self.stale_seconds)
+        for key in PACKET_CHANNELS.get(packet_id, ()):
+            self.data.pop(key, None)
+            self.data_at.pop(key, None)
         if packet_id == 5:
             # A blank/malformed player slot must invalidate previous setup.
-            self.data.pop("setup", None)
-            self.data_at.pop("setup", None)
+            for key in ("setup", "setup_metadata"):
+                self.data.pop(key, None)
+                self.data_at.pop(key, None)
         if packet_id == 2:
             for key in ("gap_ahead", "gap_behind", "ahead_lastlap", "behind_lastlap"):
                 self.data.pop(key, None)

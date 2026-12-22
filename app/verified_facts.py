@@ -6,6 +6,7 @@ An absent, stale or malformed field is unknown, never guessed.
 """
 from dataclasses import dataclass
 import math
+from dynamics_telemetry import UNITS as DYNAMICS_UNITS
 
 
 # Deliberately small verified scalar subset; expand only against decoded tests.
@@ -37,6 +38,8 @@ SCALAR_UNITS = {
     "penalties": "seconds",
     "result_status": "code",
 }
+
+SCALAR_UNITS.update(DYNAMICS_UNITS)
 
 
 @dataclass(frozen=True)
@@ -79,13 +82,28 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
     data = getattr(snapshot, "data", None)
     if not isinstance(data, dict):
         return ()
-    facts = []
-    # Real LIVE snapshots expose the monotonic age of each scalar field.
-    # The latest UDP packet may be a different packet family (lap/status),
-    # so its global age must never freshen an older throttle or brake sample.
     data_ages = getattr(snapshot, "data_ages", None)
     if data_ages is not None and not isinstance(data_ages, dict):
         return ()
+    facts = _observed_facts(
+        data, data_ages=data_ages, age=age, now=now,
+        max_age_seconds=max_age_seconds,
+        ers_unit=getattr(snapshot, "ers_unit", "fraction"),
+        source="LIVE", session_key=session_key, profile_key=profile_key,
+        provenance="validated-live-snapshot")
+    rewind = getattr(snapshot, "flashback_count", None)
+    if type(rewind) is int and rewind >= 0 and facts:
+        facts.append(VerifiedFact(
+            "flashback_count", float(rewind), "count", "LIVE", session_key,
+            profile_key, float(now), 0.0, "native-event-counter"))
+    return tuple(facts)
+
+
+
+def _observed_facts(data, *, data_ages, age, now, max_age_seconds, ers_unit,
+                    source, session_key, profile_key, provenance):
+    """One scalar validation/normalization policy for observed LIVE and RAW."""
+    facts = []
     for channel, unit in SCALAR_UNITS.items():
         if channel == "tyre_wear_max":
             wheel_wear = data.get("wear")
@@ -99,6 +117,9 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         else:
             value = data.get(channel)
             age_key = channel
+        # Extended channels require actual per-channel receive timestamps.
+        if channel in DYNAMICS_UNITS and data_ages is None:
+            continue
         channel_age = age
         if data_ages is not None:
             channel_age = data_ages.get(age_key)
@@ -112,7 +133,7 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
             continue
         if channel == "ers":
             # Never guess from magnitude. 1% and a full store (1.0) overlap.
-            unit_in = getattr(snapshot, "ers_unit", "fraction")
+            unit_in = ers_unit
             if unit_in == "percent":
                 if not 0 <= value <= 100:
                     continue
@@ -149,14 +170,29 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         if channel == "compound" and (type(value) is not int or value not in (7, 8, 16, 17, 18)):
             continue
         facts.append(VerifiedFact(
-            channel=channel, value=float(value), unit=unit, source="LIVE",
+            channel=channel, value=float(value), unit=unit, source=source,
             session_key=session_key, profile_key=profile_key,
             observed_at=float(now - channel_age), age_seconds=float(channel_age),
-            provenance="validated-live-snapshot"))
-    rewind = getattr(snapshot, "flashback_count", None)
-    if type(rewind) is int and rewind >= 0 and facts:
-        facts.append(VerifiedFact(
-            "flashback_count", float(rewind), "count", "LIVE", session_key,
-            profile_key, float(now), 0.0, "native-event-counter"))
-    return tuple(facts)
+            provenance=provenance))
+    return facts
 
+
+def from_replay_observation(data, *, session_key, profile_key, game_seconds,
+                            recording_id, sequence):
+    """For verified retained packets from the owned clean Replay reader.
+
+    All values come from this packet, not an interpolated multi-packet state.
+    observed_at uses game time, not the LIVE monotonic clock.
+    """
+    if (not all(isinstance(v, str) and v.strip()
+                for v in (session_key, profile_key, recording_id))
+            or type(sequence) is not int or sequence < 1
+            or type(game_seconds) not in (int, float)
+            or not math.isfinite(game_seconds) or game_seconds < 0
+            or not isinstance(data, dict)):
+        return ()
+    return tuple(_observed_facts(
+        data, data_ages={k: 0.0 for k in data}, age=0.0,
+        now=game_seconds, max_age_seconds=1.0, ers_unit="percent",
+        source="REPLAY", session_key=session_key, profile_key=profile_key,
+        provenance=f"clean-raw:{recording_id}:{sequence}"))
