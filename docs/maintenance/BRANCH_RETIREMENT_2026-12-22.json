@@ -1,0 +1,430 @@
+{
+  "schema": "ARE-branch-retirement-2026-12-22-v1",
+  "repo": "OldDubcev/AI-Race-Engineer",
+  "expected_previous_main_sha": "1522235b507da39407058645ec8b9a43fd8a6450",
+  "maintenance_branch": "maintenance/post-093-audit-20261222",
+  "archive_anchor": {
+    "name": "feature/are-090-candidate-manifest-20261215",
+    "sha": "3320d9f5b1f6ead70bdbacf3fa1d11a88d16d794",
+    "pr": 101,
+    "merged_sha": "5f860fbc9fa41ded10a6b04ac9bd969eceea6d00"
+  },
+  "retire": [
+    {
+      "name": "audit/architecture-ci-baseline-20261215",
+      "sha": "658d0cb3dd9014221908fca95a330b9a1ebe5fde",
+      "pr": 109,
+      "merged_sha": "bffbad445fce4f4bb74162243a3c30d06f850d87",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "audit/replay-studio-performance-baseline-20261215",
+      "sha": "efd376356cc878764587b6ca3ea920b881081bff",
+      "pr": 111,
+      "merged_sha": "c135f9998c2bb5e1b281d2f17b7e09433c6c788a",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "ci/are-093-signed-gate",
+      "sha": "18f921b053a863d98d7449058b092b1f6a5c0d2c",
+      "pr": 164,
+      "merged_sha": "0677567fc5a18430fa159eedc60c17d22cafe8ee",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "ci/fail-closed-frozen-scope-20261215",
+      "sha": "156b7a3daa2256e663e1f57a4e1a92951d1a7d00",
+      "pr": 110,
+      "merged_sha": "dc8c02fd686e04d5ccf460c0768ad829890bb82d",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "ci/launcher-183-signed-candidate-gates",
+      "sha": "73e9d975c5b4efb076f1595d025c98646020301b",
+      "pr": 129,
+      "merged_sha": "449bc683472eea6991bc75928eb8f494717e0571",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "cleanup/091-remove-mockup-sections",
+      "sha": "7480b3ea7a3efb8d58db74273bcdd2740a8d0c70",
+      "pr": 115,
+      "merged_sha": "2e63a5785a1c1f18d60dd5d53e330d1fce915179",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "codex/are-091-release-smoke-fix",
+      "sha": "70e9182e6240f264712fa51281cd5a9abf8a6992",
+      "pr": 143,
+      "merged_sha": "1c32a8fa11d0c948939b9d0b749e85d4302acab8",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "codex/are-091-replay-fidelity",
+      "sha": "21e5da3e74b1a2e8f433b4a6aa79aab723089cb3",
+      "pr": 140,
+      "merged_sha": "be75074658e42e3c4d122934122d4fb7d2572a53",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "codex/launcher-rollback-cross-drive",
+      "sha": "9adb80efdfbd2219b91d9b2ca3b13284f6108fcc",
+      "pr": 139,
+      "merged_sha": "7bb6f4b482aea912041a02f0e8a112bbb56995f5",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/are-093-published",
+      "sha": "4b17433b56b8b40ac1ace5e1462bb19953e02c38",
+      "pr": 166,
+      "merged_sha": "4fdd165ed4274632a145e3d381369af5119c9499",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/are-ml-lab-roadmap",
+      "sha": "7299cec04230f91402e48b2f3458e71c296fce58",
+      "pr": 169,
+      "merged_sha": "1522235b507da39407058645ec8b9a43fd8a6450",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/gates-g1-g5-owner-guide-20261215",
+      "sha": "e5ea820f943da71da21fb1b230cf1703fb03b62e",
+      "pr": 113,
+      "merged_sha": "28888ed2bdcb79b9697bcc142828cccfb5f4f63b",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/launcher-183-published-sync",
+      "sha": "37971a470e4726bb3ab5452e2cd74c291ded79d6",
+      "pr": 134,
+      "merged_sha": "a341c746b83539c9196fd22bc3721dc6eb765a1c",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/launcher-184-published-status",
+      "sha": "e64ad783ebbfd5305c67d1ceec05d75a4d891502",
+      "pr": 137,
+      "merged_sha": "2db80f1ba32e94c9e72052063a0e9f642038cb93",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/release-092-published-status",
+      "sha": "a1a3d7107176970b49d10f54e12e99b5a820d48e",
+      "pr": 154,
+      "merged_sha": "6e74938e6c6805941db4a4b4dc6807ae931b168a",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/v1-foundation-freeze-20261215",
+      "sha": "95e6cef591d053d015318811d45ef7b8a7d7a11f",
+      "pr": 112,
+      "merged_sha": "c3c619dc8781af9df4658ad508cd28bc6043c1c9",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "docs/v1-roadmap-after-093",
+      "sha": "94a17bc57a3951bdbd5a372609c40679deb20cdb",
+      "pr": 167,
+      "merged_sha": "a616a2ff25b74422a9e05fe08c88f3b19d224059",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feat/are-093-block-c-engineer-ux",
+      "sha": "ce8a38364562417aaad972f7bda1470905626382",
+      "pr": 158,
+      "merged_sha": "3314cac083e6f805c4710556aa294f20a5095d94",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feat/are-093-engineer-radio-conversation",
+      "sha": "9d26d276f12cf8d01dca0843c9c87adfb5d28145",
+      "pr": 163,
+      "merged_sha": "bcf505cd12314dbd9b5aeda17f73071ce0c89959",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/093-live-coaching-block-b",
+      "sha": "f11f8d4a8f0ca7c70530e279d17bfff1dccd32a1",
+      "pr": 157,
+      "merged_sha": "9b775df3027547dd275f2f24df41ef4062ba15a6",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/093-live-context-block-a",
+      "sha": "27b255c4182981720ceede3697a96d2ddcf02916",
+      "pr": 156,
+      "merged_sha": "c281dcd96d906c7a8de56798d5692e079a21477d",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/are-090-image-assets",
+      "sha": "d9c73c6d1c95d64e55810235a1b5d39b296d42fd",
+      "proof": "archive_ancestor",
+      "archive_sha": "3320d9f5b1f6ead70bdbacf3fa1d11a88d16d794"
+    },
+    {
+      "name": "feature/are-090-race-control-peloton-fidelity",
+      "sha": "43bc5feecd02bf0a89293ccca1c821c08414956b",
+      "proof": "archive_ancestor",
+      "archive_sha": "3320d9f5b1f6ead70bdbacf3fa1d11a88d16d794"
+    },
+    {
+      "name": "feature/g4-live-engineer-visible-mvp",
+      "sha": "99dc68e1c73b85ae9a4f9026c940c96ed7f82810",
+      "pr": 149,
+      "merged_sha": "638c373a3bb89bf309f1eafa8a46f100f3f0675f",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/g4-live-facts-udp-baseline",
+      "sha": "58a4f5765341a815b10c4f955f7942236004d028",
+      "pr": 146,
+      "merged_sha": "86644ddbb62ea67ae8401799572875815e72af01",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/g4-measured-race-status",
+      "sha": "fe5f673beb8717107f635a21b1d9248617965679",
+      "pr": 147,
+      "merged_sha": "69eba566738d89f87a889dcc2f918a18be26cb44",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/g4-verified-clean-lap-assessment",
+      "sha": "01f74db9eea0f24c65e7ba02e6a10bca938f726f",
+      "pr": 148,
+      "merged_sha": "ba21f88bec6ab8657e56b969fed1116e79958d94",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/g4-verified-facts-foundation",
+      "sha": "689ad84e4f112f3d446b168e554c1248a833633f",
+      "pr": 145,
+      "merged_sha": "d5ef46889b991bd44129bb53974ecdaf74a2da29",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/launcher-183-signed-self-update-foundation",
+      "sha": "8019c0dab7118ebaf2db1ad70f0fb9bf33468601",
+      "pr": 128,
+      "merged_sha": "2496930f90af1b749efc90f3bd8d7d42b942882b",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "feature/launcher-200-visual-shell",
+      "sha": "a4b36f418c4055ffbf52a3d35acf6df010289e08",
+      "pr": 138,
+      "merged_sha": "2b1479e2ff24d02e3acad6d206fa908c8a33fb1d",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/091-bug68-engineer-name",
+      "sha": "5559f27af25e6259a893f21081f65134523f0395",
+      "pr": 116,
+      "merged_sha": "650b9a3b0d1713eca70a33b4969751be866933d4",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/091-replay-seek-preserve-completed-result",
+      "sha": "e5365aaeb4ffc23fe6bef37960ad433858a42e61",
+      "pr": 119,
+      "merged_sha": "8d121f46d15ab9a246040cc79c178e63004f7e60",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/091-unified-localappdata-root",
+      "sha": "1549c7b901ce4881ede2ddfe5fd1c985bc79a5bb",
+      "pr": 121,
+      "merged_sha": "d20cd1c24b069a82b421c79ebc6e36b08abd9d84",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/are-091-launcher-native-version-label-125",
+      "sha": "9fc9ea40116da78220acbed6e5adbfb975f7cadb",
+      "pr": 126,
+      "merged_sha": "6f5b1a44308b022f99c2d7407258feef11a347b7",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/are-093-short-wet-race-silence",
+      "sha": "e86597eb17b77b3e114c01458589b5eb836548a1",
+      "pr": 161,
+      "merged_sha": "de0ab815b0e2fe411b9a370df29e98edbdb686e9",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-183-candidate-yaml-parse",
+      "sha": "8eaa4bcb9298c7dccc03a59df8076f93518cb301",
+      "pr": 131,
+      "merged_sha": "45c0d8cfb4e65a2329e8b712b241cd87332117a2",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-183-final-candidate-gates",
+      "sha": "1e56a137b782dbb8e7add0627a45d27a672f7882",
+      "pr": 130,
+      "merged_sha": "0f7f5a513792f4aaa07a971881f96b8d5ed6009b",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-183-publish-checkout-ref",
+      "sha": "22ffe69a4d7ccc8d69ee4ffe34aaceb734e58b9f",
+      "pr": 133,
+      "merged_sha": "bcee25c766338fefcec1f1462b20f2748313cb63",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-183-retention-manual-check-release",
+      "sha": "6961e92540dbc21acce5cf78ecdbfd187e352098",
+      "pr": 132,
+      "merged_sha": "4984898bfac9a9495408139bf0ef9dfe49e35563",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-184-frozen-ui-update-identity",
+      "sha": "b717f4a59437b129adbb9539a382fcb4d74a019c",
+      "pr": 136,
+      "merged_sha": "8f2f75a863fe30322c912942038dac95f4bc46f3",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-console-worker-processes",
+      "sha": "1bf4e749661ead3c69240d1aa3de386937623def",
+      "pr": 124,
+      "merged_sha": "5e725284eded10b53c309f69c97d7785d65fb745",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-legacy-manager-same-version-repair",
+      "sha": "f9175848f5fa72ac2728dd036048ca81de8100e2",
+      "pr": 123,
+      "merged_sha": "b7d1e6a24ebb9ec51f4c335fe8d2b005f25b4030",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/launcher-shortcut-console-091",
+      "sha": "1f5aaa6a6a5e0e0ee0d7f722c29225ac63a841b9",
+      "pr": 122,
+      "merged_sha": "a15586b206217c6c7df742c7edabdd27face9512",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/live-analytics-ers-qa",
+      "sha": "2fdfc5550a7da7ec7d1b3905b98ba85d254177da",
+      "pr": 150,
+      "merged_sha": "5c07521fdc8da2a6c60a90b1bbe294e6c052895a",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "fix/release-notes-sync-092-qa-suffix",
+      "sha": "27b4651b820381bb62fe649e2522ad64dfc36b35",
+      "pr": 153,
+      "merged_sha": "4e4bdf3b457f63ea1d1e65a2c2b0006954d6990f",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "release/are-093-candidate-gate",
+      "sha": "0972e625c3f44ab7d1464050e1fd83c2b0152671",
+      "pr": 159,
+      "merged_sha": "b515ddf14352fe7118e6ba0db5ff7e818704e91d",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "release/are-093-qualified-publish",
+      "sha": "412b72d3aaebb1e6f1d01506534452d6787946b7",
+      "pr": 165,
+      "merged_sha": "c4a531de3489f1d477fbdf490f7a3f7f80fefad4",
+      "proof": "merged_pr"
+    },
+    {
+      "name": "release/v0.9.2-live-analytics",
+      "sha": "89602db091fe58f7f7862624b8dab717a7ea1074",
+      "pr": 152,
+      "merged_sha": "846332c5d9e8a9ada4c0b36a27da45ebd73ede11",
+      "proof": "merged_pr"
+    }
+  ],
+  "keep": [
+    {
+      "name": "audit/feat-011-replay-baseline",
+      "sha": "1a62a82c8e1ef97cc99aecafdd439646d88b7b06",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "ci/limit-wasteful-windows-pr-builds",
+      "sha": "7a53757f092953cf459120f31964c37f30a08deb",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "docs/release-strategy-small-batches-20261215",
+      "sha": "da3e32f5a6306bde76b8f68e7b80fa202e06b7e9",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "feat/batched-update-ux-diagnostics",
+      "sha": "07c5afd06e0f109c0b2253ad8501840f06baf721",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "feature/are-090-candidate-manifest-20261215",
+      "sha": "3320d9f5b1f6ead70bdbacf3fa1d11a88d16d794",
+      "reason": "immutable archival anchor for original G1–G3 history"
+    },
+    {
+      "name": "feature/are-090-modular-ui-contract",
+      "sha": "935283af2561cfde579117e42e4567871e4baf40",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "feedback-attachments",
+      "sha": "22aedffdb3ef91c8fb914533467760d275814603",
+      "reason": "service ref, do not inspect or delete"
+    },
+    {
+      "name": "fix/are-090-explicit-data-root-20261215",
+      "sha": "9c9c66e8025415c7b98e43b070a8a6c9e718fbe7",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "fix/are-090-release-guard-scope-20261215",
+      "sha": "06e70658aa76ee8ade6dbb8d6730060955e2a4df",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "fix/are-090-storage-lazy-20261215",
+      "sha": "695a52ea4971df932e7039033155e1ec16e200ff",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "fix/windows-exe-version-metadata",
+      "sha": "7fff4608ec4da0d192a9d6cbe97268066ea3d616",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "integration/are-090-release-candidate",
+      "sha": "c60933ab52035cb3762e0d382bca0e10ad859e14",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "integration/are-v084-ci-validation",
+      "sha": "e3d2505a37b12dfcdeea7e44142b62952c2a5f4e",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "main",
+      "sha": "1522235b507da39407058645ec8b9a43fd8a6450",
+      "reason": "default protected"
+    },
+    {
+      "name": "release/v0.8.4-clean-final",
+      "sha": "5155792516408df752c86ebf9cd32ee3122cb95a",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    },
+    {
+      "name": "release/v0.8.4-integrated",
+      "sha": "31c8e83f4beaea6661ca0cb453686c191d7f0fea",
+      "reason": "unique/unmerged or historical release tip; no deletion proof"
+    }
+  ]
+}

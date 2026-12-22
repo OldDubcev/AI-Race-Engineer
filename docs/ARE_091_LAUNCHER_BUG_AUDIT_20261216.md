@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](README.md) · [Current release status](PROJECT_STATUS.md).
+
 # Launcher 1.8.2 → maintenance: BUGARE #14 / #37 / #39 / #51
 
 **16.12.2026.** Scope of ARE 0.9.1 maintenance **and, if Launcher binary/source changes are shipped, a separately versioned Launcher release**. This document records actual source audit; it does **not** certify existing 1.8.2 binaries or publish anything.

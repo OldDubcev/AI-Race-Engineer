@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](README.md) · [Current release status](PROJECT_STATUS.md).
+
 # Profile & Engineer Architecture — AI Race Engineer
 
 **Статус:** согласованный рабочий проект архитектуры; в v0.5.1 профили ещё НЕ реализованы.

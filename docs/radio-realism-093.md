@@ -1,4 +1,6 @@
-# 0.9.3 — radio realism iteration (candidate)
+# 0.9.3 — radio realism, published 22.12.2026
+
+**Current:** [ARE 0.9.3 released](release-notes/v0.9.3.md); approved Ruslan 1.0.0, Launcher 2.0.1 unchanged. Real-race feedback remains pending. Earlier candidate iterations below are historical QA, not the current voice selection or configuration.
 Principles: speak only when useful, keep messages short, prioritize urgent race context, and avoid re-reading the steering wheel. Official Formula 1 sources:
 - https://www.formula1.com/en/latest/article/the-insiders-guide-to-the-pit-wall.CFwHwjTcLNO5Gf4B3Dy4o
 - https://www.formula1.com/en/latest/article/neck-strength-lasers-and-voices-in-drivers-heads-the-incredible-facts-we.7JQUW2jskrwrXxqX3ObjQx.7JQUW2jskrwrXxqX3ObjQx

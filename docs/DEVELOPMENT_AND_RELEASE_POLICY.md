@@ -1,3 +1,5 @@
+> **Current clarification (22.12.2026):** signed Launcher self-update shipped; #23 now tracks residual Windows QA (including consolidated #14/#37/#39/#51). Feedback backlog #102 includes #19. Public repository; full standard CI allowed. Current [G-roadmap](ARE_V1_DEVELOPMENT_ROADMAP_G.md) governs v1.0. Historical 0.9.0 decisions below do not redefine current scope.
+
 ## Обязательное наследие 0.8.4 для 0.9.0 — решение владельца (15.12.2026)
 Из 0.8.4 **обязательно сохранить функционально**, без требования сохранить прежний код или внешний вид:
 1. **Последний актуальный AI Race Launcher**: запуск ARE, штатный механизм обновления/проверки подлинности и отката в пределах реально реализованных возможностей. Не объявлять frozen EXE self-update готовым: #23 остаётся отдельной задачей. Версию Launcher проверять по фактической поставке.

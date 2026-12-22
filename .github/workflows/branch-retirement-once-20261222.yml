@@ -1,0 +1,24 @@
+name: Audited one-shot post-0.9.3 branch retirement
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/maintenance/BRANCH_RETIREMENT_2026-12-22.json'
+permissions:
+  contents: read
+concurrency:
+  group: audited-one-time-branch-retirement-20261222
+  cancel-in-progress: false
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify exact branch heads and archive/merge proof before deletion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python ci/retire_branches_20261222.py

@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](README.md) · [Current release status](PROJECT_STATUS.md).
+
 # BUGARE — повторная ревизия всех багов перед ARE 0.9.1
 
 **Дата:** 16.12.2026 · **Источник:** все 26 открытых Issue и 88 закрытых записей с первой страницы GitHub Issues (включая PR в выдаче), детальные тела открытых BUGARE; `main` после squash PR #115, released ARE 0.9.0 / Launcher 1.8.2. **Не изменять автоматически версии, подписанные пакеты или пользовательские Data.**

@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](README.md) · [Current release status](PROJECT_STATUS.md).
+
 ## ВАЖНО — новая нумерация GitHub Issues с 14.12.2026
 
 **Этот документ сохраняет старые BUG-001…018 как исторические коды**, а не актуальный счётчик. Все GitHub Issues (открытые и закрытые) теперь названы `BUGARE-####`, `NARE-####`, `TRACKARE-####`, `QAARE-####` в зависимости от типа; число берётся из **GitHub Issue number**. Новых `BUG-019` вручную не выдавать: старая строка «следующий BUG-019» ниже **устарела и не применима**. Список текущих 12 открытых BUGARE, пользовательских FAIL, P0/P1/P2 и кросс-ссылок: [ISSUE_AUDIT_2026-12-14.md](ISSUE_AUDIT_2026-12-14.md). Новые REPORT-обращения проходят триаж и переименование после создания GitHub Issue; автоматическое присвоение нового заголовка в приложении ещё не реализовано.
