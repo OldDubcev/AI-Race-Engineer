@@ -1,5 +1,10 @@
 name: Publish ARE v0.9.3 signed intelligent radio release
 on:
+  # Main-only, workflow-file changes trigger signed QA, never publication.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-release-093.yml'
   workflow_dispatch:
     inputs:
       publish:
@@ -175,7 +180,7 @@ jobs:
 
   publish:
     needs: [verify, windows, sign, signed-install]
-    if: github.ref == 'refs/heads/main' && inputs.publish == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true
     runs-on: ubuntu-latest
     name: Publish once after all gates pass
     permissions:
