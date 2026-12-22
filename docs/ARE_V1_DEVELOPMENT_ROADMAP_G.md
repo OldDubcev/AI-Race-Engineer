@@ -1,5 +1,7 @@
 # ARE v1.0 — актуальный статус после 0.9.3 (22.12.2026)
 
+**ARE ML LAB (согласовано 22.12.2026):** [дорожная карта ML-1–ML-7](ARE_ML_LAB_ROADMAP.md) · [#168](https://github.com/OldDubcev/AI-Race-Engineer/issues/168). Исследование внешних датасетов, обучение и сравнение с правилами — без блокирования v1.0. Основной тестовый ПК: Intel Core i5-12400, RTX 4060 8 ГБ VRAM, 32 ГБ RAM; HP ProBook — дополнительная проверка ограниченных ресурсов.
+
 **Стабильная поставка:** [ARE 0.9.3](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.9.3), [Launcher 2.0.1](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v2.0.1), отдельный Voice Engine **Руслан 1.0.0**. [Подписанный CI: обновление и откат](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51106019219), [публикация](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51108718245). Голосовые образцы утверждены владельцем; окончательная оценка радиосвязи в настоящей гонке перенесена на после релиза. **v1.0 пока NO-GO.**
 
 ## Что осталось до v1.0

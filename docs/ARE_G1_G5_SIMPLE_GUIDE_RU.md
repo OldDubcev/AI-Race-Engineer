@@ -1,5 +1,7 @@
 # AI Race Engineer — понятная карта этапов G1–G5
 
+**ARE ML LAB (согласовано 22.12.2026):** [дорожная карта ML-1–ML-7](ARE_ML_LAB_ROADMAP.md) · [#168](https://github.com/OldDubcev/AI-Race-Engineer/issues/168). Исследование внешних датасетов, обучение и сравнение с правилами — без блокирования v1.0. Основной тестовый ПК: Intel Core i5-12400, RTX 4060 8 ГБ VRAM, 32 ГБ RAM; HP ProBook — дополнительная проверка ограниченных ресурсов.
+
 **Актуально на 22 декабря 2026 года (после релиза 0.9.3).** Это краткий русскоязычный путеводитель для владельца продукта, а не новая спецификация или смена сроков. Детали и критерии приёмки остаются в [основном G-roadmap](ARE_V1_DEVELOPMENT_ROADMAP_G.md), [архитектуре v1.0](ARE_V1_AI_ENGINEER_PRODUCT_ARCHITECTURE.md) и [Architecture Foundation Freeze](ARCHITECTURE_FOUNDATION_FREEZE_20261215.md).
 
 ## Что такое G?
