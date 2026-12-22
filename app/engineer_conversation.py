@@ -335,9 +335,9 @@ class EngineerConversation:
             offer("CAR_DAMAGE", 1, "Есть повреждение машины. Оцени управляемость.", ("damage_max",), 75)
         if wear is not None:
             if wear >= 70 and self._observed.get("wear", 0) < 70:
-                offer("TYRES_CRITICAL", 1, f"Износ шин уже {radio_count(wear, ('процент', 'процента', 'процентов'))}. Береги резину, рассмотри пит-стоп.", ("tyre_wear_max",), 90)
+                offer("TYRES_CRITICAL", 1, f"Износ шин — уже {radio_count(wear, ('процент', 'процента', 'процентов'))}. Береги резину, рассмотри пит-стоп.", ("tyre_wear_max",), 90)
             elif wear >= 55 and self._observed.get("wear", 0) < 55:
-                offer("TYRES_WORN", 2, f"Износ шин {radio_count(wear, ('процент', 'процента', 'процентов'))}. Контролируй скольжение.", ("tyre_wear_max",), 90)
+                offer("TYRES_WORN", 2, f"Износ шин — {radio_count(wear, ('процент', 'процента', 'процентов'))}. Контролируй скольжение.", ("tyre_wear_max",), 90)
         if sustained("fuel", reserve is not None and reserve < -.15, 4):
             offer("FUEL_DEFICIT", 1, "По оценке игры не хватает топлива до финиша. Экономь на прямых.", ("reserve",), 120)
         if not green:

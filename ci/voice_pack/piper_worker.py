@@ -98,6 +98,7 @@ def mature_radio_tone(blob):
 STRESS_RULES = (
     (re.compile(r"\bкопи(?=\s+(?:заряд|энергию)\b)", re.IGNORECASE), "kɐpʲˈi"),
     (re.compile(r"\bнакопи(?=\s+(?:заряд|энергию)\b)", re.IGNORECASE), "nəkɐpʲˈi"),
+    (re.compile(r"\bперед(?=\s+атакой\b)", re.IGNORECASE), "pʲˈerʲɪt"),
 )
 
 
@@ -110,7 +111,8 @@ def pronunciation_text(text):
 def check_pronunciation(voice):
     """Verify real Piper phonemization, not merely the presence of markup."""
     for phrase, expected in (("Копи заряд для атаки.", "kɐpʲˈi"),
-                             ("Накопи энергию.", "nəkɐpʲˈi")):
+                             ("Накопи энергию.", "nəkɐpʲˈi"),
+                             ("Прогрей шины перед атакой.", "pʲˈerʲɪt")):
         actual = "".join("".join(sentence) for sentence in
                          voice.phonemize(pronunciation_text(phrase)))
         if expected not in actual:
@@ -122,7 +124,7 @@ def check_pronunciation(voice):
     # inflection cases. These are diagnostics, not acoustic recognition.
     for phrase in ("Береги резину.", "Прогрей шины перед атакой.",
                    "Гонка возобновлена.", "Соблюдай дельту.",
-                   "Штраф: одна секунда.", "Износ шин шестьдесят один процент.",
+                   "Штраф: одна секунда.", "Износ шин — шестьдесят один процент.",
                    "Разрыв до машины сзади — полсекунды.",
                    "Мы были быстрее на одну секунду и две десятых."):
         phonemes = "".join("".join(sentence) for sentence in voice.phonemize(pronunciation_text(phrase)))
@@ -209,7 +211,7 @@ def run(model, *, probe_dir=None):
                                       "Сохраняй темп. Машина сзади приближается.",
                                       "Береги резину. На следующем круге атакуем.",
                                       "Разрыв до машины сзади — полсекунды. Готовься защищаться.",
-                                      "Износ шин шестьдесят один процент. Контролируй скольжение.",
+                                      "Износ шин — шестьдесят один процент. Контролируй скольжение.",
                                       "Пит-стоп завершён. Прогрей шины перед атакой."), 1):
             start = time.perf_counter()
             audio, seconds = synthesize(voice, text)

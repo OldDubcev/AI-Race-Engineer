@@ -97,6 +97,12 @@ class RussianStressTests(unittest.TestCase):
         self.assertEqual(pronunciation_text("Накопи энергию."),
                          "[[ nəkɐpʲˈi ]] энергию.")
 
+    def test_preposition_first_syllable_stress(self):
+        self.assertEqual(pronunciation_text("Прогрей шины перед атакой."),
+                         "Прогрей шины [[ pʲˈerʲɪt ]] атакой.")
+        self.assertEqual(pronunciation_text("Перед машины повреждён."),
+                         "Перед машины повреждён.")
+
     def test_no_unrelated_or_partial_matches(self):
         for phrase in ("Копи угля.", "Копилка.", "Копить заряд.", "Копи бумаги."):
             self.assertEqual(pronunciation_text(phrase), phrase)
