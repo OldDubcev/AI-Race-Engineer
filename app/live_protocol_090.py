@@ -13,6 +13,7 @@ import time
 
 from qol import PacketHealth
 from setup_telemetry import decode_setup
+from weekend_engineering import decode_weekend, decode_player_team
 from dynamics_telemetry import decode_dynamics, PACKET_CHANNELS
 from session_metadata import from_packet as session_from_packet
 
@@ -89,6 +90,7 @@ def decode_packet(packet):
     if p == 1:
         own = dict(track=u("b", 30), air=u("b", 31), total=packet[32],
                    weather=packet[29], safety_car=packet[153])
+        own["weekend"] = decode_weekend(packet)
         session = session_from_packet(packet)
         if session:
             own.update(session_type_id=session["session_type_id"],
@@ -122,6 +124,7 @@ def decode_packet(packet):
         elif p == 10:
             own = dict(wear=list(struct.unpack_from("<4f", packet, offset)))
     if p == 4:
+        own["player_team"] = decode_player_team(packet)
         field["names"] = {
             i: packet[40+i*60:72+i*60].split(b"\0")[0].decode(
                 "utf-8", "replace")
@@ -221,7 +224,18 @@ class LiveAccumulator090:
         if decoded is None:
             return False
         uid, player, packet_id, own, field = decoded
-        if self.uid != uid or self.player != player:
+        old_weekend = self.data.get("weekend")
+        new_weekend = own.get("weekend")
+        # A game can reuse its UID across a session type transition. Never
+        # attach old setup or participants to the new stage of that weekend.
+        context_changed = (packet_id == 1 and isinstance(old_weekend, dict)
+                           and (not isinstance(new_weekend, dict) or any(
+                               old_weekend.get(k) != new_weekend.get(k)
+                               for k in ("season_link", "weekend_link", "session_link",
+                                         "session_type", "circuit_id", "formula",
+                                         "game_build", "game_mode", "rule_set",
+                                         "equal_car", "spectating", "network_game"))))
+        if self.uid != uid or self.player != player or context_changed:
             self.data.clear()
             self.field.clear()
             self.data_at.clear()
@@ -271,7 +285,8 @@ class LiveAccumulator090:
         else:
             own = {key: deepcopy(value)
                    for key, value in self.data.items()
-                   if 0 <= now-self.data_at[key] < self.field_ttl}
+                   if 0 <= now-self.data_at[key] < (
+                       15.0 if key == "player_team" else self.field_ttl)}
             own_ages = {key: now - self.data_at[key] for key in own}
             field = {key: deepcopy(value)
                      for key, value in self.field.items()
