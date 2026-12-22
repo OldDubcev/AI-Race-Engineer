@@ -97,6 +97,7 @@ def decode_packet(packet):
         setup = decode_setup(packet)
         if setup is not None:
             own["setup"] = setup.as_dict()
+            own["setup_metadata"] = setup.as_metadata()
     elif p in (2, 6, 7, 10):
         offset = 29 + index * {2: 57, 6: 59, 7: 59, 10: 46}[p]
         if p == 2:
@@ -233,8 +234,9 @@ class LiveAccumulator090:
             self.data_at.pop(key, None)
         if packet_id == 5:
             # A blank/malformed player slot must invalidate previous setup.
-            self.data.pop("setup", None)
-            self.data_at.pop("setup", None)
+            for key in ("setup", "setup_metadata"):
+                self.data.pop(key, None)
+                self.data_at.pop(key, None)
         if packet_id == 2:
             for key in ("gap_ahead", "gap_behind", "ahead_lastlap", "behind_lastlap"):
                 self.data.pop(key, None)

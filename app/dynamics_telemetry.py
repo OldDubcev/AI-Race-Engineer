@@ -34,12 +34,12 @@ ARRAYS = (
 UNITS = {name: unit for name, unit, _, _ in SCALARS}
 UNITS.update({f"{name}_{w}": unit for name, unit, _, _, _ in ARRAYS for w in WHEELS})
 UNITS.update({"g_lateral": "g", "g_longitudinal": "g", "g_vertical": "g",
-              "sector": "code", "lap_invalid": "code"})
+              "sector": "code", "lap_invalid": "code", "driver_status": "code"})
 PACKET_CHANNELS = {p: frozenset(
     [n for n, _, kind, _ in SCALARS if kind == p] +
     [f"{n}_{w}" for n, _, kind, _, _ in ARRAYS if kind == p for w in WHEELS] +
     (["g_lateral", "g_longitudinal", "g_vertical"] if p == 0 else
-     ["sector", "lap_invalid"] if p == 2 else [])) for p in SIZES}
+     ["sector", "lap_invalid", "driver_status"] if p == 2 else [])) for p in SIZES}
 
 
 def decode_dynamics(packet):
@@ -80,4 +80,6 @@ def decode_dynamics(packet):
             out["sector"] = packet[o+36]
         if packet[o+37] <= 1:
             out["lap_invalid"] = packet[o+37]
+        if packet[o+44] <= 4:
+            out["driver_status"] = packet[o+44]
     return out

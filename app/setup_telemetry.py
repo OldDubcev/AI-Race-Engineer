@@ -35,6 +35,18 @@ class SetupSnapshot:
     def as_dict(self):
         return dict(zip(FIELDS, self.values))
 
+    def as_metadata(self):
+        return {
+            "packet_format": self.packet_format,
+            "session_uid": self.session_uid,
+            "player_index": self.player_index,
+            "frame_id": self.frame_id,
+            "session_time": self.session_time,
+            "fuel_load_kg": self.fuel_load_kg,
+            "engine_braking_percent": self.engine_braking_percent,
+            "ballast": self.ballast,
+        }
+
 
 def decode_setup(packet):
     """Decode only the selected player's slot; reject unsupported wire layouts.
