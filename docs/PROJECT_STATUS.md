@@ -1,3 +1,9 @@
+# CURRENT PRODUCTION STATUS — 22 December 2026
+
+**Published:** [ARE 0.9.3](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.9.3), Launcher 2.0.1, standalone Voice Engine Ruslan 1.0.0. Signed install/rollback [PASS](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51106019219); release [published](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51108718245). One-way offline Russian radio is shipped; text Q&A on a completed race, shared post-race analytics and evidence links remain target v1.0 work. Real-race evaluation of approved voice is post-release. See [current G1–G5 roadmap](ARE_V1_DEVELOPMENT_ROADMAP_G.md). The following earlier production snapshots are historical.
+
+---
+
 ## CURRENT PRODUCTION STATUS — 12 December 2026
 
 **Published:** [ARE v0.8.4](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.8.4) including frozen Launcher 1.8.0. [PR #36](https://github.com/OldDubcev/AI-Race-Engineer/pull/36) merged to main; official [release Actions #48996533025](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/48996533025) completed 4/4 jobs SUCCESS, six release assets uploaded. This supersedes WIP status below.
