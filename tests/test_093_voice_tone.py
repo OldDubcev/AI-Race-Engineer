@@ -7,7 +7,7 @@ import sys
 import unittest
 import wave
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci/voice_pack"))
-from piper_worker import mature_radio_tone, PITCH_RATE
+from piper_worker import mature_radio_tone, PITCH_RATE, NASAL_CENTER_HZ
 
 
 RATE = 22050
@@ -49,13 +49,25 @@ class RadioToneTests(unittest.TestCase):
 
     def test_body_without_dulling_high_band(self):
         gains = []
-        for hz in (150, 3000):
+        for hz in (150, NASAL_CENTER_HZ, 3000):
             samples = sine(hz)
             _, pcm = read(mature_radio_tone(wav_bytes(samples))[0])
-            gains.append(rms(pcm[100:]) / rms(samples[100:]))
-        self.assertGreater(gains[0], 1.15)
-        self.assertGreater(gains[0], gains[1] + .1)
-        self.assertGreater(gains[1], .95)
+            gains.append(rms(pcm[200:]) / rms(samples[200:]))
+        self.assertGreater(gains[0], 1.05)
+        self.assertLess(gains[1], .64)  # nasal band attenuated >= 3.9 dB
+        self.assertGreater(gains[2], 1.0)  # retain speech presence
+        self.assertLess(gains[2], 1.25)  # no excessive treble
+
+    def test_broad_nasal_cut(self):
+        for hz in (750, 1050, 1450):
+            samples = sine(hz)
+            _, pcm = read(mature_radio_tone(wav_bytes(samples))[0])
+            with self.subTest(hz=hz):
+                self.assertLess(rms(pcm[200:]) / rms(samples[200:]), .83)
+
+    def test_deterministic_profile_for_live_and_samples(self):
+        samples = wav_bytes(sine(1050))
+        self.assertEqual(mature_radio_tone(samples), mature_radio_tone(samples))
 
     def test_loud_pcm_headroom(self):
         _, pcm = read(mature_radio_tone(wav_bytes(sine(150, 32767)))[0])

@@ -17,11 +17,29 @@ def reply(status, **values):
     print(json.dumps({"status": status, **values}, ensure_ascii=True), flush=True)
 
 
-# Conservative radio profile: approximately -1.26 semitones, a little
-# more low-mid body, smooth peaks. No artificial noise or clipping.
+# Retain the natural neural voice and pitch; reduce the nasal midrange
+# rather than making speech artificially low or muffled.
 PITCH_RATE = .93
-BODY_GAIN = .28
-BODY_CUTOFF_HZ = 300
+BODY_GAIN = .24
+BODY_CUTOFF_HZ = 180
+NASAL_CENTER_HZ = 1050
+NASAL_CUT_DB = -5.5
+NASAL_Q = .85
+PRESENCE_HZ = 3200
+PRESENCE_DB = 1.5
+
+
+def _peaking_coefficients(rate, center_hz, gain_db, quality):
+    """Normalized constant-Q peaking EQ (biquad)."""
+    omega = 2 * math.pi * center_hz / rate
+    alpha = math.sin(omega) / (2 * quality)
+    amplitude = 10 ** (gain_db / 40)
+    a0 = 1 + alpha / amplitude
+    return ((1 + alpha * amplitude) / a0,
+            -2 * math.cos(omega) / a0,
+            (1 - alpha * amplitude) / a0,
+            -2 * math.cos(omega) / a0,
+            (1 - alpha / amplitude) / a0)
 
 
 def mature_radio_tone(blob):
@@ -38,12 +56,21 @@ def mature_radio_tone(blob):
     if sys.byteorder != "little":
         pcm.byteswap()
 
+    # At .93 playback rate the nasal dip is centered near 977 Hz.
+    # A small presence lift preserves intelligibility without added hiss.
+    b0, b1, b2, a1, a2 = _peaking_coefficients(rate, NASAL_CENTER_HZ, NASAL_CUT_DB, NASAL_Q)
+    c0, c1, c2, d1, d2 = _peaking_coefficients(rate, PRESENCE_HZ, PRESENCE_DB, 1.0)
+    z1 = z2 = w1 = w2 = low = 0.0
     alpha = 1 - math.exp(-2 * math.pi * BODY_CUTOFF_HZ / rate)
-    low = 0.0
     for i, sample in enumerate(pcm):
         x = sample / 32768
         low += alpha * (x - low)
-        y = x + BODY_GAIN * low
+        x += BODY_GAIN * low
+        # Transposed direct form II; state is reset for every utterance.
+        mid = b0 * x + z1
+        z1, z2 = b1 * x - a1 * mid + z2, b2 * x - a2 * mid
+        y = c0 * mid + w1
+        w1, w2 = c1 * mid - d1 * y + w2, c2 * mid - d2 * y
         magnitude = abs(y)
         # Keep consonants intact; gently restrain only louder peaks.
         if magnitude > .72:
@@ -69,7 +96,7 @@ def synthesize(voice, text):
     if not isinstance(text, str) or not text.strip() or len(text) > 400:
         raise ValueError("Invalid radio text")
     from piper_tts import SynthesisConfig
-    config = SynthesisConfig(length_scale=.94, sentence_silence=.10, volume=.85)
+    config = SynthesisConfig(length_scale=.93, sentence_silence=.09, volume=.85)
     output = io.BytesIO()
     with wave.open(output, "wb") as wav:
         voice.synthesize_wav(text, wav, syn_config=config)
