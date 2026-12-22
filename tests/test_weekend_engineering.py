@@ -28,6 +28,7 @@ def session(stage=1, uid=UID, rules=1, weekend=12, schedule=(1,2,3,5,15),
     b[7:15]=uid
     struct.pack_into("<f",b,15,clock)
     b[27]=PLAYER
+    b[45]=255  # spectator car index is NOT the spectating flag
     b[35:38]=bytes((stage,3,13))
     struct.pack_into("<3I",b,670,season,weekend,link)
     b[694:696]=bytes((7,12))
@@ -75,6 +76,11 @@ class WeekendTests(unittest.TestCase):
         self.assertEqual((s["season_link"],s["weekend_link"],s["session_link"]),(11,12,13))
         self.assertEqual(s["game_build"],(26,1,27))
         self.assertEqual(s["parc_ferme_rules"],1)
+        self.assertEqual(s["spectating"],0)
+        spectator=bytearray(session())
+        spectator[44]=1
+        self.assertEqual(decode_weekend(bytes(spectator))["spectating"],1)
+        self.assertIsNone(weekend_key("pilot",decode_weekend(bytes(spectator)),480))
         self.assertEqual(s["schedule"],(1,2,3,5,15))
         key=weekend_key("pilot",s,480)
         self.assertIsNotNone(key)

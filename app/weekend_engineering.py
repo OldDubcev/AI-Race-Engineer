@@ -57,7 +57,7 @@ def decode_weekend(packet):
         "rule_set": packet[695],
         "equal_car": _code(packet[708], (0,1)),
         "parc_ferme_rules": _code(packet[723], (0,1)),
-        "spectating": _code(packet[45], (0,1)),
+        "spectating": _code(packet[44], (0,1)),
         "network_game": _code(packet[154], (0,1)),
         "time_left_s": struct.unpack_from("<H", packet, 38)[0],
         "weather": _code(packet[29], range(6)),
