@@ -13,6 +13,7 @@ import time
 
 from qol import PacketHealth
 from setup_telemetry import decode_setup
+from weekend_engineering import decode_weekend, decode_player_team
 from dynamics_telemetry import decode_dynamics, PACKET_CHANNELS
 from session_metadata import from_packet as session_from_packet
 
@@ -89,6 +90,7 @@ def decode_packet(packet):
     if p == 1:
         own = dict(track=u("b", 30), air=u("b", 31), total=packet[32],
                    weather=packet[29], safety_car=packet[153])
+        own["weekend"] = decode_weekend(packet)
         session = session_from_packet(packet)
         if session:
             own.update(session_type_id=session["session_type_id"],
@@ -122,6 +124,7 @@ def decode_packet(packet):
         elif p == 10:
             own = dict(wear=list(struct.unpack_from("<4f", packet, offset)))
     if p == 4:
+        own["player_team"] = decode_player_team(packet)
         field["names"] = {
             i: packet[40+i*60:72+i*60].split(b"\0")[0].decode(
                 "utf-8", "replace")

@@ -10,6 +10,7 @@ import time
 
 from live_service_090 import LiveTelemetryService090
 from verified_facts import from_live_snapshot
+from weekend_engineering import from_live_weekend
 from measured_race_status import measured_race_status
 from recording_sink_090 import RecordingSink090
 from replay import Archive
@@ -117,6 +118,19 @@ class ProductionLive090:
         return from_live_snapshot(
             snapshot, session_key=key, profile_key=str(profile_id),
             observed_at=now - snapshot.age_seconds, now=now)
+
+    def latest_weekend(self):
+        """Read-only SETUP LAB domain; same existing receiver and owner."""
+        if (self._closed or self.receiver is None
+                or getattr(self.context, "_closed", False)
+                or getattr(self.context, "_failed", False)):
+            return None
+        identity = self.context.identity
+        active = self.context.store.active()
+        if active is None or active.profile_id != identity.profile_id:
+            return None
+        return from_live_weekend(self.receiver.latest(),
+                                 profile_id=identity.profile_id)
 
     def latest_race_status(self):
         """Read-only measured fuel/ERS/lap status, using the same LIVE owner."""

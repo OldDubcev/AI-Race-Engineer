@@ -1,0 +1,13 @@
+# 0.9.4 B — Weekend Engineering (Foundation)
+
+## Contracts
+
+- Session #1 (2026, 926 bytes): game build, formula, season/weekend/session link IDs at 670/674/678, game mode/ruleset 694/695, equal car 708, parc ferme rules 723, count/schedule 732/733. Source: [EA official structures](https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347), 2026 TXT attachment. Team #4 from active player slot. No extra UDP owner.
+- `ProductionLive090.latest_weekend()` exposes fresh active-profile context, observed setup, stage and next schedule item (only if unique), grouping key. Session UID changes clear live state; a weekend grouping requires nonzero link IDs, profile, team, circuit, formula/build, game mode/ruleset, equal-car mode. Missing IDs do not match. IDs are game hints, not proof of career save/R&D revision. Revision is unknown; do not compare configurations as the same car until explicitly verified.
+- `setup_history.read_setup_history` extracts actual observed setup versions from owned retained references in bounded batches using existing authorized cursor; source sequence, time, stage, grouping key, seam recorded. No new persistent store, no schema change; completed session archives preserve history through existing profile backup/import. Active/incomplete sessions not promoted to long-term history. Unknown fields not fabricated. Display-only grouping across records; A/B and revision confirmation deferred to Intelligence/UI.
+- Parc Ferme: UDP flag describes rule configuration only. Off = rules off (not proof of editability). Practice = potential window; qualification/sprint/race = restriction risk. Unknown or stale fails closed. Actual lock moment, sprint reopening and per-slider permissions not inferred. No positive change permission until real PS5 verification/manual game-menu evidence. C must display these honest states, not green unlock icons. Before first qualifying departure, advise preparing the setup in practice; no recommendations in Foundation. The exact game's lock behavior and editable control matrix remain real QA gates; no assumed FIA rule.
+- No auto-write to console, no advice, no model training, no new dependencies or storage owners.
+
+## Acceptance
+
+Synthetic tests for correct offsets, distinct session UID with same weekend links, different profile/team/season/weekend, missing IDs, shortened/sprint schedule, unknown rules, disconnect, immutable SQLite, no history from abandoned Flashback branch, and ownership revocation. Full CI required. Real PS5, actual recordings and current game menu/lock checks remain release gates. 
