@@ -1,6 +1,7 @@
 """Versioned voice installer: offline fixtures, no network/real audio."""
 import copy
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -10,11 +11,13 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import voice_component as voice
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci" / "voice_pack"))
+from package_component import package
 from engineer_voice import LocalRadioVoice
 from engineer_conversation import RadioEntry
 
@@ -31,6 +34,7 @@ class ComponentTests(unittest.TestCase):
         self.cache = self.root / "cache"
         self.data = {name: ("test:" + name).encode() for name in voice.REQUIRED}
         self.data["_internal/onnxruntime/core.dll"] = b"runtime"
+        self.data["_internal/piper_tts/espeak-ng-data/voices/!v/adam"] = b"voice fixture"
         self.archive = self.root / "voice.zip"
         self.spec = self.make_archive()
         self.fetches = 0
@@ -89,6 +93,53 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(self.install(), first)
         self.assertFalse((pack/"_internal"/"malicious.dll").exists())
         self.assertEqual(self.fetches, 3)
+
+    def test_espeak_service_directory_and_windows_paths(self):
+        component = Path(self.install()[0]).parent
+        member = "_internal/piper_tts/espeak-ng-data/voices/!v/adam"
+        self.assertTrue(voice.safe_name(member))
+        self.assertEqual((component/member).read_bytes(), self.data[member])
+        for unsafe in ("CONIN$", "CONOUT$.txt", "COM1 .txt", "AUX", "x:stream",
+                       "x<y", "x|y", "x?y", "x*y", 'x"y', "x\\y", "x\x01y",
+                       "x/../y", "x//y", "\u0430.exe", "x /y", "x./y"):
+            with self.subTest(unsafe=unsafe):
+                self.assertFalse(voice.safe_name(unsafe))
+
+    def test_real_packager_roundtrip_with_espeak_tree(self):
+        pack = self.root/"frozen-runtime"
+        for name, data in self.data.items():
+            dest = pack/name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        archive, manifest, spec = package(pack, self.root/"artifacts")
+        self.assertEqual(json.loads(manifest.read_text("utf-8")), spec)
+        command = voice.install(spec, self.cache, archive=archive)
+        self.assertEqual(Path(command[0]).read_bytes(), self.data[voice.EXE])
+
+    def test_download_transport_and_offline_cache(self):
+        payload = self.archive.read_bytes()
+        response = io.BytesIO(payload)
+        response.headers = {"Content-Length": str(len(payload))}
+        opener = Mock()
+        opener.open.return_value = response
+        progress = Mock()
+        with patch.object(voice.urllib.request, "build_opener", return_value=opener):
+            first = voice.install(self.spec, self.cache, progress=progress)
+            second = voice.install(self.spec, self.cache, progress=progress)
+        self.assertEqual(first, second)
+        opener.open.assert_called_once()
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, voice._url(self.spec))
+        progress.assert_called_with(len(payload), len(payload))
+
+    def test_reject_unsafe_http_redirect(self):
+        req = voice.urllib.request.Request(voice._url(self.spec))
+        handler = voice._HTTPSRedirect()
+        for url in ("http://github.com/x", "https://evil.example/x",
+                    "file:///local.zip", "https://user@github.com/x",
+                    "https://github.com:123/x"):
+            with self.assertRaises(voice.ComponentError):
+                handler.redirect_request(req, None, 302, "redirect", {}, url)
 
     def test_bad_archive_digest_leaves_no_executable(self):
         wrong = dict(self.spec, archive_sha256="0"*64)
@@ -150,6 +201,35 @@ class ComponentTests(unittest.TestCase):
 
 
 class VoiceLifecycleTests(unittest.TestCase):
+    def test_successful_background_install_switches_future_calls_only(self):
+        release = threading.Event()
+        fallback = threading.Event()
+        played = threading.Event()
+        fake = Mock()
+        fake.request.side_effect = lambda operation, **kw: played.set() if operation == "play" else None
+        def provision(cancel, progress):
+            release.wait(2)
+            return ("verified.exe", "verified.onnx")
+        with patch("engineer_voice.PiperClient", return_value=fake):
+            local = LocalRadioVoice(component_installer=provision)
+            self.addCleanup(local.close)
+            local._speak_sapi = Mock(side_effect=lambda *_: fallback.set())
+            local.warmup()
+            first = RadioEntry(1, time.monotonic(), 1, "s", "p", "ATTACK", "Первая", (), 2, False)
+            self.assertTrue(local.submit(first))
+            self.assertTrue(fallback.wait(2))
+            release.set()
+            deadline = time.monotonic() + 2
+            while local.backend != "Руслан" and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(local.backend, "Руслан")
+            second = RadioEntry(2, time.monotonic(), 1, "s", "p", "ATTACK", "Вторая", (), 2, False)
+            self.assertTrue(local.submit(second))
+            self.assertTrue(played.wait(2))
+            local._speak_sapi.assert_called_once_with("Первая")
+            synth = [c.kwargs["text"] for c in fake.request.call_args_list if c.args[0] == "synth"]
+            self.assertEqual(synth, ["Вторая"])
+
     def test_install_is_background_retry_and_close_cancels(self):
         started = threading.Event()
         release = threading.Event()
@@ -187,3 +267,4 @@ class VoiceLifecycleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

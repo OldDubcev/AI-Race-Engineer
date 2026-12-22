@@ -28,7 +28,7 @@ MAX_DESCRIPTOR = 2 * 1024**2
 CHUNK = 1024**2
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
-_RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM"+str(i) for i in range(1,10)), *("LPT"+str(i) for i in range(1,10))}
+_RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *("COM"+str(i) for i in range(1,10)), *("LPT"+str(i) for i in range(1,10))}
 
 class ComponentError(RuntimeError):
     pass
@@ -39,8 +39,11 @@ def safe_name(name):
         return False
     p = PurePosixPath(name)
     return (bool(p.parts) and not p.is_absolute() and p.as_posix() == name and all(
-        re.fullmatch(r"[A-Za-z0-9_. +()@-]+", part) and part not in (".", "..")
-        and not part.startswith(" ") and not part.endswith((".", " ")) and part.split(".")[0].upper() not in _RESERVED
+        # Printable ASCII Windows names, including eSpeak's legitimate "!v".
+        # Exclude reserved Win32 characters, path separators and DOS devices.
+        all(32 <= ord(ch) <= 126 and ch not in '<>:"\\|?*' for ch in part)
+        and part not in (".", "..") and not part.startswith(" ")
+        and not part.endswith((".", " ")) and part.split(".")[0].rstrip(" ").upper() not in _RESERVED
         for part in p.parts))
 
 
@@ -325,3 +328,4 @@ def provision(cancel, progress, *, offline=False):
         raise ComponentError("Voice component not available offline")
     return install(spec, default_cache(), bundled=bundled, cancel=cancel,
                    progress=progress, fetch=no_network if offline else _download)
+
