@@ -83,7 +83,9 @@ The CI packager (`ci/build_release.py`) uses the same fixed allowlist, and the t
 
 **Regression invariants:** Antonelli 388 clean Replay frames; Bahrain 2889 clean Replay frames; name persistence (Verstappen at laps 17 and 27); no discarded Flashback resurrection; no session ownership changes after start; source immutable; v0.5.1 golden behavior where no feature explicitly changes it.
 
-## E. Post-redesign product roadmap
+## E. Post-redesign product roadmap (historical planning snapshot)
+
+**Update 22 Dec 2026:** [current G1–G5 roadmap](ARE_V1_DEVELOPMENT_ROADMAP_G.md) supersedes this old ordering for v1.0 readiness. Russian one-way voice radio shipped in ARE 0.9.3 (Ruslan 1.0.0); bidirectional voice and further product ideas need a separate decision. Cloud reasoning requires owner opt-in and explicit budget limits, not a blanket post-v1.0 rule.
 
 After the above UX + profile foundation: Game Context/Career/R&D compatibility, Session/Weekend Foundation, Setup Laboratory reading actual packet 5 from F1 25 2026, controlled A/B FP experiments, Advanced Strategy & Race Awareness, personal memory, free offline local AI, Russian voice, full weekend intelligence, user-tested v1.0.0. Cloud/OpenAI Hybrid and optional accounts **only after v1.0.0**.
 
