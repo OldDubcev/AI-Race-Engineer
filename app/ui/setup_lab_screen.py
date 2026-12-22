@@ -511,7 +511,7 @@ class SetupLabScreen(tk.Frame):
                     state=("Текущая" if unique and i==at else
                            "Ранее по расписанию" if unique and i<at else
                            "Предстоит по расписанию" if unique else "По расписанию")
-                    texts.append(f"{i+1:02d}  {names[i]}  ·  {state}")
+                    texts.append(f"{i+1:02d}  {names[i]}  ·  {SESSION_TYPES.get(s, 'Неизвестно')}  ·  {state}")
                 if not schedule:
                     texts.append("Расписание не передано или противоречиво")
                 texts.extend(("Следующая сессия: "+SESSION_TYPES.get(v.next_session,"Не подтверждена"),
