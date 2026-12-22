@@ -1,6 +1,6 @@
 # Setup Engineering — F1 25 2026 and future games
 
-**Architecture requirement added 2026-12-12.** Status: *researched and specified, NOT implemented in v0.5.1*. This document describes the planned in-session setup coach, not an already functioning feature.
+**Architecture requirement added 2026-12-12; updated 2026-12-22.** Status: approved for planned ARE 0.9.4; NOT implemented in 0.9.3. This document describes the planned in-session setup coach, not an already functioning feature.
 
 ## Product goal
 
@@ -53,7 +53,7 @@ Evidence review: improve/regress/insufficient evidence → personal engineer mem
 - EA's 2026 specification lists **Car Setups packet 5** with 24-car payload and fields for wings, differential, camber/toe, suspension, ride heights, brake pressure/bias and 4 tyre pressures; additional setup fields may not map to editable controls. Verify byte offsets, stride, game version and packet length from the original 2026 specification and test on the user's actual PS5 before calling setup acquisition “working”.
 - v0.5.1 currently does **not decode packet 5 into UI/setup store**. The existing recording retains raw packets, but setup packet presence and integrity must be checked on real archives. If packets were not emitted, no reconstruction or implied settings.
 - A game only provides partial signals for cause and effect: e.g., tyre temperatures are measurable, but the reason for sliding may be driving input, fuel load, wear, aero balance or surface conditions. No certainty without comparable runs.
-- A read-only LAN telemetry client **cannot automatically write a chosen setup to the PS5**. Vladimir gives instructions for manual changes, optionally producing an exact values list.
+- A read-only LAN telemetry client **cannot automatically write a chosen setup to the PS5**. The profile-named engineer gives instructions for manual changes, optionally producing an exact values list.
 - Setups can be restricted or locked during events (including parc fermé); the coach must detect or let the user indicate whether changes are permitted.
 
 ## Repeatable FP experiments
@@ -101,3 +101,32 @@ An actual recommendation must specify **exact supported step and verified teleme
 - Independent setup overview: https://driverdojo.app/f1-25-setup-guide.html
 
 **Scope at document update:** requirements and data availability research only. No app code, telemetry parsing or Windows installation was altered.
+
+
+# Утверждённый план 0.9.4 (22.12.2026)
+
+[SETUP LAB & WEEKEND ENGINEERING (#172)](https://github.com/OldDubcev/AI-Race-Engineer/issues/172)
+
+Утверждено владельцем 22.12.2026. Цель ARE 0.9.4 — SETUP LAB & WEEKEND ENGINEERING, обязательный базовый функционал v1.0. Не реализовано на момент постановки.
+
+## Продукт
+Отдельный SETUP LAB для подготовки машины; единый инженер в LIVE ANALYTICS озвучивает рекомендации, RACE ANALYTICS оценивает итог, REPLAY STUDIO предоставляет доказательства. Имя инженера задаёт пользователь при создании профиля; Руслан — только название голосовой модели Voice Engine 1.0.0, не имя персонажа. Не хардкодить имя пилота или инженера. Не создавать второй UDP receiver, AI engine или голосовой движок.
+
+## План
+- [ ] SE-1: аудит реальных SQLite, декодер Car Setups (packet 5), проверка 20 редактируемых параметров, формата 2025/2026, владельца, freshness, диапазонов/шагов по фактическому меню.
+- [ ] SE-2: расширенные Motion/Motion Ex/Car Telemetry, валидированные каналы динамики; отсутствие поля = unknown.
+- [ ] SE-3: дистанционное сопоставление кругов, фазы поворотов и чистые серии.
+- [ ] SE-4: диагностика understeer/oversteer, тяги, блокировок, поребриков, шин; отличать признаки от причин, учитывать стиль пилота.
+- [ ] SE-5: инженерная база знаний по 20 параметрам, ограничения и компромиссы, версия игры/физики.
+- [ ] SE-6: конкретные гипотезы, текущее/предложенное значение, допустимый шаг, evidence, confidence, ожидаемый эффект/риск; 1–2 изменения за эксперимент, только вручную в игре.
+- [ ] SE-7: интеграция с существующим радио (приоритеты, TTL, revalidation, не отвлекать на быстром круге, гараж/боксы).
+- [ ] SE-8: A/B серии, контроль топлива, шин, погоды, трафика, повреждений, Flashback; сравнение темпа, стабильности и деградации; недостаточно данных — честный отказ.
+- [ ] SE-9: Setup Memory — версии сетапов и результаты по профилю, карьере, машине/R&D, трассе, погоде, версии игры; история и переносимость.
+- [ ] SE-10: ML/персонализация — ARE ML LAB #168, параллельное исследование, не блокирует 0.9.4/v1.0.
+- [ ] Weekend Context: связь FP1/FP2/FP3, sprint, qualifying, race между session UID, изоляция разных уик-эндов, профилей и карьеры; сокращённые/пропущенные сессии.
+- [ ] Parc Fermé Controller: фактический игровой режим, правила и стадия, разрешения для каждого параметра, момент блокировки/следующее окно. Проверить F1 25 Season Pack 2026 на PS5, включая sprint, отключённый parc fermé, неизвестный статус. Не переносить автоматически реальный регламент FIA в игру. Unknown — не рекомендовать изменение как доступное; отложить до подтверждённого окна. Проверка при генерации и озвучке.
+- [ ] SETUP LAB UI: текущий сетап и источник, стадия, статус ограничений, доступность каждого параметра, рекомендации, A/B, итоговый брифинг перед блокировкой. Не показывать произвольные оценки 0–100 как измеренные.
+- [ ] FP1 baseline; FP2 длинные серии и A/B; FP3 короткие серии/квалификационный темп и финальный компромисс под гонку; Q/Race — только доступные регулировки, стратегия; после гонки — оценка опыта.
+- [ ] QA: синтетические и реальные пакеты, сопоставление всех полей с UI игры, смена профиля/карьеры, Flashback, потеря UDP, переход сессий/уик-эндов, запрет советов при блокировке, старые записи, Windows EXE, signed update/rollback, физическая PS5. Основной ПК i5-12400 / RTX 4060 8 GB / 32 GB RAM; CPU fallback.
+
+Не гарантировать оптимальный сетап: лучший из сопоставимых проверенных вариантов. Не выдавать пример 60→55% за подтверждённый шаг или результат. Сохранить предыдущую спецификацию docs/SETUP_ENGINEERING.md. Связано с #86 #88 #144 #168. Следующие цели: RACE ANALYTICS/Q&A, архитектурная чистка и v1.0; конкретные номера после 0.9.4 не фиксировать без отдельного согласования.
