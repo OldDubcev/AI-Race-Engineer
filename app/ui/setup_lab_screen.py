@@ -340,7 +340,9 @@ class SetupLabScreen(tk.Frame):
             combo.pack(fill="x",pady=3)
             combo.bind("<<ComboboxSelected>>",lambda e:self._compare())
         self.compare=label(self.body,"Выберите две конфигурации",wraplength=640)
-        self.compare.pack(fill="x",pady=9)
+        self.compare.pack(fill="x",pady=6)
+        self.diff_rows=tk.Frame(self.body,bg=BG)
+        self.diff_rows.pack(fill="x",pady=(0,8))
         self._refresh_records()
         self._refresh_options()
 
@@ -352,6 +354,8 @@ class SetupLabScreen(tk.Frame):
                 combo.configure(values=())
                 combo.set("")
             self.compare.configure(text="Выберите две конфигурации")
+            for child in self.diff_rows.winfo_children():
+                child.destroy()
             for child in self.live_history.winfo_children():
                 child.destroy()
             self._live_history_signature=None
@@ -399,6 +403,8 @@ class SetupLabScreen(tk.Frame):
         self._compare()
 
     def _compare(self):
+        for child in self.diff_rows.winfo_children():
+            child.destroy()
         i,j=self.left.current(),self.right.current()
         if not (0<=i<len(self.options) and 0<=j<len(self.options)):
             self.compare.configure(text="Выберите две конфигурации")
@@ -408,8 +414,13 @@ class SetupLabScreen(tk.Frame):
         text=["Совпадение идентификаторов уик-энда" if a[2] and a[2]==b[2]
               else "Общий уик-энд не подтверждён",
               "Ревизия машины неизвестна · только сравнение значений"]
-        text+=([f"{PARAMETERS[k][0]}: {format_value(k,x)} → {format_value(k,y)}" for k,x,y in diff]
-               if diff else ["Значения совпадают"])
+        text.append(f"Изменено параметров: {len(diff)} / 20" if diff else "Значения совпадают")
+        for k,x,y in diff:
+            row=tk.Frame(self.diff_rows,bg=SURFACE,padx=10,pady=6)
+            row.pack(fill="x",pady=(0,3))
+            label(row,PARAMETERS[k][0],bg=SURFACE).pack(side="left")
+            label(row,format_value(k,y),bg=SURFACE,color=ACCENT,bold=True).pack(side="right")
+            label(row,format_value(k,x)+"  →  ",bg=SURFACE,color=MUTED).pack(side="right")
         if a[3] or b[3]:
             text.append("Есть граница очищенной хронологии")
         self.compare.configure(text="\n".join(text))
@@ -495,11 +506,12 @@ class SetupLabScreen(tk.Frame):
                        "Ревизия машины: неизвестна"]
                 unique=stage in schedule and schedule.count(stage)==1
                 at=schedule.index(stage) if unique else -1
+                names=stage_labels(schedule)
                 for i,s in enumerate(schedule):
                     state=("Текущая" if unique and i==at else
                            "Ранее по расписанию" if unique and i<at else
                            "Предстоит по расписанию" if unique else "По расписанию")
-                    texts.append(f"{i+1:02d}  {SESSION_TYPES.get(s,'Неизвестно')}  ·  {state}")
+                    texts.append(f"{i+1:02d}  {names[i]}  ·  {state}")
                 if not schedule:
                     texts.append("Расписание не передано или противоречиво")
                 texts.extend(("Следующая сессия: "+SESSION_TYPES.get(v.next_session,"Не подтверждена"),

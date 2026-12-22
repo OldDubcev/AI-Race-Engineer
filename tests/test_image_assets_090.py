@@ -17,7 +17,9 @@ from ui_assets_manifest_090 import REQUIRED, pyinstaller_asset_args, verify_asse
 class AssetFileTests(unittest.TestCase):
     def test_all_required_files_exist_and_have_correct_signatures(self):
         self.assertTrue(verify_assets())
-        self.assertEqual(len(REQUIRED), 13)
+        self.assertEqual(len(REQUIRED), 14)
+        self.assertIn("icons/setup_lab.png", REQUIRED)
+        self.assertNotEqual(asset_file("setup_lab").read_bytes(), asset_file("tyres").read_bytes())
         self.assertTrue(asset_file("logo").is_file())
         self.assertTrue(asset_file("window").is_file())
 
@@ -79,7 +81,7 @@ class AssetTkTests(unittest.TestCase):
 
     def test_all_navigation_icons_load_at_target_resolution(self):
         for name in ("overview", "pace", "compare", "debrief",
-                     "tyres", "replay", "profiles", "live_race", "live_analytics"):
+                     "tyres", "replay", "profiles", "live_race", "live_analytics", "setup_lab"):
             with self.subTest(name=name):
                 loaded = image(self.root, name, subsample=2)
                 self.assertEqual((loaded.width(), loaded.height()), (24, 24))
