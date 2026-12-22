@@ -28,7 +28,8 @@ def replay(path, tick_seconds=.25):
             profile_key="offline-qa", observed_at=t-(snap.age_seconds or 0), now=t)
         state = context.update(facts, now=t)
         for msg in radio.update(facts, now=t, context_state=state, simulation=True):
-            emitted.append({"t": round(t, 2), "lap": msg.lap, "code": msg.code, "text": msg.text})
+            emitted.append({"t": round(t, 2), "lap": msg.lap, "code": msg.code, "text": msg.text,
+                            "measurements": dict(msg.measurements)})
     with sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True) as db:
         for t, compressed in db.execute("SELECT t,b FROM packets ORDER BY rowid"):
             while tick < t:

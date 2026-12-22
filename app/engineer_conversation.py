@@ -8,6 +8,48 @@ from live_engineer_feed import LiveEngineerFeed
 from verified_facts import VerifiedFact
 
 
+# Tactical ERS thresholds are tuned heuristics, not an optimal deployment
+# model or the game's detection-line entitlement. A charge alone is not advice.
+ERS_TACTICAL = frozenset(("ERS_BUILD_ATTACK", "ERS_BUILD_DEFENCE", "ERS_ATTACK_READY"))
+ERS_CODES = ERS_TACTICAL | {"ENERGY_LIMITED"}
+
+
+def ers_tactic_valid(code, v, *, active=False):
+    """Shared current-snapshot predicate for generation and speech freshness."""
+    if v.get("safety_car") != 0 or v.get("pit_status") != 0:
+        return False
+    if v.get("result_status") in (3, 4, 5, 6, 7):
+        return False
+    if v.get("speed", 0) < (60 if active else 80):
+        return False
+    charge = v.get("ers")
+    if charge is None or not 0 <= charge <= 1:
+        return False
+    if code == "ENERGY_LIMITED":
+        return charge <= (.08 if active else .05)
+    # Position is required to distinguish the adjacent rival before/after
+    # a pass. Missing gap is unknown, not an empty track.
+    if v.get("lap", 0) < 2 or not 1 <= v.get("position", 0) <= 24:
+        return False
+    ahead, behind = v.get("gap_ahead"), v.get("gap_behind")
+    if ahead is None or behind is None:
+        return False
+    if code == "ERS_BUILD_ATTACK":
+        return (charge <= (.45 if active else .40) and
+                (0.9 if active else 1.1) <= ahead <= (4.5 if active else 4) and
+                behind >= (1.3 if active else 1.5) and
+                v.get("total", 999) > v["lap"])
+    if code == "ERS_BUILD_DEFENCE":
+        return (charge <= (.45 if active else .40) and
+                (1.0 if active else 1.2) <= behind <= (3.4 if active else 3) and
+                ahead >= 1.1)
+    if code == "ERS_ATTACK_READY":
+        return (charge >= (.50 if active else .60) and
+                .1 <= ahead <= (1.3 if active else 1.0) and
+                behind >= (1.1 if active else 1.3) and v.get("weather") in (0, 1, 2))
+    return False
+
+
 @dataclass(frozen=True)
 class RadioEntry:
     sequence: int
@@ -46,6 +88,10 @@ class EngineerConversation:
         self._since = {}
         self._wear_laps = deque(maxlen=4)
         self._pit_count = None
+        self._ers_history = deque(maxlen=10)
+        self._ers_plan = None
+        self._ers_lap_called = None
+        self._ers_last_update = None
 
     def _entry(self, now, lap, simulation, code, priority, text, evidence, measurements=()):
         self._sequence += 1
@@ -69,6 +115,9 @@ class EngineerConversation:
             self._previous.clear()
             self._since.clear()
             self._wear_laps.clear()
+            self._ers_history.clear()
+            self._ers_plan = None
+            self._ers_last_update = None
             # Connection status is visual; a pause is NOT a radio incident.
             return ()
         owners = {(f.profile_key, f.session_key) for f in facts}
@@ -98,6 +147,9 @@ class EngineerConversation:
             self._since.clear()
             self._wear_laps.clear()
             self._pit_count = None
+            self._ers_history.clear()
+            self._ers_plan = None
+            self._ers_lap_called = None
             self._lap_called = None
         self._generation, self._rewind = generation, native
         self.feed.update(facts, now=now, context_state=context_state)
@@ -126,7 +178,7 @@ class EngineerConversation:
             self._observed.pop("wear", None)
         if damage is not None and damage < 5:
             self._observed.pop("damage", None)
-        # No raw ERS percentages or recovery calls: only persistent depletion.
+        # ERS is tactical: build reserve before potential attack or defence.
         safety = v.get("safety_car")
         pit = v.get("pit_status")
         green = safety == 0 and pit == 0
@@ -174,7 +226,52 @@ class EngineerConversation:
             offer("PENALTY", 1, f"Накоплено {penalties:.0f} секунд штрафа. Учитывай на финише.", ("penalties",), 45)
         if penalties is not None and penalties < self._observed.get("penalties", 0):
             self._observed["penalties"] = penalties
-        if sustained("energy", green and v.get("ers", 1) <= .05 and v.get("speed", 0) > 80, 8):
+        # Sample gap trend in real time, not UI frame count. A change of
+        # position/lap, pit/SC, missing data or interruption clears trend.
+        # A stalled Tk polling loop is not evidence that a condition persisted.
+        if self._ers_last_update is not None and not 0 <= now-self._ers_last_update <= 1.5:
+            for key in ("ers_attack", "ers_defence", "ers_ready", "energy"):
+                self._since.pop(key, None)
+            self._ers_history.clear()
+            self._ers_plan = None
+        self._ers_last_update = now
+        pos, rear = v.get("position"), v.get("gap_behind")
+        if not green or pos is None or rear is None or lap is None:
+            self._ers_history.clear()
+            self._ers_plan = None
+        else:
+            if self._ers_history and (
+                    self._ers_history[-1][1:3] != (pos, lap)
+                    or now - self._ers_history[-1][0] > 2.5):
+                self._ers_history.clear()
+                self._since.pop("ers_defence", None)
+            if not self._ers_history or now - self._ers_history[-1][0] >= 1:
+                self._ers_history.append((now, pos, lap, rear))
+            if self._ers_plan is not None and (
+                    self._ers_plan[0] != pos or now - self._ers_plan[1] > 150):
+                self._ers_plan = None
+        closing_rear = any(3 <= now-t <= 8 and .25 <= old-rear <= 2
+                           for t, _, _, old in self._ers_history) if rear is not None else False
+        prepare_attack = sustained("ers_attack", ers_tactic_valid("ERS_BUILD_ATTACK", v), 3)
+        prepare_defence = sustained("ers_defence",
+                                    closing_rear and ers_tactic_valid("ERS_BUILD_DEFENCE", v), 2)
+        ready = sustained("ers_ready", ers_tactic_valid("ERS_ATTACK_READY", v), 3)
+        empty = sustained("energy", ers_tactic_valid("ENERGY_LIMITED", v), 8)
+        since_ers = now - max((self._last.get(c, -math.inf) for c in ERS_CODES), default=-math.inf)
+        same_lap = lap == self._ers_lap_called
+        # A follow-up is allowed once a suggested charge plan pays off.
+        # Otherwise a shared cooldown prevents three variants spamming.
+        follow_up = self._ers_plan is not None and since_ers >= 20
+        if not same_lap and prepare_defence and since_ers >= 130:
+            offer("ERS_BUILD_DEFENCE", 2, "Сзади приближаются. Сохрани заряд для защиты на прямой.",
+                  ("ers", "gap_behind", "gap_ahead", "position", "lap"), 130)
+        elif not same_lap and prepare_attack and since_ers >= 130:
+            offer("ERS_BUILD_ATTACK", 2, "До машины впереди ещё есть дистанция. Копи заряд для атаки.",
+                  ("ers", "gap_ahead", "gap_behind", "position", "lap"), 130)
+        elif ready and (follow_up or (not same_lap and since_ers >= 180)):
+            offer("ERS_ATTACK_READY", 2, "Запас энергии есть. На прямой используй режим обгона, если он доступен.",
+                  ("ers", "gap_ahead", "gap_behind", "position", "lap"), 100)
+        elif empty and since_ers >= 240:
             offer("ENERGY_LIMITED", 3, "Энергия на исходе. Дай батарее восстановиться.", ("ers", "speed"), 240)
         if damage is not None and damage >= 15 and damage > self._observed.get("damage", 0) + 10:
             offer("CAR_DAMAGE", 1, "Есть повреждение машины. Оцени управляемость.", ("damage_max",), 75)
@@ -199,11 +296,21 @@ class EngineerConversation:
                 offer("ATTACK", 2, f"До машины впереди {ahead:.1f} секунды. Ищи возможность атаки.", ("gap_ahead", "lap"), 130)
         if not candidates:
             return ()
-        priority, code, body, evidence = min(candidates)
+        # Race-critical calls first; within ordinary tactical calls prefer
+        # an actionable energy plan over simply reading the gap aloud.
+        rival = {"DEFEND", "ATTACK", "CLOSING"}
+        priority, code, body, evidence = min(candidates, key=lambda x: (
+            x[0], 2 if x[1] in rival else 1 if x[1] in ERS_TACTICAL else 0, x[1]))
         if now - self._last_spoke < (2 if priority == 1 else 14):
             return ()
-        if code in ("DEFEND", "CLOSING", "ATTACK"):
+        if code in rival or code in ERS_TACTICAL:
             self._lap_called = lap
+        if code in ERS_TACTICAL:
+            self._ers_lap_called = lap
+        if code == "ERS_BUILD_ATTACK":
+            self._ers_plan = (pos, now)
+        elif code in ("ERS_ATTACK_READY", "ERS_BUILD_DEFENCE"):
+            self._ers_plan = None
         if code == "PIT_COMPLETE":
             self._pit_count = stops
         if code in ("SAFETY_CAR", "GREEN_FLAG"):

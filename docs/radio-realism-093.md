@@ -11,3 +11,10 @@ Run `python ci/replay_radio_093.py path/to/race.sqlite` locally. The script repl
 
 ## Limits
 Local deterministic rules, not a fully calculated race strategy. Wear threshold and 3-lap trend are heuristic guidance; current pit/SC status prevents overtaking calls, and peer lap time is a bounded measured comparison, not a guaranteed green-lap pace estimate. Pit completion uses game's counter plus exit status, not decoded standalone pit-stop timing. Male Russian SAPI is required for voice; sound quality and latency need a Windows device test. Natural neural TTS and archived transcript persistence remain separate candidate work. No paid API, release or signing step.
+
+## ERS tactical iteration
+- Build for attack when charge is low, a car ahead is within striking distance but not immediately alongside, and rear gap allows preparation.
+- Preserve energy for defence when the rear gap demonstrably contracts over several seconds. A stable gap alone cannot justify saying the rival is closing.
+- If the battery is charged and the car ahead is close, the radio can suggest using Overtake Mode on a straight **if available**. A follow-up may refer to a recently suggested build plan, provided position/continuity still match.
+- No deployment advice during pit/SC, missing or stale facts, or rain for the attack-ready call. Shared 130–240 s cooldown with a bounded follow-up exception; no raw battery percentages in speech. Advice is revalidated against live state before playback. The replay report includes measured values, not just generated text.
+- The 2026 Season Pack uses a detection line for Overtake Mode; a current gap alone does not establish entitlement. See https://www.ea.com/sports/news/f1-25-2026-season-pack-tips-and-tricks. Thresholds are heuristics, not an optimal lap-specific energy strategy, and no claim is made that Overtake Mode is definitely unlocked.

@@ -12,6 +12,8 @@ import sys
 import threading
 import time
 
+from engineer_conversation import ERS_CODES, ERS_TACTICAL, ers_tactic_valid
+
 # Strictly plain UTF-16LE encoded PowerShell, never interpolation into shell.
 _SCRIPT = r"""
 Add-Type -AssemblyName System.Speech
@@ -101,16 +103,19 @@ class LocalRadioVoice:
         v = self._values
         if not active:
             for channel, original in entry.measurements:
-                if channel in ("gap_ahead", "gap_behind"):
+                if channel in ("gap_ahead", "gap_behind") and entry.code not in ERS_TACTICAL:
                     current = v.get(channel)
                     if current is None or abs(current - original) > .5:
                         return False
-                if channel == "lap" and v.get(channel) != original:
+                if channel in ("lap", "position") and v.get(channel) != original:
                     return False
         if entry.code in ("DEFEND", "ATTACK", "CLOSING", "ENERGY_LIMITED") and (v.get("safety_car") != 0 or v.get("pit_status") != 0):
             return False
-        if entry.code == "ENERGY_LIMITED":
-            return v.get("ers", 1) <= .08
+        if entry.code in ERS_CODES:
+            if entry.code in ERS_TACTICAL and any(
+                    k == "position" and v.get(k) != original for k, original in entry.measurements):
+                return False
+            return ers_tactic_valid(entry.code, v, active=active)
         if entry.code == "SAFETY_CAR":
             return v.get("safety_car") in (1, 2)
         if entry.code == "GREEN_FLAG":

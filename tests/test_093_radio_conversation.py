@@ -103,6 +103,79 @@ class TranscriptTests(unittest.TestCase):
         self.assertEqual(next(f.value for f in fs if f.channel == "flashback_count"), 1)
         self.assertEqual(next(f.value for f in fs if f.channel == "lap"), 6)
 
+    def test_ers_attack_plan_then_ready_and_no_raw_percent(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        base = dict(position=5, speed=210, gap_ahead=2.4, gap_behind=3.0, total=20, weather=0)
+        for t in range(15, 19):
+            radio.update(facts(t, ers=.28, **base), now=t)
+        self.assertEqual(radio.entries[0].code, "ERS_BUILD_ATTACK")
+        self.assertNotIn("%", radio.entries[0].text)
+        self.assertEqual(radio.update(facts(19, ers=.29, **base), now=19), ())
+        close = {**base, "gap_ahead": .8}
+        for t in range(20, 40):
+            radio.update(facts(t, ers=.45, **base), now=t)
+        for t in range(40, 44):
+            radio.update(facts(t, ers=.66, **close), now=t)
+        self.assertEqual(radio.entries[0].code, "ERS_ATTACK_READY")
+        self.assertIn("если он доступен", radio.entries[0].text)
+        self.assertEqual(radio.update(facts(45, ers=.66, **close), now=45), ())
+
+    def test_ers_defence_requires_measured_closing_gap(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        base = dict(position=5, speed=210, gap_ahead=3, total=20, ers=.30)
+        for t in range(15, 23):
+            radio.update(facts(t, gap_behind=2.8, **base), now=t)
+        # With a distant enough front-rival, a preparation call may be
+        # appropriate, but a defence call cannot claim a stable gap is closing.
+        self.assertNotIn("ERS_BUILD_DEFENCE", {x.code for x in radio.entries})
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        base["gap_ahead"] = 6
+        for t in range(15, 24):
+            radio.update(facts(t, gap_behind=3.3 - (t-15)*.17, **base), now=t)
+        self.assertEqual(radio.entries[0].code, "ERS_BUILD_DEFENCE")
+
+    def test_ers_silent_when_facts_missing_or_neutralized_or_in_pits(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        for t in range(15, 40):
+            radio.update(facts(t, position=5, speed=220, ers=.3,
+                               gap_ahead=2.4, safety_car=1, gap_behind=4), now=t)
+        for t in range(40, 60):
+            radio.update(facts(t, position=5, speed=220, ers=.3,
+                               gap_ahead=2.4, pit_status=2, gap_behind=4), now=t)
+        for t in range(60, 85):
+            radio.update(facts(t, position=5, speed=220, ers=.3,
+                               gap_ahead=2.4), now=t)
+        self.assertFalse(any(x.code.startswith("ERS_") for x in radio.entries))
+
+    def test_ers_does_not_infer_sustained_condition_across_polling_gap(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        base = dict(position=5, speed=210, gap_ahead=2.4, gap_behind=3.0, total=20, ers=.30)
+        radio.update(facts(15, **base), now=15)
+        self.assertEqual(radio.update(facts(25, **base), now=25), ())
+        for t in (26, 27, 28):
+            radio.update(facts(t, **base), now=t)
+        self.assertEqual(radio.entries[0].code, "ERS_BUILD_ATTACK")
+
+    def test_ers_voice_revalidates_current_charge_and_traffic(self):
+        voice = LocalRadioVoice(runner=lambda text: None, clock=lambda: 20)
+        entry = RadioEntry(1, 20, 2, "session", "pilot", "ERS_BUILD_ATTACK",
+                           "charge", ("ers",), 2, False, (("position", 5.),))
+        base = dict(position=5, speed=180, gap_ahead=2.4, gap_behind=3.)
+        voice.refresh(facts(20, ers=.52, **base))
+        self.assertFalse(voice.submit(entry))
+        voice.refresh(facts(20, ers=.3, **{**base, "gap_behind": .5}))
+        self.assertFalse(voice.submit(entry))
+        voice.refresh(facts(20, ers=.3, **{**base, "position": 6}))
+        self.assertFalse(voice.submit(entry))
+        voice.refresh(facts(20, ers=.3, **base))
+        self.assertTrue(voice.submit(entry))
+        voice.close()
+
     def test_voice_drops_expired_and_recovered_energy(self):
         voice = LocalRadioVoice(runner=lambda text: None, clock=lambda: 20)
         entry = RadioEntry(1, 10, 2, "session", "pilot", "ENERGY_LIMITED", "energy", ("ers",), 3, False)
