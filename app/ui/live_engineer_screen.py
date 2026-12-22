@@ -19,6 +19,7 @@ class LiveEngineerScreen(tk.Frame):
         self._on_voice_test = on_voice_test
         self._last_signature = None
         self._voice_enabled = True
+        self._voice_backend = ""
         tk.Label(self, text="LIVE ENGINEER  /  РАДИО", bg=BG, fg=FG,
                  font=("Segoe UI", 18, "bold"), anchor="w").pack(
                      fill="x", pady=(5, 10))
@@ -69,11 +70,16 @@ class LiveEngineerScreen(tk.Frame):
     def set_voice(self, enabled):
         self._voice_enabled = bool(enabled)
         self.voice_button.configure(
-            text=("Голос: включён" if self._voice_enabled else "Голос: выключен"))
+            text=(("Голос: " + self._voice_backend) if self._voice_enabled and self._voice_backend else
+                  "Голос: включён" if self._voice_enabled else "Голос: выключен"))
+
+    def set_voice_backend(self, backend):
+        self._voice_backend = str(backend or "")
+        self.set_voice(self._voice_enabled)
 
     def set_voice_error(self, error):
-        if error:
-            self.voice_button.configure(text="Голос: ошибка · проверь Windows")
+        if error and self._voice_enabled:
+            self.voice_button.configure(text="Голос: " + (self._voice_backend if "резерв" in self._voice_backend and str(error).startswith("Нейроголос недоступен") else "ошибка"))
         else:
             self.set_voice(self._voice_enabled)
 
@@ -120,3 +126,4 @@ class LiveEngineerScreen(tk.Frame):
                              fill="x", padx=14, pady=(0, 9))
         self.canvas.update_idletasks()
         self.canvas.yview_moveto(0)
+

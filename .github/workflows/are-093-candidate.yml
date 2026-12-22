@@ -4,6 +4,8 @@ on:
     paths:
       - 'app/**'
       - 'ci/preflight_candidate_093.py'
+      - 'ci/voice_pack/**'
+      - 'tests/test_093_neural_voice.py'
       - 'tests/test_093_candidate_udp_advice.py'
       - 'docs/release-notes/v0.9.3.md'
       - '.github/workflows/are-093-candidate.yml'
@@ -17,7 +19,7 @@ jobs:
   candidate:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/are-093') || startsWith(github.head_ref, 'fix/are-093') || startsWith(github.head_ref, 'feat/are-093')
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     name: 0.9.3 real decoder scenarios / production-entry frozen UI QA
     steps:
       - uses: actions/checkout@v5
@@ -32,6 +34,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic decoded 0.9.3 advice gate failed' }
           python -m unittest discover -s tests -p test_093_radio_conversation.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Radio conversation and TTS QA failed' }
+          python -m unittest discover -s tests -p test_093_neural_voice.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Neural voice IPC / freshness QA failed' }
           python -m unittest discover -s tests -p test_093_engineer_ux.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Engineer intervention / TTL gate failed' }
       - name: Stage signed-layout source manifest as UNSIGNED candidate only
@@ -74,6 +78,9 @@ jobs:
             }
           }
           Write-Host 'ARE_093_FROZEN_WINDOWS_UI_QA_PASS'
+      - name: Build and verify offline neural male Russian voice
+        timeout-minutes: 15
+        run: python ci/voice_pack/build_windows_piper.py
       - name: Pack isolated unsigned QA candidate and SHA256
         shell: pwsh
         run: |
@@ -87,5 +94,7 @@ jobs:
           path: |
             AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip
             AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip.sha256
-          retention-days: 14
+            out/voice-pack-093/voice-qa.json
+            out/voice-pack-093/samples/*.wav
+          retention-days: 5
           if-no-files-found: error

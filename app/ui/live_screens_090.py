@@ -330,6 +330,7 @@ class LiveScreens090:
                 parent, on_voice_change=self._change_voice,
                 on_voice_test=self._test_radio_voice)
             screen.set_voice(self._voice_enabled)
+            screen.set_voice_backend(self._voice.backend)
             self._engineer_views.append(screen)
             return screen
         def race(parent):
@@ -368,6 +369,7 @@ class LiveScreens090:
         if self._closed:
             raise RuntimeError("LIVE screens already closed")
         if self._timer is None:
+            self._voice.warmup()
             self._timer=self.shell.after(self.interval_ms,self._tick)
 
     def _tick(self):
@@ -406,6 +408,7 @@ class LiveScreens090:
                     view.render_engineer(tuple(self._radio.entries),
                                          live=bool(facts), simulation=self.simulation,
                                          now=now)
+                    view.set_voice_backend(self._voice.backend)
                     view.set_voice_error(self._voice.error)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
@@ -413,6 +416,7 @@ class LiveScreens090:
                 else:
                     view.render(model,simulated=self.simulation)
         except (OSError,ValueError,TypeError,RuntimeError,tk.TclError):
+            self._voice.cancel_pending()
             self._radio.update((), now=time.monotonic(), simulation=self.simulation)
             self._race_context.reset("host-error")
             for view in self._engineer_views[:]:

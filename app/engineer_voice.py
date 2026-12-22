@@ -1,4 +1,4 @@
-"""Local nonblocking Windows radio TTS: SAPI via System.Speech, no API keys.
+"""Local nonblocking Windows radio TTS: neural Piper sidecar, male SAPI fallback.
 
 Engine events are consumed once on the Tk polling thread, never on UDP/
 SQLite worker callbacks. Windows output follows the PC's default audio
@@ -6,6 +6,9 @@ device: PS5 console headsets are NOT automatically bridged to this audio.
 """
 from collections import deque
 import base64
+import json
+from pathlib import Path
+import queue
 import os
 import subprocess
 import sys
@@ -33,15 +36,147 @@ try {
 _CODE = base64.b64encode(_SCRIPT.encode("utf-16le")).decode("ascii")
 
 
+class VoiceCancelled(Exception):
+    """The radio call ceased to be relevant before or during playback."""
+
+
+class PiperClient:
+    """Persistent isolated voice process; only text and tiny JSON replies cross pipes."""
+    def __init__(self, command, *, stderr=subprocess.DEVNULL):
+        self.command = tuple(command)
+        self.stderr = stderr
+        self._lock = threading.Lock()
+        self._process = None
+        self._responses = None
+        self._ready = False
+
+    @staticmethod
+    def _read(process, responses):
+        try:
+            while True:
+                line = process.stdout.readline(4096)
+                if not line:
+                    break
+                if len(line) >= 4096:
+                    break
+                responses.put_nowait(json.loads(line))
+        except (OSError, ValueError, queue.Full):
+            pass
+        finally:
+            # Drain/close handles and reap even if the app cancelled a request.
+            try:
+                process.wait(timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            for stream in (process.stdout, process.stdin):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+            try:
+                responses.put_nowait(None)
+            except queue.Full:
+                pass
+
+    def stop(self):
+        with self._lock:
+            process, self._process = self._process, None
+            self._ready = False
+        if process is not None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+
+    def _wait(self, process, responses, expected, timeout, cancel):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if cancel is not None and cancel.is_set():
+                self.stop()
+                raise VoiceCancelled()
+            try:
+                reply = responses.get(timeout=.05)
+            except queue.Empty:
+                if process.poll() is not None:
+                    break
+                continue
+            if cancel is not None and cancel.is_set():
+                self.stop()
+                raise VoiceCancelled()
+            if isinstance(reply, dict) and reply.get("status") == expected:
+                return reply
+            break
+        self.stop()
+        raise RuntimeError("Piper voice worker failed or timed out")
+
+    def start(self, cancel=None):
+        with self._lock:
+            if cancel is not None and cancel.is_set():
+                raise VoiceCancelled()
+            if self._ready and self._process is not None and self._process.poll() is None:
+                return
+            process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=self.stderr, bufsize=0,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            responses = queue.Queue(maxsize=8)
+            self._process, self._responses = process, responses
+            self._ready = False
+            threading.Thread(target=self._read, args=(process, responses), daemon=True).start()
+        self._wait(process, responses, "ready", 25, cancel)
+        with self._lock:
+            if process is not self._process:
+                raise VoiceCancelled()
+            self._ready = True
+
+    def request(self, operation, *, text=None, cancel=None, timeout=5):
+        if cancel is not None and cancel.is_set():
+            raise VoiceCancelled()
+        with self._lock:
+            process, responses = self._process, self._responses
+            if process is None or not self._ready:
+                raise RuntimeError("Piper voice is not ready")
+            data = {"op": operation}
+            if text is not None:
+                data["text"] = text
+            try:
+                process.stdin.write((json.dumps(data, ensure_ascii=True) + "\n").encode("ascii"))
+                process.stdin.flush()
+            except (OSError, ValueError) as exc:
+                self._ready = False
+                raise RuntimeError("Piper voice pipe closed") from exc
+        return self._wait(process, responses,
+                          {"synth": "synthesized", "play": "played", "discard": "discarded"}[operation],
+                          timeout, cancel)
+
+
+def bundled_piper_command():
+    """Only the deliberate sibling pack is trusted; no PATH lookup or downloads."""
+    if sys.platform != "win32":
+        return None
+    root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    pack = root / "voice" / "ARE-Piper"
+    exe = pack / "ARE-Piper.exe"
+    model = pack / "ru_RU-dmitri-medium.onnx"
+    config = pack / "ru_RU-dmitri-medium.onnx.json"
+    if all(p.is_file() for p in (exe, model, config)):
+        return (str(exe), str(model))
+    return None
+
+
 class LocalRadioVoice:
     """One daemon worker; FIFO speech, finite queue and safe shutdown."""
-    def __init__(self, *, enabled=True, capacity=4, runner=None, clock=time.monotonic):
+    def __init__(self, *, enabled=True, capacity=4, runner=None, clock=time.monotonic, piper_command=None):
         if type(capacity) is not int or not 2 <= capacity <= 200:
             raise ValueError("Invalid voice capacity")
-        self.supported = sys.platform == "win32" or runner is not None
+        self.supported = sys.platform == "win32" or runner is not None or piper_command is not None
         self.enabled = bool(enabled) and self.supported
         self.capacity = capacity
+        command = piper_command or (bundled_piper_command() if runner is None else None)
+        self._piper = PiperClient(command) if command else None
+        self._backend = "Дмитрий · загрузка" if self._piper else "Windows"
         self._runner = runner or self._speak
+        self._active_cancel = None
+        self._warming = threading.Event()
         self._clock = clock
         self._values = None
         self._active_entry = None
@@ -55,6 +190,21 @@ class LocalRadioVoice:
         self._active_process = None
         self._active_priority = None
         self._cancelled_process = None
+
+    @property
+    def backend(self):
+        return self._backend
+
+    def warmup(self):
+        # No model loading, pipe I/O or audio on the UI thread.
+        with self._condition:
+            if self._piper is not None and self.enabled and not self._closed:
+                self._start_worker_locked()
+
+    def _start_worker_locked(self):
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._work, name="ARE-Radio-TTS", daemon=True)
+            self._thread.start()
 
     def submit(self, entry):
         """Never blocks UI on speech; one unique sequence per session."""
@@ -78,18 +228,14 @@ class LocalRadioVoice:
             if entry.priority <= 1:
                 # A real urgent radio call moves ahead of ordinary chatter.
                 self._queue.appendleft(entry)
-                if (self._active_process is not None and self._active_priority is not None
-                        and self._active_priority > 1):
+                if self._active_priority is not None and self._active_priority > 1:
                     try:
-                        self._terminate_active()
+                        self._cancel_active_locked()
                     except OSError:
                         pass
             else:
                 self._queue.append(entry)
-            if self._thread is None:
-                self._thread = threading.Thread(
-                    target=self._work, name="ARE-Radio-TTS", daemon=True)
-                self._thread.start()
+            self._start_worker_locked()
             self._condition.notify()
         return True
 
@@ -101,6 +247,8 @@ class LocalRadioVoice:
         if self._values is None:
             return True
         v = self._values
+        if not v:
+            return False
         if not active:
             for channel, original in entry.measurements:
                 if channel in ("gap_ahead", "gap_behind") and entry.code not in ERS_TACTICAL:
@@ -144,11 +292,15 @@ class LocalRadioVoice:
             # Active messages get predicate validation, not queue age expiry.
             if self._active_entry is not None and not self._valid(
                     self._active_entry, self._active_entry.created_at, active=True):
-                if self._active_process is not None:
-                    try:
-                        self._terminate_active()
-                    except OSError:
-                        pass
+                self._cancel_active_locked()
+
+    def _cancel_active_locked(self):
+        if self._active_cancel is not None:
+            self._active_cancel.set()
+        try:
+            self._terminate_active()
+        except OSError:
+            pass
 
     def _terminate_active(self):
         if self._active_process is not None:
@@ -156,6 +308,42 @@ class LocalRadioVoice:
             self._active_process.terminate()
 
     def _speak(self, text):
+        cancel = self._active_cancel
+        if cancel is None or cancel.is_set():
+            return
+        if self._piper is not None:
+            try:
+                self._piper.start(cancel)
+                self._backend = "Дмитрий"
+                with self._condition:
+                    entry = self._active_entry
+                    if (cancel.is_set() or not self.enabled or self._closed or entry is None
+                            or not self._valid(entry, self._clock())):
+                        return
+                # Two-phase playback: synthesis alone must never start audio.
+                self._piper.request("synth", text=text, cancel=cancel, timeout=5)
+                with self._condition:
+                    entry = self._active_entry
+                    valid = (not cancel.is_set() and self.enabled and not self._closed
+                             and entry is not None and self._valid(entry, self._clock()))
+                if not valid:
+                    self._piper.request("discard", cancel=cancel, timeout=1)
+                    return
+                self._piper.request("play", cancel=cancel, timeout=25)
+                self.error = None
+                return
+            except VoiceCancelled:
+                return
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                self._piper.stop()
+                self._backend = "Windows · резерв"
+                # Do not repeat a failed or possibly partly played utterance.
+                self.error = "Нейроголос недоступен. Следующее сообщение — резервный мужской голос."
+                self._piper = None
+                return
+        self._speak_sapi(text)
+
+    def _speak_sapi(self, text):
         env = dict(os.environ, ARE_RADIO_TEXT=text)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         # No shell=True, no network, no voice files, bounded child lifetime.
@@ -166,11 +354,13 @@ class LocalRadioVoice:
             creationflags=creationflags)
         with self._condition:
             self._active_process = process
-            if not self.enabled or self._closed or self._active_entry is None or not self._valid(self._active_entry, self._clock()):
+            if not self.enabled or self._closed or self._active_entry is None or self._active_cancel is None or self._active_cancel.is_set() or not self._valid(self._active_entry, self._clock()):
                 self._terminate_active()
         try:
             process.wait(timeout=25)
-            if process.returncode == 42:
+            if process.returncode == 0:
+                self.error = None
+            elif process.returncode == 42:
                 self.error = "Установите мужской русский голос Windows (SAPI)."
             elif process.returncode != 0 and self.enabled and not self._closed and self._cancelled_process is not process:
                 raise subprocess.CalledProcessError(process.returncode, "powershell.exe")
@@ -186,6 +376,17 @@ class LocalRadioVoice:
                     self._cancelled_process = None
 
     def _work(self):
+        if self._piper is not None:
+            try:
+                self._piper.start(self._warming)
+                self._backend = "Дмитрий"
+            except VoiceCancelled:
+                pass
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                self._backend = "Windows · резерв"
+                self._piper.stop()
+                self._piper = None
+                self.error = "Нейроголос недоступен. Используется мужской голос Windows."
         while True:
             with self._condition:
                 while not self._queue and not self._closed:
@@ -196,6 +397,7 @@ class LocalRadioVoice:
                 if not self._valid(entry, self._clock()):
                     continue
                 self._active_entry = entry
+                self._active_cancel = threading.Event()
                 self._active_priority = entry.priority
             try:
                 self._runner(entry.text)
@@ -205,41 +407,34 @@ class LocalRadioVoice:
                 with self._condition:
                     self._active_priority = None
                     self._active_entry = None
+                    self._active_cancel = None
 
     def cancel_pending(self):
-        """Invalidate queued speech on a race/profile boundary."""
+        """Invalidate queued/active speech on race/profile boundaries."""
         with self._condition:
             self._queue.clear()
+            self._cancel_active_locked()
             self._active_entry = None
-            if self._active_process is not None:
-                try:
-                    self._terminate_active()
-                except OSError:
-                    pass
 
     def set_enabled(self, enabled):
         with self._condition:
             self.enabled = bool(enabled) and self.supported and not self._closed
             if self.enabled:
                 self.error = None
-            if not self.enabled:
+                if self._piper is not None:
+                    self._start_worker_locked()
+            else:
                 self._queue.clear()
-                if self._active_process is not None:
-                    try:
-                        self._terminate_active()
-                    except OSError:
-                        pass
+                self._cancel_active_locked()
 
     def close(self):
-        # Closing never waits for a potentially hung system speech driver.
         with self._condition:
             self._closed = True
             self._queue.clear()
+            self._warming.set()
+            self._cancel_active_locked()
             self._active_entry = None
-            if self._active_process is not None:
-                try:
-                    self._terminate_active()
-                except OSError:
-                    pass
+            piper = self._piper
+            if piper is not None:
+                piper.stop()
             self._condition.notify_all()
-
