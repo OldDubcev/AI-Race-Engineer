@@ -1,3 +1,28 @@
+# Changelog — published releases
+
+## ARE 0.9.3 — published 22.12.2026
+
+- Intelligent LIVE radio, Ruslan 1.0.0 offline TTS component, contextual ERS tactics, rewind detection and stale-message expiry, completed-session radio journal. [Full notes](docs/release-notes/v0.9.3.md).
+- Launcher 2.0.1 unchanged; signed install/rollback and publication passed, real-race voice feedback pending.
+
+## ARE 0.9.2 — published 21.12.2026
+
+- LIVE ANALYTICS first release. [Full notes](docs/release-notes/v0.9.2.md).
+
+## ARE 0.9.1 — published
+
+- Replay stability and verified event/participant fixes, data-root and profile improvements. [Full notes](docs/release-notes/v0.9.1.md).
+
+## Launcher 2.0.1 / 2.0.0 — published
+
+- [2.0.1 notes](docs/release-notes/launcher-v2.0.1.md) · [2.0.0 notes](docs/release-notes/launcher-v2.0.0.md).
+
+---
+
+## Historical development entries
+
+These entries preserve candidate and QA history; older status labels are snapshots, not the current release state.
+
 ## ARE 0.9.1 — unreleased
 
 - Replay Studio labels OVTK entries as overtake messages. On the Bahrain recording, 938 of 990 messages had a nearby position reversal in LapData, and the winner and both retirements matched the final classification.

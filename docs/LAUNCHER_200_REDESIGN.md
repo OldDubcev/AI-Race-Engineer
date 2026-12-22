@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](README.md) · [Current release status](PROJECT_STATUS.md).
+
 # Launcher 2.0 — approved design, implementation candidate
 
 **Status:** development branch / PR, no production release, no installer or binary asset published. Source of truth is the owner-approved mockup with the single native title bar and panoramic background, not the legacy Launcher 1.8.4 Tk widgets. Future release needs image-by-image Windows review.

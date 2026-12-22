@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](README.md) · [Current release status](PROJECT_STATUS.md).
+
 # Release plan — AI Race Engineer v0.8.x Quality of Life & Identity
 
 **Status:** approved scope / not released. **Working tag:** v0.8.4 (not a release promise). **Owner:** project development; Windows acceptance by the user. **Authoritative tracker:** [RELEASE #31](https://github.com/OldDubcev/AI-Race-Engineer/issues/31). Date: 12 December 2026.

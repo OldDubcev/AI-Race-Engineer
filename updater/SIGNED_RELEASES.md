@@ -1,3 +1,5 @@
+> **Historical snapshot — reviewed 22.12.2026.** The dated design/QA evidence below is retained for traceability. It is not the current release status or installation procedure. [Current documentation index](../docs/README.md) · [Current release status](../docs/PROJECT_STATUS.md).
+
 # Signed private releases — prototype
 
 Current status: **read-only release discovery + verified download/staging prototype**. No actual release has been published, no signing key has been provisioned and **installation/self-update are disabled**.

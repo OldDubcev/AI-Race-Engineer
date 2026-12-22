@@ -1,3 +1,5 @@
+> **Updated 22.12.2026:** live [GitHub Issues](https://github.com/OldDubcev/AI-Race-Engineer/issues) are the source of truth. Counts in dated audits are historical. Close duplicates only after transferring remaining criteria; do not convert unresolved user QA into PASS. [Post-0.9.3 audit](maintenance/POST_093_AUDIT_2026-12-22.md).
+
 > **ДЕЙСТВУЮЩАЯ ПОЛИТИКА — 15.12.2026:** утверждён переход от монолитной 0.9.0 к компактной 0.9.0 и последующим 0.9.x. Актуальные правила, границы и реестр устаревших утверждений: **[DEVELOPMENT_AND_RELEASE_POLICY.md](DEVELOPMENT_AND_RELEASE_POLICY.md)**. Исторические планы/QA-блоки ниже сохраняются как свидетельства, но не определяют новый release scope. Не merge/release без parity и приёмки.
 
 ---
