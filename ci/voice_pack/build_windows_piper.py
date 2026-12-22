@@ -23,8 +23,8 @@ MODEL = "ru_RU-dmitri-medium.onnx"
 MODEL_HASH = "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
 AUDITION_MODELS = {
     # Comparison only: these weights are never copied into the candidate app.
-    "denis": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
-    "ruslan": "0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa",
+    "denis": (REVISION, "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841"),
+    "ruslan": ("3aa81dc", "0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa"),
 }
 MODEL_BASE = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}/"
 
@@ -125,12 +125,12 @@ def main():
     # Same frozen inference path and exact same phrases, with native pitch
     # and identical stress rules. Keep only the WAVs and attribution.
     shutil.copy2(pack / "MODEL_CARD", out / "samples" / "dmitri" / "MODEL_CARD")
-    for speaker, digest in AUDITION_MODELS.items():
+    for speaker, (revision, digest) in AUDITION_MODELS.items():
         name = f"ru_RU-{speaker}-medium.onnx"
         directory = out / "audition" / speaker
         directory.mkdir(parents=True, exist_ok=True)
         for filename in (name, name + ".json", "MODEL_CARD"):
-            download(MODEL_BASE + f"ru/ru_RU/{speaker}/medium/" + filename,
+            download(f"https://huggingface.co/rhasspy/piper-voices/resolve/{revision}/ru/ru_RU/{speaker}/medium/" + filename,
                      directory / filename, digest if filename == name else None)
         samples = out / "samples" / speaker
         subprocess.run([str(pack / "ARE-Piper.exe"), str(directory / name),

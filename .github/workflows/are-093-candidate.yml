@@ -85,6 +85,7 @@ jobs:
         timeout-minutes: 15
         run: python ci/voice_pack/build_windows_piper.py
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: ARE-093-Voice-Samples
           path: |
