@@ -1,0 +1,176 @@
+name: Publish qualified ARE 0.9.3 once (no rebuild)
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-qualified-093.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-are-093
+  cancel-in-progress: false
+jobs:
+  publish:
+    # One-shot owner-authorized release, from exactly the qualifying parent.
+    if: github.ref == 'refs/heads/main' && github.event.before == '0677567fc5a18430fa159eedc60c17d22cafe8ee'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      QUALIFIED_SHA: '0677567fc5a18430fa159eedc60c17d22cafe8ee'
+      QA_RUN: '51106019219'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - name: Confirm exact qualified commit and successful original signed gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$QUALIFIED_SHA"
+          test "$(git diff --name-only "$QUALIFIED_SHA" HEAD)" = '.github/workflows/publish-qualified-093.yml'
+          mkdir -p out/qualified-093
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QA_RUN" > out/qualified-093/run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QA_RUN/jobs?per_page=100" > out/qualified-093/jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QA_RUN/artifacts?per_page=100" > out/qualified-093/artifacts.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path('out/qualified-093')
+          run=json.loads((root/'run.json').read_text())
+          assert run['id']==int(os.environ['QA_RUN']) and run['head_sha']==os.environ['QUALIFIED_SHA']
+          assert run['head_branch']=='main' and run['status']=='completed' and run['conclusion']=='success'
+          assert run['path']=='.github/workflows/publish-release-093.yml'
+          jobs={j['name']:j for j in json.loads((root/'jobs.json').read_text())['jobs']}
+          required=('Production source and full tests (windows-latest)',
+                    'Production source and full tests (ubuntu-latest)',
+                    'Build and verify Windows 0.9.3 portable',
+                    'Sign immutable production Ed25519 source',
+                    'Real published 0.9.2 -> 0.9.3 Launcher 2.0.1 update and rollback')
+          assert all(jobs[n]['status']=='completed' and jobs[n]['conclusion']=='success' for n in required)
+          assert jobs['Publish once after all gates pass']['conclusion']=='skipped'
+          expected={'are-093-signed-update':17567421764,
+                    'are-093-portable':17567907267,
+                    'are-093-voice-component':17568041079}
+          artifacts={a['name']:a for a in json.loads((root/'artifacts.json').read_text())['artifacts']}
+          for n,i in expected.items():
+              assert artifacts[n]['id']==i and artifacts[n]['expired'] is False
+          print('ARE_093_QUALIFIED_RUN_AND_ARTIFACT_IDS_PASS')
+          PY
+      - name: Download exact passed artifacts, never rebuild
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$QA_RUN" --repo "$GITHUB_REPOSITORY" --name are-093-signed-update --dir out/qualified-093/signed
+          gh run download "$QA_RUN" --repo "$GITHUB_REPOSITORY" --name are-093-portable --dir out/qualified-093/portable
+          gh run download "$QA_RUN" --repo "$GITHUB_REPOSITORY" --name are-093-voice-component --dir out/qualified-093/voice
+      - name: Reverify signatures, voice binding and exact portable content
+        shell: bash
+        run: |
+          set -euo pipefail
+          ( cd out/qualified-093/portable && sha256sum --check AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256 )
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, json, sys, zipfile
+          sys.path[:0]=['client','app']
+          import update_crypto as crypto
+          from voice_component import descriptor, archive_name, MODEL
+          root=Path('out/qualified-093')
+          signed=root/'signed'
+          verified=crypto.validate_bundle(signed/crypto.ASSET,(signed/crypto.MANIFEST).read_bytes(),
+              crypto.load_trusted_keys('keys/release-public.json'),'v0.9.3')
+          assert verified['signed']['key_id']=='primary'
+          meta=json.loads(verified['app_files']['version.json'])
+          spec=descriptor(meta['voice_component'])
+          assert spec==json.loads((root/'voice'/'voice-component.json').read_text('utf-8'))
+          assert spec['version']=='1.0.0' and spec['release_tag']=='v0.9.3'
+          assert spec['files'][MODEL]['sha256']=='0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa'
+          voice=root/'voice'/archive_name(spec['version'])
+          assert voice.stat().st_size==spec['archive_size']==157379773
+          assert crypto.sha256(voice)==spec['archive_sha256']=='49b932a90560e290872398e28bcb04d6a8f81e2bdb1de83e637acdc5e1bb257e'
+          # Portable must embed the exact same qualified voice and metadata.
+          portable=root/'portable'/'AI-Race-Engineer-v0.9.3-Windows-portable.zip'
+          with zipfile.ZipFile(portable) as z:
+              files={i.filename.replace('\\','/'):i for i in z.infolist()
+                     if not i.filename.replace('\\','/').endswith('/')}
+              metadata=[n for n in files if n.endswith('/_internal/version.json')]
+              assert len(metadata)==1
+              pm=json.loads(z.read(files[metadata[0]]))
+              assert pm['version']=='0.9.3' and pm['voice_component']==spec
+              prefix=metadata[0].removesuffix('_internal/version.json')+'voice/ARE-Piper/'
+              assert {n.removeprefix(prefix) for n in files if n.startswith(prefix)}==set(spec['files'])
+              for name, f in spec['files'].items():
+                  item=files[prefix+name]
+                  assert item.file_size==f['size']
+                  with z.open(item) as src:
+                      assert hashlib.file_digest(src,'sha256').hexdigest()==f['sha256']
+          print('ARE_093_QUALIFIED_BYTES_REVERIFIED')
+          PY
+      - name: Prepare accurate release notes
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          src=Path('docs/release-notes/v0.9.3.md').read_text('utf-8')
+          body=src.split('## Текущая реализация',1)[1].split('## Критерии приёмки',1)[0].strip()
+          body=body.replace('Portable-кандидат', 'Portable-сборка')
+          tail=('\n\n## Установка\n\n'
+                'Launcher 2.0.1 без изменений. Достаточно обновить ARE до 0.9.3. '
+                'При первом запуске Руслан автоматически скачивается один раз (около 157 МБ), затем работает офлайн. '
+                'До окончания установки доступен резервный мужской голос Windows. '
+                'В portable-сборку голос включён.\n\n'
+                '## Приёмка\n\n'
+                'Полный CI Linux/Windows, реальный синтез, подписанное обновление 0.9.2 → 0.9.3 '
+                'и откат через опубликованный Launcher 2.0.1 прошли. '
+                '[Проверенный CI](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51106019219). '
+                'Финальные образцы Руслана утверждены владельцем; дополнительная проверка в реальной гонке после релиза. '
+                'Руслан предназначен для некоммерческого использования; сведения о лицензиях прилагаются.\n')
+          Path('out/qualified-093/notes.md').write_text('# AI Race Engineer v0.9.3 — гоночный инженер по радиосвязи\n\n'+body+tail,encoding='utf-8')
+          PY
+      - name: Upload immutable draft and verify all assets before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == "v0.9.3") | .id')"
+          test -z "$existing"
+          test -z "$(git ls-remote --tags origin 'refs/tags/v0.9.3')"
+          root=out/qualified-093
+          gh release create v0.9.3 \
+            "$root/signed/AI-Race-Engineer.bundle.zip" \
+            "$root/signed/are-release.json" \
+            "$root/portable/AI-Race-Engineer-v0.9.3-Windows-portable.zip" \
+            "$root/portable/AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256" \
+            "$root/voice/ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip" \
+            --repo "$GITHUB_REPOSITORY" --target "$QUALIFIED_SHA" --draft \
+            --title 'AI Race Engineer v0.9.3' --notes-file "$root/notes.md"
+          gh release view v0.9.3 --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,targetCommitish,assets > "$root/draft.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          r=Path('out/qualified-093')
+          draft=json.loads((r/'draft.json').read_text())
+          assert draft['isDraft'] and draft['tagName']=='v0.9.3' and draft['targetCommitish']==os.environ['QUALIFIED_SHA']
+          paths=[r/'signed'/'AI-Race-Engineer.bundle.zip',r/'signed'/'are-release.json',
+                 r/'portable'/'AI-Race-Engineer-v0.9.3-Windows-portable.zip',
+                 r/'portable'/'AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256',
+                 r/'voice'/'ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip']
+          assert {a['name']:a['size'] for a in draft['assets']}=={p.name:p.stat().st_size for p in paths}
+          print('ARE_093_DRAFT_FIVE_ASSETS_PASS')
+          PY
+          gh release edit v0.9.3 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.9.3 --repo "$GITHUB_REPOSITORY" --json isDraft,tagName,url > "$root/published.json"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path('out/qualified-093/published.json').read_text())
+          assert not r['isDraft'] and r['tagName']=='v0.9.3'
+          print('ARE_093_PUBLISHED',r['url'])
+          PY
