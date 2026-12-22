@@ -7,7 +7,7 @@ import sys
 import unittest
 import wave
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci/voice_pack"))
-from piper_worker import mature_radio_tone, PITCH_RATE, NASAL_CENTER_HZ
+from piper_worker import mature_radio_tone, PITCH_RATE, NASAL_CENTER_HZ, pronunciation_text
 
 
 RATE = 22050
@@ -36,16 +36,17 @@ def rms(samples):
 
 
 class RadioToneTests(unittest.TestCase):
-    def test_pitch_and_actual_duration(self):
+    def test_native_pitch_and_actual_duration(self):
         blob, duration = mature_radio_tone(wav_bytes(sine(200)))
         params, pcm = read(blob)
         self.assertEqual(params.nchannels, 1)
         self.assertEqual(params.sampwidth, 2)
         self.assertEqual(params.nframes, RATE)
-        self.assertEqual(params.framerate, round(RATE * PITCH_RATE))
+        self.assertEqual(PITCH_RATE, 1.0)
+        self.assertEqual(params.framerate, RATE)
         self.assertAlmostEqual(duration, RATE / params.framerate)
         crossings = sum(a <= 0 < b for a, b in zip(pcm, pcm[1:]))
-        self.assertAlmostEqual(crossings / duration, 186, delta=2)
+        self.assertAlmostEqual(crossings / duration, 200, delta=2)
 
     def test_body_without_dulling_high_band(self):
         gains = []
@@ -84,3 +85,15 @@ class RadioToneTests(unittest.TestCase):
                      wav_bytes([0]*RATE)[:-40]):
             with self.subTest(length=len(blob)), self.assertRaises(ValueError):
                 mature_radio_tone(blob)
+
+
+class RussianStressTests(unittest.TestCase):
+    def test_contextual_imperative_stress(self):
+        self.assertEqual(pronunciation_text("Копи заряд для атаки."),
+                         "[[ kɐpʲˈi ]] заряд для атаки.")
+        self.assertEqual(pronunciation_text("Накопи энергию."),
+                         "[[ nəkɐpʲˈi ]] энергию.")
+
+    def test_no_unrelated_or_partial_matches(self):
+        for phrase in ("Копи угля.", "Копилка.", "Копить заряд.", "Копи бумаги."):
+            self.assertEqual(pronunciation_text(phrase), phrase)

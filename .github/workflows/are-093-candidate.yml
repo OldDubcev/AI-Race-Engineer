@@ -89,7 +89,8 @@ jobs:
           name: ARE-093-Voice-Samples
           path: |
             out/voice-pack-093/voice-qa.json
-            out/voice-pack-093/samples/*.wav
+            out/voice-pack-093/samples/**/*.wav
+            out/voice-pack-093/samples/**/MODEL_CARD
           retention-days: 5
           if-no-files-found: error
       - name: Pack isolated unsigned QA candidate and SHA256
@@ -106,6 +107,7 @@ jobs:
             AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip
             AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip.sha256
             out/voice-pack-093/voice-qa.json
-            out/voice-pack-093/samples/*.wav
+            out/voice-pack-093/samples/**/*.wav
+            out/voice-pack-093/samples/**/MODEL_CARD
           retention-days: 5
           if-no-files-found: error

@@ -7,6 +7,7 @@ from array import array
 import io
 import json
 import math
+import re
 from pathlib import Path
 import sys
 import time
@@ -17,9 +18,9 @@ def reply(status, **values):
     print(json.dumps({"status": status, **values}, ensure_ascii=True), flush=True)
 
 
-# Retain the natural neural voice and pitch; reduce the nasal midrange
-# rather than making speech artificially low or muffled.
-PITCH_RATE = .93
+# Keep native model pitch and playback speed. Do not simulate age
+# by lowering the sample rate; audition genuinely different speakers.
+PITCH_RATE = 1.0
 BODY_GAIN = .24
 BODY_CUTOFF_HZ = 180
 NASAL_CENTER_HZ = 1050
@@ -56,7 +57,7 @@ def mature_radio_tone(blob):
     if sys.byteorder != "little":
         pcm.byteswap()
 
-    # At .93 playback rate the nasal dip is centered near 977 Hz.
+    # Keep the nasal dip independent of the model sample rate.
     # A small presence lift preserves intelligibility without added hiss.
     b0, b1, b2, a1, a2 = _peaking_coefficients(rate, NASAL_CENTER_HZ, NASAL_CUT_DB, NASAL_Q)
     c0, c1, c2, d1, d2 = _peaking_coefficients(rate, PRESENCE_HZ, PRESENCE_DB, 1.0)
@@ -79,8 +80,7 @@ def mature_radio_tone(blob):
     if sys.byteorder != "little":
         pcm.byteswap()
 
-    # Changing PCM playback rate lowers pitch without metallic pitch-shift
-    # artifacts or a second inference pass. Duration reflects the actual WAV.
+    # Playback stays at the native sample rate: no artificial slowing.
     output_rate = round(rate * PITCH_RATE)
     duration = frames / output_rate
     if not .1 <= duration <= 20:
@@ -92,14 +92,42 @@ def mature_radio_tone(blob):
     return output.getvalue(), duration
 
 
+# Context-aware pronunciation overrides. Piper's explicit IPA blocks bypass
+# the ambiguous Russian eSpeak dictionary stress choice. Keep the original
+# transcript untouched; never apply generic uppercase-vowel or hyphen hacks.
+STRESS_RULES = (
+    (re.compile(r"\bкопи(?=\s+(?:заряд|энергию)\b)", re.IGNORECASE), "kɐpʲˈi"),
+    (re.compile(r"\bнакопи(?=\s+(?:заряд|энергию)\b)", re.IGNORECASE), "nəkɐpʲˈi"),
+)
+
+
+def pronunciation_text(text):
+    for pattern, phonemes in STRESS_RULES:
+        text = pattern.sub(lambda match: f"[[ {phonemes} ]]", text)
+    return text
+
+
+def check_pronunciation(voice):
+    """Verify real Piper phonemization, not merely the presence of markup."""
+    for phrase, expected in (("Копи заряд для атаки.", "kɐpʲˈi"),
+                             ("Накопи энергию.", "nəkɐpʲˈi")):
+        actual = "".join("".join(sentence) for sentence in
+                         voice.phonemize(pronunciation_text(phrase)))
+        if expected not in actual:
+            raise RuntimeError(f"Russian stress override missing: {actual!r}")
+        if any(symbol not in voice.config.phoneme_id_map for symbol in expected):
+            raise RuntimeError("Russian stress override uses unsupported phonemes")
+        reply("stress_verified", phrase=phrase, phonemes=actual)
+
+
 def synthesize(voice, text):
     if not isinstance(text, str) or not text.strip() or len(text) > 400:
         raise ValueError("Invalid radio text")
     from piper_tts import SynthesisConfig
-    config = SynthesisConfig(length_scale=.93, sentence_silence=.09, volume=.85)
+    config = SynthesisConfig(length_scale=.92, sentence_silence=.07, volume=.85)
     output = io.BytesIO()
     with wave.open(output, "wb") as wav:
-        voice.synthesize_wav(text, wav, syn_config=config)
+        voice.synthesize_wav(pronunciation_text(text), wav, syn_config=config)
     return mature_radio_tone(output.getvalue())
 
 
@@ -109,8 +137,10 @@ def run(model, *, probe_dir=None):
     voice = PiperVoice.load(str(model), use_cuda=False)
     if probe_dir is not None:
         probe_dir.mkdir(parents=True, exist_ok=True)
+        check_pronunciation(voice)
         for index, text in enumerate(("Инженер на связи. Работаем.", "До машины впереди одна секунда. Копи заряд для атаки.",
-                                      "Сохраняй темп. Сзади приближаются."), 1):
+                                      "Сохраняй темп. Сзади приближаются.",
+                                      "Береги резину. На следующем круге атакуем."), 1):
             start = time.perf_counter()
             audio, seconds = synthesize(voice, text)
             (probe_dir / f"radio-sample-{index}.wav").write_bytes(audio)
