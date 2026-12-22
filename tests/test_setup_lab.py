@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from live_protocol_090 import LiveAccumulator090
-from setup_lab_model import SetupLabModel, GROUPS, changes, format_value
+from setup_lab_model import SetupLabModel, GROUPS, changes, format_value, stage_labels
 from setup_telemetry import FIELDS
 from test_weekend_engineering import session, team, setup, UID
 from profiles import ProfileStore
@@ -55,6 +55,12 @@ class SetupLabModelTests(unittest.TestCase):
         self.assertEqual(m.counter,0)
         m.reset()
         self.assertEqual(m.versions,[])
+
+    def test_schedule_labels(self):
+        self.assertEqual(stage_labels((1,13,16,8,15)),("FP1","SQ","SPRINT","Q","RACE"))
+        self.assertEqual(stage_labels((1,2,3,5,6,7,15)),("FP1","FP2","FP3","Q1","Q2","Q3","RACE"))
+        self.assertEqual(stage_labels((1,16,15)),("FP1","R2","RACE"))
+        self.assertEqual(stage_labels((1,13,15,8,15)),("FP1","SQ","RACE","Q","RACE"))
 
     def test_diff_not_performance(self):
         self.assertEqual(changes({"front_wing":32},{"front_wing":30}),(("front_wing",32,30),))

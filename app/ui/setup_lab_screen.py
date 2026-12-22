@@ -14,7 +14,7 @@ from replay_index_cache_090 import load_clean_index_cached_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
-from setup_lab_model import SetupLabModel, GROUPS, PARAMETERS, format_value, changes
+from setup_lab_model import SetupLabModel, GROUPS, PARAMETERS, format_value, changes, stage_labels
 from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
 from ui.section_registry_090 import Section090
@@ -84,7 +84,7 @@ class SetupLabHost:
         self.loaded={}
         self.profile=None
         self.message=""
-        shell.add_section(Section090("setup_lab","SETUP LAB","tyres",self.mount),position=2)
+        shell.add_section(Section090("setup_lab","SETUP LAB","setup_lab",self.mount),position=2)
 
     def mount(self,parent):
         self.panel=SetupLabScreen(parent,self)
@@ -215,7 +215,6 @@ class SetupLabScreen(tk.Frame):
         self.options=()
         self.last_history_signature=None
         self.values={}
-        self.perms={}
         self.groups=[]
         self._columns=0
         label(self,"SETUP LAB",size=22,bold=True).pack(fill="x",pady=(4,2))
@@ -281,6 +280,7 @@ class SetupLabScreen(tk.Frame):
     def show(self,tab):
         self.tab=tab
         self.signature=None
+        self.last_history_signature=None
         for k,b in self.tabs.items():
             b.configure(bg=PALETTE["accent_soft"] if k==tab else SURFACE)
         for child in self.body.winfo_children():
@@ -302,21 +302,17 @@ class SetupLabScreen(tk.Frame):
         self.cards.pack(fill="x")
         self.groups=[]
         self.values={}
-        self.perms={}
         self._columns=0
         for name,rows in GROUPS:
-            card=tk.Frame(self.cards,bg=SURFACE,padx=12,pady=10)
+            card=tk.Frame(self.cards,bg=SURFACE,padx=12,pady=8,highlightthickness=1,highlightbackground=PALETTE["divider"])
             label(card,name,color=ACCENT,bg=SURFACE,size=12,bold=True).pack(fill="x",pady=(0,7))
             for key,title,unit in rows:
                 r=tk.Frame(card,bg=SURFACE)
-                r.pack(fill="x",pady=3)
+                r.pack(fill="x",pady=4)
                 label(r,title,bg=SURFACE).pack(side="left")
                 v=label(r,"—",bg=SURFACE,bold=True)
                 v.pack(side="right")
                 self.values[key]=v
-                p=label(card,"Доступность: не подтверждена",color=MUTED,bg=SURFACE,size=8)
-                p.pack(fill="x")
-                self.perms[key]=p
             self.groups.append(card)
         self._layout_groups(max(1,self.canvas.winfo_width()))
         self.last_change=label(self.body,"Изменений пока не обнаружено",color=MUTED,wraplength=640)
@@ -324,7 +320,8 @@ class SetupLabScreen(tk.Frame):
 
     def _build_history(self):
         label(self.body,"Изменения текущего заезда · временные наблюдения",bold=True,size=12).pack(fill="x")
-        self.live_history=label(self.body,"—",color=MUTED,wraplength=640)
+        self.live_history=tk.Frame(self.body,bg=BG)
+        self._live_history_signature=None
         self.live_history.pack(fill="x",pady=(5,12))
         label(self.body,"Зарегистрированные записи текущего профиля",bold=True,size=12).pack(fill="x")
         tools=tk.Frame(self.body,bg=BG)
@@ -355,6 +352,9 @@ class SetupLabScreen(tk.Frame):
                 combo.configure(values=())
                 combo.set("")
             self.compare.configure(text="Выберите две конфигурации")
+            for child in self.live_history.winfo_children():
+                child.destroy()
+            self._live_history_signature=None
 
     def _refresh_records(self):
         try:
@@ -376,10 +376,10 @@ class SetupLabScreen(tk.Frame):
         if 0<=i<len(self.record_rows):
             self.host.load(self.record_rows[i])
 
-    def _refresh_options(self):
+    def _refresh_options(self,loaded=None):
         previous=(self.left.get(),self.right.get())
         choices=[]
-        for record,history in self.host.verified_loaded():
+        for record,history in (self.host.verified_loaded() if loaded is None else loaded):
             for n,v in enumerate(history.versions,1):
                 stage=SESSION_TYPES.get(v.session_type,"Неизвестно")
                 title=f"{record[2].name} · {stage} · {n:02d} · {v.game_seconds:.1f} с"
@@ -425,11 +425,13 @@ class SetupLabScreen(tk.Frame):
             child.destroy()
         if not schedule:
             return
-        names={1:"FP1",2:"FP2",3:"FP3",4:"FP",5:"Q1",6:"Q2",7:"Q3",8:"Q",9:"OSQ",10:"SQ1",11:"SQ2",12:"SQ3",13:"SQ",14:"SOSQ",15:"RACE",16:"R2",17:"R3"}
+        names=stage_labels(schedule)
+        for col in range(6):
+            self.schedule_bar.grid_columnconfigure(col,weight=0)
         # Two rows when the game sends a long programme; no clipped 12-item strip.
         for i,s in enumerate(schedule):
             active=s==stage and schedule.count(s)==1
-            card=label(self.schedule_bar,names.get(s,"?"),bg=PALETTE["accent_soft"] if active else SURFACE,
+            card=label(self.schedule_bar,names[i],bg=PALETTE["accent_soft"] if active else SURFACE,
                        color=ACCENT if active else MUTED,bold=active,padx=8,pady=5)
             card.grid(row=i//6,column=i%6,sticky="ew",padx=(0,4),pady=(0,3))
             self.schedule_bar.grid_columnconfigure(i%6,weight=1)
@@ -439,6 +441,14 @@ class SetupLabScreen(tk.Frame):
         v=m.view
         status,data=m.current()
         self._render_schedule(v)
+        sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,
+             status=="live" and time.monotonic()<m.highlight_until,
+             v.stage if v else None,v.parc_status if v else None,
+             v.key if v else None,v.next_session if v else None,
+             v.context.get("schedule") if v else None,v.context.get("circuit_id") if v else None)
+        if self.tab!="history" and sig==self.signature:
+            return
+        self.signature=sig
         track=TRACKS.get(v.context.get("circuit_id"),"Неизвестная трасса") if v else ""
         source="СИМУЛЯЦИЯ" if m.simulation else "UDP"
         self.subtitle.configure(text=(f"{track} · {v.stage} · {source}" if v else
@@ -449,27 +459,33 @@ class SetupLabScreen(tk.Frame):
                 ("Текущие данные" if status=="live" else "Последнее наблюдение · не LIVE")
                 if data else "20 параметров · ожидание Car Setups"))
             highlight={k for k,_,_ in m.last_changes} if status=="live" and time.monotonic()<m.highlight_until else set()
-            permissions=dict(v.permissions) if v else {}
             for k,w in self.values.items():
                 w.configure(text=format_value(k,data.get(k)),
                             fg=SUCCESS if k in highlight else TEXT if status=="live" else MUTED)
-                state=permissions.get(k)
-                self.perms[k].configure(text="Доступность: "+
-                    {"potential":"потенциально","restricted_unverified":"возможны ограничения"}.get(state,"не подтверждена"))
             self.last_change.configure(text="Последнее наблюдаемое изменение: "+("; ".join(
                 f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}"
                 for k,a,b in m.last_changes) or "не обнаружено"))
         elif self.tab=="history":
-            self.live_history.configure(text="\n".join(
-                f"{x.number:02d} · {x.stage} · {x.game_seconds:.1f} с · "+
-                ("; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "исходное наблюдение")
-                for x in reversed(m.versions[-5:])) or "Нет наблюдений")
+            live_sig=(m.owner,m.counter)
+            if live_sig!=self._live_history_signature:
+                self._live_history_signature=live_sig
+                for child in self.live_history.winfo_children():
+                    child.destroy()
+                if not m.versions:
+                    label(self.live_history,"Нет наблюдений",color=MUTED).pack(fill="x")
+                for x in reversed(m.versions[-5:]):
+                    card=tk.Frame(self.live_history,bg=SURFACE,padx=10,pady=7)
+                    card.pack(fill="x",pady=(0,4))
+                    label(card,f"SETUP {x.number:02d}  ·  {x.stage}  ·  {x.game_seconds:.1f} с",bg=SURFACE,color=ACCENT,bold=True).pack(fill="x")
+                    desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходное наблюдение"
+                    label(card,desc,bg=SURFACE,wraplength=600).pack(fill="x",pady=(3,0))
             self.history_status.configure(text=self.host.message)
             self.load_button.configure(state="disabled" if self.host.future is not None or not self.record_rows else "normal")
-            sig=(tuple((r[0],len(h.versions)) for r,h in self.host.verified_loaded()),m.owner,m.counter)
+            loaded=self.host.verified_loaded()
+            sig=(tuple((r[0],id(h)) for r,h in loaded),m.owner,m.counter)
             if sig!=self.last_history_signature:
                 self.last_history_signature=sig
-                self._refresh_options()
+                self._refresh_options(loaded)
         else:
             if v:
                 schedule=v.context.get("schedule",())

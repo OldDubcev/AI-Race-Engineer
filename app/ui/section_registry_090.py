@@ -7,7 +7,7 @@ real asset name (PNG), not a procedurally drawn Canvas glyph.
 from dataclasses import dataclass
 
 ICONS = frozenset({"overview", "pace", "compare", "debrief",
-                   "tyres", "replay", "profiles", "live_race", "live_analytics"})
+                   "tyres", "replay", "profiles", "live_race", "live_analytics", "setup_lab"})
 FEATURE_STATES = frozenset({"available", "unavailable"})
 
 
