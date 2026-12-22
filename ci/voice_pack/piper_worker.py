@@ -24,10 +24,10 @@ PITCH_RATE = 1.0
 BODY_GAIN = .24
 BODY_CUTOFF_HZ = 180
 NASAL_CENTER_HZ = 1050
-NASAL_CUT_DB = -5.5
+NASAL_CUT_DB = -4.0
 NASAL_Q = .85
 PRESENCE_HZ = 3200
-PRESENCE_DB = 1.5
+PRESENCE_DB = 2.0
 
 
 def _peaking_coefficients(rate, center_hz, gain_db, quality):
@@ -118,15 +118,26 @@ def check_pronunciation(voice):
         if any(symbol not in voice.config.phoneme_id_map for symbol in expected):
             raise RuntimeError("Russian stress override uses unsupported phonemes")
         reply("stress_verified", phrase=phrase, phonemes=actual)
+    # Inspect the actual G2P output for the domain's most common stress and
+    # inflection cases. These are diagnostics, not acoustic recognition.
+    for phrase in ("Береги резину.", "Прогрей шины перед атакой.",
+                   "Гонка возобновлена.", "Соблюдай дельту.",
+                   "Штраф: одна секунда.", "Износ шин шестьдесят один процент.",
+                   "Разрыв до машины сзади — полсекунды.",
+                   "Мы были быстрее на одну секунду и две десятых."):
+        phonemes = "".join("".join(sentence) for sentence in voice.phonemize(pronunciation_text(phrase)))
+        if not phonemes.strip():
+            raise RuntimeError("Empty Russian domain phonemization")
+        reply("language_review", phrase=phrase, phonemes=phonemes)
 
 
 # Native sample rate, close to the model's natural speaking tempo. Reduce
 # random phoneme timing variation rather than time-stretching the recording.
-SPEECH_LENGTH_SCALE = .96
+SPEECH_LENGTH_SCALE = 1.0
 SPEECH_NOISE_SCALE = .45
-SPEECH_NOISE_W = .20
+SPEECH_NOISE_W = .26
 SENTENCE_GAP_S = .13
-EDGE_FADE_S = .008
+EDGE_FADE_S = .003
 
 
 def assemble_utterance(chunks):
@@ -146,6 +157,7 @@ def assemble_utterance(chunks):
         pcm = array("f", chunk.audio_float_array)
         if not pcm or len(pcm) > rate * 20 or not all(math.isfinite(x) for x in pcm):
             raise ValueError("Invalid radio audio samples")
+        # Only a three-millisecond de-click: preserve quiet consonants.
         fade = min(round(rate * EDGE_FADE_S), len(pcm) // 2)
         for i in range(fade):
             gain = i / fade
@@ -194,8 +206,11 @@ def run(model, *, probe_dir=None):
         probe_dir.mkdir(parents=True, exist_ok=True)
         check_pronunciation(voice)
         for index, text in enumerate(("Инженер на связи. Работаем.", "До машины впереди одна секунда. Копи заряд для атаки.",
-                                      "Сохраняй темп. Сзади приближаются.",
-                                      "Береги резину. На следующем круге атакуем."), 1):
+                                      "Сохраняй темп. Машина сзади приближается.",
+                                      "Береги резину. На следующем круге атакуем.",
+                                      "Разрыв до машины сзади — полсекунды. Готовься защищаться.",
+                                      "Износ шин шестьдесят один процент. Контролируй скольжение.",
+                                      "Пит-стоп завершён. Прогрей шины перед атакой."), 1):
             start = time.perf_counter()
             audio, seconds = synthesize(voice, text)
             (probe_dir / f"radio-sample-{index}.wav").write_bytes(audio)

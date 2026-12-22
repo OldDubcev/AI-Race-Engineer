@@ -5,7 +5,7 @@ import threading
 import unittest
 from dataclasses import replace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
-from engineer_conversation import EngineerConversation, RadioEntry
+from engineer_conversation import EngineerConversation, RadioEntry, radio_seconds, radio_count
 from engineer_voice import LocalRadioVoice
 from verified_facts import VerifiedFact
 
@@ -203,3 +203,37 @@ class TranscriptTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RussianRadioLanguageTests(unittest.TestCase):
+    def test_seconds_and_fractions(self):
+        for value, expected in ((.1, "одна десятая секунды"), (.2, "две десятых секунды"),
+                                (.5, "полсекунды"), (1., "одна секунда"),
+                                (1.1, "одна секунда и одна десятая"),
+                                (1.6, "одна секунда и шесть десятых"),
+                                (2.5, "две секунды и пять десятых"), (5., "пять секунд")):
+            with self.subTest(value=value):
+                self.assertEqual(radio_seconds(value), expected)
+
+    def test_accusative_gap_delta(self):
+        self.assertEqual(radio_seconds(1.0, accusative=True), "одну секунду")
+        self.assertEqual(radio_seconds(1.1, accusative=True), "одну секунду и одну десятую")
+        self.assertEqual(radio_seconds(.1, accusative=True), "одну десятую секунды")
+
+    def test_agreement_percent_and_penalty(self):
+        forms = ("процент", "процента", "процентов")
+        for value, expected in ((51, "пятьдесят один процент"), (52, "пятьдесят два процента"),
+                                (55, "пятьдесят пять процентов"), (11, "одиннадцать процентов"),
+                                (112, "сто двенадцать процентов")):
+            self.assertEqual(radio_count(value, forms), expected)
+        self.assertEqual(radio_count(21, ("секунда", "секунды", "секунд"), feminine=True),
+                         "двадцать одна секунда")
+
+    def test_actual_defence_uses_spoken_seconds_and_keeps_measurement(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        radio.update(facts(20, gap_behind=.5), now=20)
+        calls = radio.update(facts(22, gap_behind=.5), now=22)
+        self.assertEqual([x.code for x in calls], ["DEFEND"])
+        self.assertIn("полсекунды", calls[0].text)
+        self.assertEqual(dict(calls[0].measurements)["gap_behind"], .5)

@@ -2,7 +2,6 @@
 from collections import deque
 from dataclasses import dataclass
 import math
-import re
 
 from live_engineer_feed import LiveEngineerFeed
 from verified_facts import VerifiedFact
@@ -12,6 +11,65 @@ from verified_facts import VerifiedFact
 # model or the game's detection-line entitlement. A charge alone is not advice.
 ERS_TACTICAL = frozenset(("ERS_BUILD_ATTACK", "ERS_BUILD_DEFENCE", "ERS_ATTACK_READY"))
 ERS_CODES = ERS_TACTICAL | {"ENERGY_LIMITED"}
+
+
+# Spoken cardinal numerals for measured radio values. The numeric evidence
+# in RadioEntry.measurements remains unchanged. Do not rely on TTS parsing
+# decimal separators or inflecting a bare digit in Russian.
+_SMALL = ("ноль", "один", "два", "три", "четыре", "пять", "шесть", "семь",
+          "восемь", "девять", "десять", "одиннадцать", "двенадцать", "тринадцать",
+          "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать")
+_TENS = ("", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят",
+         "семьдесят", "восемьдесят", "девяносто")
+_HUNDREDS = ("", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот",
+             "семьсот", "восемьсот", "девятьсот")
+
+
+def _cardinal(n, *, feminine=False, accusative=False):
+    if not 0 <= n <= 999:
+        return str(n)  # defensive fallback; radio measurements are bounded
+    words = []
+    hundreds, rest = divmod(n, 100)
+    if hundreds:
+        words.append(_HUNDREDS[hundreds])
+    if rest >= 20:
+        tens, rest = divmod(rest, 10)
+        words.append(_TENS[tens])
+    if rest or not words:
+        if feminine and rest == 1:
+            words.append("одну" if accusative else "одна")
+        elif feminine and rest == 2:
+            words.append("две")
+        else:
+            words.append(_SMALL[rest])
+    return " ".join(words)
+
+
+def _plural_index(n):
+    if 11 <= n % 100 <= 14:
+        return 2
+    return 0 if n % 10 == 1 else 1 if n % 10 in (2, 3, 4) else 2
+
+
+def radio_count(value, forms, *, feminine=False, accusative=False):
+    n = int(round(value))
+    return _cardinal(n, feminine=feminine, accusative=accusative) + " " + forms[_plural_index(n)]
+
+
+def radio_seconds(value, *, accusative=False):
+    """Round exactly as one-decimal telemetry; pronounce the result naturally."""
+    whole, tenth = (int(part) for part in f"{max(0., value):.1f}".split("."))
+    forms = ("секунду" if accusative else "секунда", "секунды", "секунд")
+    if not tenth:
+        return radio_count(whole, forms, feminine=True, accusative=accusative)
+    if whole == 0 and tenth == 5:
+        return "полсекунды"
+    fraction = (_cardinal(tenth, feminine=True, accusative=accusative) +
+                (" десятую" if accusative else " десятая") if tenth == 1 else
+                _cardinal(tenth, feminine=True) + " десятых")
+    if whole == 0:
+        return fraction + " секунды"
+    return radio_count(whole, forms, feminine=True, accusative=accusative) + " и " + fraction
 
 
 def ers_tactic_valid(code, v, *, active=False):
@@ -187,7 +245,7 @@ class EngineerConversation:
         if safety is not None:
             self._observed["safety"] = safety
         if safety in (1, 2):
-            label = "Сейфти-кар" if safety == 1 else "Виртуальный сейфти-кар"
+            label = "Машина безопасности" if safety == 1 else "Виртуальная машина безопасности"
             if last_safety != safety:
                 offer("SAFETY_CAR", 1, label + ". Соблюдай дельту.", ("safety_car",), 75)
         elif safety == 0 and last_safety in (1, 2):
@@ -223,7 +281,7 @@ class EngineerConversation:
             self._observed["wet"] = False
         penalties = v.get("penalties")
         if penalties is not None and penalties > self._observed.get("penalties", 0):
-            offer("PENALTY", 1, f"Накоплено {penalties:.0f} секунд штрафа. Учитывай на финише.", ("penalties",), 45)
+            offer("PENALTY", 1, f"Штраф: {radio_count(penalties, ('секунда', 'секунды', 'секунд'), feminine=True)}. Учитывай на финише.", ("penalties",), 45)
         if penalties is not None and penalties < self._observed.get("penalties", 0):
             self._observed["penalties"] = penalties
         # Sample gap trend in real time, not UI frame count. A change of
@@ -263,10 +321,10 @@ class EngineerConversation:
         # Otherwise a shared cooldown prevents three variants spamming.
         follow_up = self._ers_plan is not None and since_ers >= 20
         if not same_lap and prepare_defence and since_ers >= 130:
-            offer("ERS_BUILD_DEFENCE", 2, "Сзади приближаются. Сохрани заряд для защиты на прямой.",
+            offer("ERS_BUILD_DEFENCE", 2, "Машина сзади приближается. Сохрани заряд для защиты на прямой.",
                   ("ers", "gap_behind", "gap_ahead", "position", "lap"), 130)
         elif not same_lap and prepare_attack and since_ers >= 130:
-            offer("ERS_BUILD_ATTACK", 2, "До машины впереди ещё есть дистанция. Копи заряд для атаки.",
+            offer("ERS_BUILD_ATTACK", 2, "До машины впереди пока есть запас. Копи заряд для атаки.",
                   ("ers", "gap_ahead", "gap_behind", "position", "lap"), 130)
         elif ready and (follow_up or (not same_lap and since_ers >= 180)):
             offer("ERS_ATTACK_READY", 2, "Запас энергии есть. На прямой используй режим обгона, если он доступен.",
@@ -277,9 +335,9 @@ class EngineerConversation:
             offer("CAR_DAMAGE", 1, "Есть повреждение машины. Оцени управляемость.", ("damage_max",), 75)
         if wear is not None:
             if wear >= 70 and self._observed.get("wear", 0) < 70:
-                offer("TYRES_CRITICAL", 1, f"Износ шин уже {wear:.0f} процентов. Береги резину, рассмотри пит-стоп.", ("tyre_wear_max",), 90)
+                offer("TYRES_CRITICAL", 1, f"Износ шин уже {radio_count(wear, ('процент', 'процента', 'процентов'))}. Береги резину, рассмотри пит-стоп.", ("tyre_wear_max",), 90)
             elif wear >= 55 and self._observed.get("wear", 0) < 55:
-                offer("TYRES_WORN", 2, f"Износ шин {wear:.0f} процентов. Контролируй скольжение.", ("tyre_wear_max",), 90)
+                offer("TYRES_WORN", 2, f"Износ шин {radio_count(wear, ('процент', 'процента', 'процентов'))}. Контролируй скольжение.", ("tyre_wear_max",), 90)
         if sustained("fuel", reserve is not None and reserve < -.15, 4):
             offer("FUEL_DEFICIT", 1, "По оценке игры не хватает топлива до финиша. Экономь на прямых.", ("reserve",), 120)
         if not green:
@@ -289,11 +347,11 @@ class EngineerConversation:
             behind, ahead = v.get("gap_behind"), v.get("gap_ahead")
             own, peer = v.get("lastlap"), v.get("ahead_lastlap")
             if sustained("close_behind", behind is not None and .1 <= behind <= 1.2, 2):
-                offer("DEFEND", 2, f"Сзади машина в {behind:.1f} секунды. Готовься защищаться.", ("gap_behind", "lap"), 130)
+                offer("DEFEND", 2, f"Разрыв до машины сзади — {radio_seconds(behind)}. Готовься защищаться.", ("gap_behind", "lap"), 130)
             elif ahead is not None and ahead <= 2 and own is not None and peer is not None and 30000 <= own <= 300000 and 450 <= peer - own <= 3500:
-                offer("CLOSING", 2, f"До машины впереди {ahead:.1f} секунды. На прошлом круге мы были быстрее на {(peer-own)/1000:.1f} секунды.", ("gap_ahead", "lastlap", "ahead_lastlap"), 115)
+                offer("CLOSING", 2, f"До машины впереди — {radio_seconds(ahead)}. На прошлом круге мы были быстрее на {radio_seconds((peer-own)/1000, accusative=True)}.", ("gap_ahead", "lastlap", "ahead_lastlap"), 115)
             elif sustained("close_ahead", ahead is not None and .1 <= ahead <= 1.2, 2):
-                offer("ATTACK", 2, f"До машины впереди {ahead:.1f} секунды. Ищи возможность атаки.", ("gap_ahead", "lap"), 130)
+                offer("ATTACK", 2, f"До машины впереди — {radio_seconds(ahead)}. Ищи возможность атаки.", ("gap_ahead", "lap"), 130)
         if not candidates:
             return ()
         # Race-critical calls first; within ordinary tactical calls prefer
@@ -324,6 +382,5 @@ class EngineerConversation:
         if code.startswith("TYRES"):
             self._observed["wear"] = wear
         # Re-arm damage/wear for a newly repaired car or fresh set.
-        body = re.sub(r"(?<=\d)\.(?=\d)", ",", body)
         return (self._entry(now, lap, simulation, code, priority, body, evidence,
                             ((k, v[k]) for k in evidence if k in v)),)

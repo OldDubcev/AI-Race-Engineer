@@ -58,16 +58,16 @@ class RadioToneTests(unittest.TestCase):
             _, pcm = read(mature_radio_tone(wav_bytes(samples))[0])
             gains.append(rms(pcm[200:]) / rms(samples[200:]))
         self.assertGreater(gains[0], 1.05)
-        self.assertLess(gains[1], .64)  # nasal band attenuated >= 3.9 dB
+        self.assertLess(gains[1], .75)  # moderate nasal cut; retain vowel definition
         self.assertGreater(gains[2], 1.0)  # retain speech presence
-        self.assertLess(gains[2], 1.25)  # no excessive treble
+        self.assertLess(gains[2], 1.32)  # no excessive treble
 
     def test_broad_nasal_cut(self):
         for hz in (750, 1050, 1450):
             samples = sine(hz)
             _, pcm = read(mature_radio_tone(wav_bytes(samples))[0])
             with self.subTest(hz=hz):
-                self.assertLess(rms(pcm[200:]) / rms(samples[200:]), .83)
+                self.assertLess(rms(pcm[200:]) / rms(samples[200:]), .90)
 
     def test_deterministic_profile_for_live_and_samples(self):
         samples = wav_bytes(sine(1050))
@@ -121,8 +121,19 @@ class UtteranceAssemblyTests(unittest.TestCase):
         self.assertEqual(params.framerate, RATE)
         self.assertEqual(pcm[0], 0)
         self.assertEqual(pcm[-1], 0)
-        self.assertGreater(pcm[100], 0)
-        self.assertGreater(pcm[round(RATE * EDGE_FADE_S) + 1], pcm[100])
+        self.assertGreater(pcm[20], 0)
+        self.assertGreater(pcm[100], pcm[20])
+        self.assertEqual(pcm[100], pcm[200])
+        self.assertEqual(pcm[-101], pcm[-201])
+
+    def test_weak_consonant_at_sentence_edges_survives(self):
+        chunk = self.chunk(.5)
+        for i in range(100, 160):
+            chunk.audio_float_array[i] = .02
+            chunk.audio_float_array[-1-i] = -.02
+        _, pcm = read(assemble_utterance([chunk]))
+        self.assertGreater(pcm[120], 500)
+        self.assertLess(pcm[-121], -500)
 
     def test_invalid_audio_chunks_rejected(self):
         for chunks in ([], [self.chunk(0)], [self.chunk(float("nan"))],
