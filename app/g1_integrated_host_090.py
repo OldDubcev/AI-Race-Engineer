@@ -15,6 +15,7 @@ from production_live_090 import ProductionLive090
 from ui.app_shell_090 import AppShell090
 from ui.live_screens_090 import LiveScreens090
 from ui.owned_replay_host_090 import OwnedReplayHost090
+from ui.setup_lab_screen import SetupLabHost
 
 
 class G1IntegratedHost090:
@@ -42,6 +43,7 @@ class G1IntegratedHost090:
         self.service = None
         self.screens = None
         self.replay = None
+        self.setup_lab = None
         self.context = None
         self.actions = None
         self.live = None
@@ -66,6 +68,8 @@ class G1IntegratedHost090:
                 before_replay_change=self.replay.before_profile_change,
                 reset_live=self._reset_live,
                 reset_analysis=self._reset_analysis)
+            self.setup_lab = SetupLabHost(self.shell, store,
+                                          is_recording_active=self._setup_recording_active)
             self.actions = self.context.mount_actions(
                 root=root, shell=self.shell, app_version=app_version)
             # Original profile modal may re-enter Tk. No live receiver is
@@ -93,6 +97,27 @@ class G1IntegratedHost090:
             return False
         except (OSError, RuntimeError):
             return None
+
+    def _setup_recording_active(self, path):
+        """Allow published native records while the only writer uses .pending.
+
+        Never relax the existing general Replay guard. Setup history still
+        requires the active-profile ledger and the actual completed-only sink.
+        """
+        state = self._is_recording_active(path)
+        if state is not True:
+            return state
+        try:
+            sink = self.live.sink if self.live is not None else None
+            if (self.context.archive.db is None and sink is not None
+                    and sink.completed_only
+                    and sink.identity.profile_id == self.context.identity.profile_id
+                    and Path(path).parent == self.store.recording_dir(
+                        self.context.identity.profile_id, create=False).resolve()):
+                return False
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            pass
+        return True
 
     def start_live(self, *, host="127.0.0.1", port=20777,
                    completed_only=False):
@@ -128,9 +153,14 @@ class G1IntegratedHost090:
             return
         try:
             if self.live.error:
+                if self.setup_lab is not None:
+                    self.setup_lab.offline()
                 label = "ОШИБКА LIVE / ЗАПИСИ · приём остановлен"
             else:
                 snap = self.live.latest()
+                if self.setup_lab is not None:
+                    self.setup_lab.sync(snap, profile_id=self.context.identity.profile_id,
+                                        source=self.live, simulation=getattr(self.screens, 'simulation', False))
                 if snap.status == "LIVE":
                     source = "СИМУЛЯЦИЯ UDP" if getattr(self.screens, "simulation", False) else "LIVE · F1 25"
                     label = f"{source} · {snap.packet_rate:.0f} пак/с"
@@ -141,6 +171,8 @@ class G1IntegratedHost090:
             self.shell.set_source_status(label)
             self._poll_recording_status()
         except (RuntimeError, ValueError):
+            if self.setup_lab is not None:
+                self.setup_lab.offline()
             self.shell.set_source_status("LIVE · источник недоступен")
         if not self._closed and self.live is not None:
             self._live_status_after = self.root.after(
@@ -203,6 +235,8 @@ class G1IntegratedHost090:
         if self.live is not None:
             self.live.stop()
             self.live = None
+        if self.setup_lab is not None:
+            self.setup_lab.offline()
         if self._recording_badge is not None:
             self._recording_badge.destroy()
             self._recording_badge = None
@@ -219,6 +253,8 @@ class G1IntegratedHost090:
         # a recording starting inside the original nested Tk modal.
         if self.live is not None:
             self.stop_live()
+        if self.setup_lab is not None:
+            self.setup_lab.before_profile_change()
         self.replay.before_profile_change()
 
     def _reset_live(self):
@@ -229,6 +265,8 @@ class G1IntegratedHost090:
 
     def _reset_analysis(self):
         """Rebuild the view after verified source snapshot invalidation."""
+        if self.setup_lab is not None:
+            self.setup_lab.reset()
         if self.shell is not None:
             self.shell.select("live_race")
 
@@ -245,6 +283,8 @@ class G1IntegratedHost090:
             self.screens.close()
         if self.live is not None:
             self.live.close()
+        if self.setup_lab is not None:
+            self.setup_lab.close()
         if self.replay is not None:
             self.replay.close()
         if self.service is not None:
