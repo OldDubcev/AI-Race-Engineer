@@ -147,8 +147,8 @@ def main(argv=None):
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise RuntimeError("LOCALAPPDATA is required for the Windows application")
-    if version == "0.9.1" and metadata.get("candidate_only") is True:
-        base = str(Path(base) / "AI Race Engineer 0.9.1 QA")
+    if version in ("0.9.1", "0.9.4") and metadata.get("candidate_only") is True:
+        base = str(Path(base) / ("AI Race Engineer " + version + " QA"))
         # Scope legacy modules before they resolve paths at import time.
         os.environ["LOCALAPPDATA"] = base
     destination = select_data_directory(base)
@@ -181,6 +181,15 @@ def main(argv=None):
             root.update_idletasks()
             if host.shell.current_section != "live_race" or host.live is not None:
                 raise RuntimeError("Candidate host failed to mount offline LIVE RACE")
+            if version == "0.9.4":
+                host.shell.select("setup_lab")
+                panel=host.setup_lab.panel
+                for tab in ("history","weekend","current"):
+                    panel.show(tab)
+                    root.update_idletasks()
+                if len(panel.values)!=20:
+                    raise RuntimeError("SETUP LAB frozen view incomplete")
+                print("ARE_094_FROZEN_SETUP_LAB_OK")
             print("ARE_090_FROZEN_HOST_OK", version)
             return 0
         finally:
@@ -251,7 +260,7 @@ def main(argv=None):
             app_version="v" + version, shell_label="LIVE RACE")
         root.protocol("WM_DELETE_WINDOW", close)
         host.start_live(host="0.0.0.0", port=args.port, completed_only=True)
-        root.title("AI Race Engineer " + version)
+        root.title("AI Race Engineer " + version + (" Candidate" if metadata.get("candidate_only") else ""))
         root.deiconify()
         root.mainloop()
         return 0

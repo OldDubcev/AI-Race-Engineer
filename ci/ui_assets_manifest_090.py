@@ -13,7 +13,7 @@ REQUIRED = (
     "branding/are-window-icon.png", "branding/are-window-icon.ico",
     "icons/overview.png", "icons/pace.png", "icons/compare.png",
     "icons/debrief.png", "icons/tyres.png", "icons/replay.png",
-    "icons/profiles.png", "icons/live_race.png", "icons/live_analytics.png",
+    "icons/profiles.png", "icons/live_race.png", "icons/live_analytics.png", "icons/setup_lab.png",
 )
 
 RACE_VISUALS = (

@@ -15,6 +15,7 @@ _NAMES = {
     "window": "branding/are-window-icon.png",
     "live_race": "icons/live_race.png",
     "live_analytics": "icons/live_analytics.png",
+    "setup_lab": "icons/setup_lab.png",
     "overview": "icons/overview.png",
     "pace": "icons/pace.png",
     "compare": "icons/compare.png",

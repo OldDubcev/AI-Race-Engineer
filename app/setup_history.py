@@ -123,12 +123,18 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
                 previous_values = signature
                 pending_break = False
 
-    for r in refs:
-        if prev_seq is not None and r.sequence != prev_seq+1:
+    compact=hasattr(refs,"_ids") and hasattr(refs,"_sequences")
+    for i in range(len(refs)):
+        if i % 4096 == 0:
+            cursor._authorized()
+        r=None if compact else refs[i]
+        seq=refs._sequences[i] if compact else r.sequence
+        kind=refs._ids[i] if compact else r.packet_id
+        if prev_seq is not None and seq != prev_seq+1:
             epoch += 1
-        prev_seq = r.sequence
-        if r.packet_id in (1,4,5):
-            pending.append((r,epoch))
+        prev_seq = seq
+        if kind in (1,4,5):
+            pending.append((refs[i] if compact else r,epoch))
             if len(pending)==MAX_ROWS:
                 consume(pending)
                 pending.clear()

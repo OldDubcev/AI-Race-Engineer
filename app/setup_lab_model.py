@@ -97,3 +97,17 @@ class SetupLabModel:
         if self.versions:
             return "historical",self.versions[-1].as_dict()
         return "unknown",{}
+
+def stage_labels(schedule):
+    """Sprint name only for a distinct race bracketed by the qualifying stages."""
+    from weekend_engineering import SPRINT_QUALIFYING, QUALIFYING, RACE
+    names={1:"FP1",2:"FP2",3:"FP3",4:"FP",5:"Q1",6:"Q2",7:"Q3",8:"Q",9:"OSQ",
+           10:"SQ1",11:"SQ2",12:"SQ3",13:"SQ",14:"SOSQ",15:"RACE",16:"R2",17:"R3"}
+    labels=[names.get(s,"?") for s in schedule]
+    sq=[i for i,s in enumerate(schedule) if s in SPRINT_QUALIFYING]
+    q=[i for i,s in enumerate(schedule) if s in QUALIFYING]
+    races=[i for i,s in enumerate(schedule) if s in RACE]
+    if sq and q and len(races)==2 and max(sq)<races[0]<min(q)<=max(q)<races[1]:
+        if schedule[races[0]]!=schedule[races[1]]:
+            labels[races[0]],labels[races[1]]="SPRINT","RACE"
+    return tuple(labels)

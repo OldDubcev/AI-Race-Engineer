@@ -34,3 +34,6 @@ RACE ANALYTICS (послегоночный брифинг, текстовый Q&
 - Автотесты: `python -m unittest discover -s tests -v`; записанная гонка как LIVE: `python ci/replay_radio_093.py path/to/race.sqlite` (локально, без публикации личной телеметрии). [Радио QA](docs/radio-realism-093.md).
 
 Исторические срезы разработки, прежние команды QA, архитектурные решения и старые статусы из [README до ревизии](https://github.com/OldDubcev/AI-Race-Engineer/blob/1522235b507da39407058645ec8b9a43fd8a6450/README.md) сохранены в Git и в тематических документах. Не использовать их как инструкции для установки текущей версии.
+
+
+0.9.4: [Candidate QA](docs/ARE_094_QA.md) — isolated unsigned build, pending owner acceptance. Stable release unchanged.
