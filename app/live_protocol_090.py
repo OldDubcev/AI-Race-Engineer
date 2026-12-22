@@ -85,7 +85,8 @@ def decode_packet(packet):
     own = {}
     field = {}
     if p == 1:
-        own = dict(track=u("b", 30), air=u("b", 31), total=packet[32])
+        own = dict(track=u("b", 30), air=u("b", 31), total=packet[32],
+                   weather=packet[29], safety_car=packet[153])
         session = session_from_packet(packet)
         if session:
             own.update(session_type_id=session["session_type_id"],
@@ -95,7 +96,9 @@ def decode_packet(packet):
         if p == 2:
             own = dict(position=packet[offset + 32],
                        lap=packet[offset + 33],
-                       lastlap=u("I", offset), current=u("I", offset + 4))
+                       lastlap=u("I", offset), current=u("I", offset + 4),
+                       pit_status=packet[offset + 34], pit_stops=packet[offset + 35], penalties=packet[offset + 38],
+                       result_status=packet[offset + 45])
         elif p == 6:
             own = dict(speed=u("H", offset), gear=u("b", offset + 15),
                        rpm=u("H", offset + 16),
@@ -133,6 +136,22 @@ def decode_packet(packet):
     elif p == 10:
         field["damage"] = list(packet[offset+24:offset+30])
         field["engine"] = list(packet[offset+38:offset+44])
+    # Relative gaps are available directly from the same lap-data packet.
+    # Require unique adjacent positions on the same lap, not a lapped car.
+    if p == 2 and index in field["laps"]:
+        me = field["laps"][index]
+        for direction, pos in (("ahead", me["pos"] - 1), ("behind", me["pos"] + 1)):
+            peers = [r for r in field["laps"].values()
+                     if r["pos"] == pos and r["lap"] == me["lap"]]
+            if len(peers) == 1:
+                peer = peers[0]
+                gap = me["gap"] if direction == "ahead" else peer["gap"]
+                if 100 <= gap < 120000:
+                    own["gap_" + direction] = gap / 1000
+                if me["lap"] >= 2 and 30000 <= peer["last"] <= 300000:
+                    own[direction + "_lastlap"] = peer["last"]
+    if p == 10:
+        own["damage_max"] = max(field["damage"])
     return (packet[7:15], index, p, own, field)
 
 
@@ -150,6 +169,7 @@ class LiveSnapshot090:
     age_seconds: float | None
     generation: int
     data_ages: dict | None = None  # per-channel monotonic seconds, for G4 only
+    flashback_count: int = 0
 
 
 class LiveAccumulator090:
@@ -171,6 +191,7 @@ class LiveAccumulator090:
         self.data_at = {}
         self.field_at = {}
         self.generation = 0
+        self.flashback_count = 0
 
     def ingest(self, packet, now=None):
         now = time.monotonic() if now is None else float(now)
@@ -184,6 +205,8 @@ class LiveAccumulator090:
                 packet[29:33] in (b"FLBK", b"SCAR")):
             if (self.uid is not None and packet[7:15] == self.uid
                     and packet[27] == self.player):
+                if packet[29:33] == b"FLBK":
+                    self.flashback_count += 1
                 self.invalidate()
             return False
         decoded = decode_packet(packet)
@@ -198,6 +221,10 @@ class LiveAccumulator090:
             self.uid, self.player = uid, player
             self.generation += 1
             self.health = PacketHealth(stale=self.stale_seconds)
+        if packet_id == 2:
+            for key in ("gap_ahead", "gap_behind", "ahead_lastlap", "behind_lastlap"):
+                self.data.pop(key, None)
+                self.data_at.pop(key, None)
         for key, value in own.items():
             self.data[key] = value
             self.data_at[key] = now
@@ -240,4 +267,6 @@ class LiveAccumulator090:
             data=own, field=field,
             packet_rate=status.get("rate", 0.0),
             age_seconds=status.get("age"),
-            generation=self.generation, data_ages=own_ages)
+            generation=self.generation, data_ages=own_ages,
+            flashback_count=self.flashback_count)
+

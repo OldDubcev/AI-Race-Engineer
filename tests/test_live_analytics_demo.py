@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "app"), str(ROOT / "ci")]
 from analytics_demo import demo_packets, start_demo, DURATION
 from live_engineer_feed import LiveEngineerFeed
+from engineer_conversation import EngineerConversation
 from live_protocol_090 import LiveAccumulator090
 from production_live_090 import ProductionLive090
 from simulate_f1_udp_090 import PLAYER
@@ -77,7 +78,7 @@ class AnalyticsDemoTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             start_demo(SimpleNamespace(live=SimpleNamespace(host="0.0.0.0", port=20777)))
 
-    def test_tk_engineer_cards_show_both_alerts_then_clear(self):
+    def test_tk_radio_history_keeps_alerts_after_signal_loss(self):
         import tkinter as tk
         try:
             root = tk.Tk()
@@ -87,16 +88,15 @@ class AnalyticsDemoTests(unittest.TestCase):
         root.withdraw()
         from ui.live_engineer_screen import LiveEngineerScreen
         screen = LiveEngineerScreen(root)
-        # Default is 'important'; the legacy demo explicitly verifies all alerts.
-        screen.set_mode('all')
-        feed = LiveEngineerFeed()
-        for t, expected in ((0, 0), (5, 1), (10, 2), (19, 2), (27, 0)):
+        radio = EngineerConversation()
+        for t, expected in ((0, 1), (5, 1), (10, 1), (19, 1), (27, 1)):
             facts = self.submit(t, demo_packets(t))
-            feed.update(facts, now=t)
-            screen.render_engineer(tuple(feed.messages), live=bool(facts), simulation=True)
+            radio.update(facts, now=t, simulation=True)
+            screen.render_engineer(tuple(radio.entries), live=bool(facts), simulation=True)
             cards = [c for c in screen.frame.winfo_children() if isinstance(c, tk.Frame)]
             self.assertEqual(len(cards), expected)
             if facts:
                 self.assertIn("СИМУЛЯЦИЯ", screen.status.cget("text"))
             else:
-                self.assertIn("Нет проверенных", screen.status.cget("text"))
+                self.assertIn("Нет сигнала", screen.status.cget("text"))
+

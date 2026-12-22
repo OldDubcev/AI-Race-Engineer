@@ -9,6 +9,9 @@ import struct
 import os
 import json
 import time
+import sqlite3
+
+from engineer_radio_archive import RadioCapture, write_journal
 
 from live_protocol_090 import decode_packet, is_recordable_raw_packet
 from recording_filename_090 import filename as completed_filename
@@ -69,6 +72,13 @@ class RecordingSink090:
         self._completed_uids = set()
         self.completed_count = 0
         self.discarded_count = 0
+        self._radio = RadioCapture(identity.profile_id)
+        self._radio_owner = None
+        self.radio_error = None
+
+    def capture_radio(self, entry):
+        """Tk producer: bounded RAM handoff, never touches the SQLite writer."""
+        return self.completed_only and self._radio.submit(entry)
 
     @property
     def failure(self):
@@ -89,6 +99,7 @@ class RecordingSink090:
             "discarded_count": self.discarded_count,
             "last_saved_at": self._last_saved_at,
             "error": self._failure,
+            "radio_error": self.radio_error,
         }
 
     def _diagnostic(self, result, reason):
@@ -136,6 +147,8 @@ class RecordingSink090:
 
     def _discard_pending(self, reason="uncompleted_or_closed"):
         """Close the current incomplete session and remove ONLY owned staging."""
+        self._radio.seal()
+        self._radio_owner = None
         self._diagnostic("discarded", reason)
         path = self.archive.path if self.archive.db is not None else None
         uid = self._current_uid
@@ -163,7 +176,7 @@ class RecordingSink090:
         self._last_diagnostic_at = None
         self._last_diagnostic_flags = None
 
-    def _try_finalize(self, uid, player_index, packet):
+    def _try_finalize(self, uid, player_index, packet, now):
         """Terminal evidence may arrive in different orders over UDP.
 
         Never publish from SEND alone. Keep staging until verified evidence
@@ -190,6 +203,14 @@ class RecordingSink090:
         if not successful:
             return False
         stage = self.archive.path
+        rows = self._radio.seal(now)
+        self._radio_owner = None
+        try:
+            write_journal(self.archive.db, rows)
+        except (sqlite3.Error, ValueError):
+            # A failed optional transcript must not discard a valid race.
+            self.radio_error = "Не удалось сохранить журнал инженера"
+            self._diagnostic("radio_error", "journal_write_failed")
         self.archive.close()
         if stage.is_symlink():
             raise RecordingFailure090("Unsafe staged session")
@@ -282,6 +303,12 @@ class RecordingSink090:
                 self._capture_started_at = now
                 self._capture_started_wall = time.time()
             self.archive.add(packet, now)
+            if self.completed_only and self.archive.db is not None:
+                owner = (uid, player_index)
+                if owner != self._radio_owner:
+                    self._radio.begin(uid, player_index, self.archive.start)
+                    self._radio_owner = owner
+                    self.radio_error = None
             if (self.archive.db is not None
                     and self.archive.path not in self._registered
                     and not self.completed_only):
@@ -365,7 +392,7 @@ class RecordingSink090:
                 # CHQF / SEND / classification can legitimately be received
                 # in another order. Publish only once all required evidence
                 # for the same validated session UID has arrived.
-                if not self._try_finalize(uid, player_index, packet):
+                if not self._try_finalize(uid, player_index, packet, now):
                     self._live_diagnostic(now)
         except Exception as exc:
             self._failure = str(exc)
@@ -396,3 +423,4 @@ class RecordingSink090:
         else:
             self.archive.close()
         self._closed = True
+

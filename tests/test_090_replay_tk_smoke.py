@@ -18,6 +18,7 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from ui.replay_player_090 import ReplayPlayerPanel090
+from engineer_radio_archive import RecordedRadio, write_journal
 
 
 def data_packet(game, gear=3):
@@ -81,6 +82,10 @@ class CleanReplayTkSmoke(unittest.TestCase):
             for i, packet in enumerate(records):
                 db.execute("INSERT INTO packets VALUES (?,?)",
                            (float(i) * .1, zlib.compress(packet)))
+            write_journal(db, (
+                RecordedRadio(1, .1, 2, "ATTACK", "Готовься к атаке.", 2, (), ()),
+                RecordedRadio(2, .5, 1, "DEFEND", "Готовься защищаться.", 2, (), ()),
+            ))
             db.commit()
         self.panel = ReplayPlayerPanel090(
             self.root, path=self.path, profile_id="owned",
@@ -98,6 +103,27 @@ class CleanReplayTkSmoke(unittest.TestCase):
                 return
             time.sleep(.015)
         self.fail("Real Tk clean Replay did not satisfy condition")
+
+    def test_saved_radio_window_is_read_only_and_pauses_playback(self):
+        self.spin_until(lambda: self.panel._ready)
+        panel = self.panel
+        self.assertEqual(panel._radio_journal["status"], "available")
+        panel.transport.clock.playing = True
+        panel.radio_button.invoke()
+        self.assertFalse(panel.transport.clock.playing)
+        self.assertIsNotNone(panel._radio_window)
+        def children(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from children(child)
+        journal = next(w for w in children(panel._radio_window) if isinstance(w, tk.Text))
+        self.assertEqual(str(journal.cget("state")), "disabled")
+        contents = journal.get("1.0", "end")
+        self.assertLess(contents.index("круг 2"), contents.index("круг 1"))
+        self.assertIn("Готовься защищаться.", contents)
+        window = panel._radio_window
+        panel.close()
+        self.assertFalse(window.winfo_exists())
 
     def test_event_filter_jump_timeline_and_teardown(self):
         self.spin_until(lambda: self.panel._ready)

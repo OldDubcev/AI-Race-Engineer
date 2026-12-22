@@ -3,6 +3,7 @@
 The QA candidate is intentionally allowed BEFORE physical PS5 owner approval.
 A separate accepted release gate must be written before any production signing.
 """
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -22,14 +23,18 @@ REQUIRED = (
     "verified_facts.py",
     "ui/live_engineer_screen.py",
     "ui/live_screens_090.py",
+    "voice_component.py",
 )
 
 
-def stage_candidate(root=ROOT):
+def stage_candidate(root=ROOT, voice_spec=None):
     root = Path(root)
     meta = build_manifest(root / "app")  # validates immutable v0.8.4 baseline
     meta.update(version="0.9.3", launcher_entry="race.py",
                 release_notes="ARE 0.9.3 intelligent LIVE engineer / unsigned candidate only")
+    if voice_spec is not None:
+        from voice_component import descriptor
+        meta["voice_component"] = descriptor(voice_spec)
     # Launcher v2.0.1 must install the reviewed 0.9 source bridge, not the
     # immutable legacy 0.8.4 race.py contained in the baseline inventory.
     meta["sha256"]["race.py"] = hashlib.sha256(release_member_bytes(root, "race.py")).hexdigest()
@@ -60,4 +65,8 @@ def stage_candidate(root=ROOT):
 
 
 if __name__ == "__main__":
-    print("ARE_093_UNSIGNED_CANDIDATE_PREFLIGHT_PASS", stage_candidate())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--voice-descriptor", type=Path)
+    args = parser.parse_args()
+    spec = json.loads(args.voice_descriptor.read_text("utf-8")) if args.voice_descriptor else None
+    print("ARE_093_UNSIGNED_CANDIDATE_PREFLIGHT_PASS", stage_candidate(voice_spec=spec))

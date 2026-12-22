@@ -77,6 +77,11 @@ class ProductionLive090:
                 self.context.set_recording_probe(None)
             raise
 
+    def capture_radio(self, entry):
+        if self._closed or self.sink is None:
+            return False
+        return self.sink.capture_radio(entry)
+
     def latest(self):
         if self._closed or self.receiver is None:
             raise RuntimeError("LIVE not available")
@@ -137,3 +142,4 @@ class ProductionLive090:
             self.context.set_recording_probe(None)
 
     close=stop
+

@@ -23,6 +23,19 @@ SCALAR_UNITS = {
     "age": "laps",
     "compound": "code",
     "tyre_wear_max": "percent",
+    "reserve": "laps",
+    "total": "laps",
+    "gap_ahead": "seconds",
+    "gap_behind": "seconds",
+    "ahead_lastlap": "ms",
+    "behind_lastlap": "ms",
+    "damage_max": "percent",
+    "weather": "code",
+    "safety_car": "code",
+    "pit_status": "code",
+    "pit_stops": "count",
+    "penalties": "seconds",
+    "result_status": "code",
 }
 
 
@@ -118,7 +131,20 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
             continue
         if channel == "age" and value > 255:
             continue
-        if channel == "tyre_wear_max" and not 0 <= value <= 100:
+        if channel in ("gap_ahead", "gap_behind") and not 0 < value < 120:
+            continue
+        if channel in ("ahead_lastlap", "behind_lastlap") and not 30000 <= value <= 300000:
+            continue
+        if channel in ("weather", "safety_car", "pit_status", "pit_stops", "penalties", "result_status"):
+            limit = {"weather": 5, "safety_car": 3, "pit_status": 2,
+                     "pit_stops": 255, "penalties": 255, "result_status": 7}[channel]
+            if not 0 <= value <= limit or value != int(value):
+                continue
+        if channel == "reserve" and not -100 <= value <= 100:
+            continue
+        if channel == "total" and not 1 <= value <= 255:
+            continue
+        if channel in ("tyre_wear_max", "damage_max") and not 0 <= value <= 100:
             continue
         if channel == "compound" and (type(value) is not int or value not in (7, 8, 16, 17, 18)):
             continue
@@ -127,4 +153,10 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
             session_key=session_key, profile_key=profile_key,
             observed_at=float(now - channel_age), age_seconds=float(channel_age),
             provenance="validated-live-snapshot"))
+    rewind = getattr(snapshot, "flashback_count", None)
+    if type(rewind) is int and rewind >= 0 and facts:
+        facts.append(VerifiedFact(
+            "flashback_count", float(rewind), "count", "LIVE", session_key,
+            profile_key, float(now), 0.0, "native-event-counter"))
     return tuple(facts)
+

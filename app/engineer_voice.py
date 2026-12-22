@@ -1,0 +1,515 @@
+"""Local nonblocking Windows radio TTS: neural Piper sidecar, male SAPI fallback.
+
+Engine events are consumed once on the Tk polling thread, never on UDP/
+SQLite worker callbacks. Windows output follows the PC's default audio
+device: PS5 console headsets are NOT automatically bridged to this audio.
+"""
+from collections import deque
+import base64
+import json
+from pathlib import Path
+import queue
+import os
+import subprocess
+import sys
+import threading
+import time
+
+from engineer_conversation import ERS_CODES, ERS_TACTICAL, ers_tactic_valid
+import voice_component
+
+# Strictly plain UTF-16LE encoded PowerShell, never interpolation into shell.
+_SCRIPT = r"""
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $s.SetOutputToDefaultAudioDevice()
+    $ru = @($s.GetInstalledVoices() | Where-Object {
+        $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'ru-RU' -and $_.VoiceInfo.Gender -eq 'Male'
+    })
+    if ($ru.Count -eq 0) { exit 42 }
+    $s.SelectVoice($ru[0].VoiceInfo.Name)
+    $s.Rate = 0
+    $s.Volume = 85
+    $s.Speak([string]$env:ARE_RADIO_TEXT)
+} finally { $s.Dispose() }
+"""
+_CODE = base64.b64encode(_SCRIPT.encode("utf-16le")).decode("ascii")
+
+
+class VoiceCancelled(Exception):
+    """The radio call ceased to be relevant before or during playback."""
+
+
+class PiperClient:
+    """Persistent isolated voice process; only text and tiny JSON replies cross pipes."""
+    def __init__(self, command, *, stderr=subprocess.DEVNULL):
+        self.command = tuple(command)
+        self.stderr = stderr
+        self._lock = threading.Lock()
+        self._process = None
+        self._responses = None
+        self._ready = False
+
+    @staticmethod
+    def _read(process, responses):
+        try:
+            while True:
+                line = process.stdout.readline(4096)
+                if not line:
+                    break
+                if len(line) >= 4096:
+                    break
+                responses.put_nowait(json.loads(line))
+        except (OSError, ValueError, queue.Full):
+            pass
+        finally:
+            # Drain/close handles and reap even if the app cancelled a request.
+            try:
+                process.wait(timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            for stream in (process.stdout, process.stdin):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+            try:
+                responses.put_nowait(None)
+            except queue.Full:
+                pass
+
+    def stop(self):
+        with self._lock:
+            process, self._process = self._process, None
+            self._ready = False
+        if process is not None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+
+    def _wait(self, process, responses, expected, timeout, cancel):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if cancel is not None and cancel.is_set():
+                self.stop()
+                raise VoiceCancelled()
+            try:
+                reply = responses.get(timeout=.05)
+            except queue.Empty:
+                if process.poll() is not None:
+                    break
+                continue
+            if cancel is not None and cancel.is_set():
+                self.stop()
+                raise VoiceCancelled()
+            if isinstance(reply, dict) and reply.get("status") == expected:
+                return reply
+            break
+        self.stop()
+        raise RuntimeError("Piper voice worker failed or timed out")
+
+    def start(self, cancel=None):
+        with self._lock:
+            if cancel is not None and cancel.is_set():
+                raise VoiceCancelled()
+            if self._ready and self._process is not None and self._process.poll() is None:
+                return
+            process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=self.stderr, bufsize=0,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            responses = queue.Queue(maxsize=8)
+            self._process, self._responses = process, responses
+            self._ready = False
+            threading.Thread(target=self._read, args=(process, responses), daemon=True).start()
+        self._wait(process, responses, "ready", 25, cancel)
+        with self._lock:
+            if process is not self._process:
+                raise VoiceCancelled()
+            self._ready = True
+
+    def request(self, operation, *, text=None, cancel=None, timeout=5):
+        if cancel is not None and cancel.is_set():
+            raise VoiceCancelled()
+        with self._lock:
+            process, responses = self._process, self._responses
+            if process is None or not self._ready:
+                raise RuntimeError("Piper voice is not ready")
+            data = {"op": operation}
+            if text is not None:
+                data["text"] = text
+            try:
+                process.stdin.write((json.dumps(data, ensure_ascii=True) + "\n").encode("ascii"))
+                process.stdin.flush()
+            except (OSError, ValueError) as exc:
+                self._ready = False
+                raise RuntimeError("Piper voice pipe closed") from exc
+        return self._wait(process, responses,
+                          {"synth": "synthesized", "play": "played", "discard": "discarded"}[operation],
+                          timeout, cancel)
+
+
+def bundled_piper_command():
+    """Explicit, verified portable lookup (never on the UI thread)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        spec, pack = voice_component.runtime_descriptor()
+        if spec is not None and pack is not None:
+            return voice_component.verify_tree(pack, spec)
+    except (OSError, ValueError, voice_component.ComponentError):
+        pass
+    return None
+
+
+class LocalRadioVoice:
+    """One daemon worker; FIFO speech, finite queue and safe shutdown."""
+    def __init__(self, *, enabled=True, capacity=4, runner=None, clock=time.monotonic, piper_command=None, component_installer=None):
+        if type(capacity) is not int or not 2 <= capacity <= 200:
+            raise ValueError("Invalid voice capacity")
+        self.supported = sys.platform == "win32" or runner is not None or piper_command is not None or component_installer is not None
+        self.enabled = bool(enabled) and self.supported
+        self.capacity = capacity
+        self._component_installer = component_installer
+        if (self._component_installer is None and runner is None and piper_command is None
+                and sys.platform == "win32" and voice_component.runtime_enabled()):
+            self._component_installer = voice_component.provision
+        # Only the production bootstrap enables async verified provisioning.
+        # Explicit test commands are injected by tests, not resolved from PATH.
+        command = piper_command
+        self._piper = PiperClient(command) if command else None
+        self._component_thread = None
+        self._component_result = None
+        self._component_cancel = threading.Event()
+        self._component_status = ""
+        self._backend = ("Руслан · загрузка" if self._piper else
+                         "Windows · Руслан готовится" if self._component_installer else "Windows")
+        self._runner = runner or self._speak
+        self._active_cancel = None
+        self._warming = threading.Event()
+        self._clock = clock
+        self._values = None
+        self._active_entry = None
+        self._queue = deque()
+        self._condition = threading.Condition()
+        self._thread = None
+        self._closed = False
+        self._seen = set()
+        self._seen_order = deque(maxlen=4096)
+        self.error = None
+        self._active_process = None
+        self._active_priority = None
+        self._cancelled_process = None
+
+    @property
+    def backend(self):
+        return self._backend
+
+    @property
+    def component_status(self):
+        return self._component_status
+
+    def _start_component_locked(self):
+        if self._component_installer is None or self._component_thread is not None or self._closed:
+            return
+        self._component_status = "Проверка голосового пакета «Руслан»…"
+        self._component_thread = threading.Thread(target=self._provision_component,
+            name="ARE-Voice-Install", daemon=True)
+        self._component_thread.start()
+
+    def _provision_component(self):
+        def progress(done, total):
+            self._component_status = f"Загрузка Руслана: {done * 100 // total}%"
+        try:
+            command = self._component_installer(self._component_cancel, progress)
+        except Exception:
+            # Optional dependency failure must never stop the live engineer.
+            with self._condition:
+                if not self._closed:
+                    self._backend = "Windows · резерв"
+                    self._component_status = "Руслан недоступен. Повторите установку кнопкой «Проверить голос»."
+            return
+        with self._condition:
+            if not self._closed:
+                self._component_result = command
+                self._component_status = "Руслан установлен. Запуск…"
+                self._condition.notify_all()
+
+    def retry_component(self):
+        with self._condition:
+            if (self._closed or not self.enabled or self._component_installer is None
+                    or self._piper is not None or self._component_result is not None
+                    or self._component_thread is not None and self._component_thread.is_alive()):
+                return False
+            self._component_thread = None
+            self._backend = "Windows · Руслан готовится"
+            self._start_component_locked()
+            self._start_worker_locked()
+            return True
+
+    def warmup(self):
+        # No model loading, pipe I/O or audio on the UI thread.
+        with self._condition:
+            if self.enabled and not self._closed and (self._piper is not None or self._component_installer is not None):
+                self._start_component_locked()
+                self._start_worker_locked()
+
+    def _start_worker_locked(self):
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._work, name="ARE-Radio-TTS", daemon=True)
+            self._thread.start()
+
+    def submit(self, entry):
+        """Never blocks UI on speech; one unique sequence per session."""
+        identity = (entry.profile_key, entry.session_key, entry.sequence)
+        with self._condition:
+            if not self.enabled or self._closed or identity in self._seen:
+                return False
+            now = self._clock()
+            self._queue = deque(e for e in self._queue if self._valid(e, now))
+            if not self._valid(entry, now):
+                return False
+            if len(self._queue) >= self.capacity:
+                worst = max(self._queue, key=lambda e: (e.priority, -e.created_at))
+                if entry.priority > worst.priority:
+                    return False
+                self._queue.remove(worst)
+            if len(self._seen_order) == self._seen_order.maxlen:
+                self._seen.discard(self._seen_order[0])
+            self._seen_order.append(identity)
+            self._seen.add(identity)
+            if entry.priority <= 1:
+                # A real urgent radio call moves ahead of ordinary chatter.
+                self._queue.appendleft(entry)
+                if self._active_priority is not None and self._active_priority > 1:
+                    try:
+                        self._cancel_active_locked()
+                    except OSError:
+                        pass
+            else:
+                self._queue.append(entry)
+            self._start_component_locked()
+            self._start_worker_locked()
+            self._condition.notify()
+        return True
+
+    def _valid(self, entry, now, *, active=False):
+        if entry.code == "VOICE_TEST":
+            return True
+        if now - entry.created_at > (5 if entry.priority == 1 else 3):
+            return False
+        if self._values is None:
+            return True
+        v = self._values
+        if not v:
+            return False
+        if not active:
+            for channel, original in entry.measurements:
+                if channel in ("gap_ahead", "gap_behind") and entry.code not in ERS_TACTICAL:
+                    current = v.get(channel)
+                    if current is None or abs(current - original) > .5:
+                        return False
+                if channel in ("lap", "position") and v.get(channel) != original:
+                    return False
+        if entry.code in ("DEFEND", "ATTACK", "CLOSING", "ENERGY_LIMITED") and (v.get("safety_car") != 0 or v.get("pit_status") != 0):
+            return False
+        if entry.code in ERS_CODES:
+            if entry.code in ERS_TACTICAL and any(
+                    k == "position" and v.get(k) != original for k, original in entry.measurements):
+                return False
+            return ers_tactic_valid(entry.code, v, active=active)
+        if entry.code == "SAFETY_CAR":
+            return v.get("safety_car") in (1, 2)
+        if entry.code == "GREEN_FLAG":
+            return v.get("safety_car") == 0
+        if entry.code == "DEFEND":
+            return v.get("gap_behind", 100) <= 1.5
+        if entry.code in ("ATTACK", "CLOSING"):
+            return v.get("gap_ahead", 100) <= 2.2
+        if entry.code == "FUEL_DEFICIT":
+            return v.get("reserve", 100) < 0
+        if entry.code == "PIT_APPROACH":
+            return v.get("tyre_wear_max", 0) >= 45 and v.get("pit_status") == 0 and v.get("safety_car") == 0
+        if entry.code == "PIT_COMPLETE":
+            return v.get("pit_status") == 0
+        if entry.code.startswith("TYRES"):
+            return v.get("tyre_wear_max", 0) >= 55
+        if entry.code == "CAR_DAMAGE":
+            return v.get("damage_max", 0) >= 15
+        return True
+
+    def refresh(self, facts):
+        """Discard superseded queued/active advice before it reaches the pilot."""
+        with self._condition:
+            self._values = {f.channel: f.value for f in facts}
+            self._queue = deque(e for e in self._queue if self._valid(e, self._clock()))
+            # Active messages get predicate validation, not queue age expiry.
+            if self._active_entry is not None and not self._valid(
+                    self._active_entry, self._active_entry.created_at, active=True):
+                self._cancel_active_locked()
+
+    def _cancel_active_locked(self):
+        if self._active_cancel is not None:
+            self._active_cancel.set()
+        try:
+            self._terminate_active()
+        except OSError:
+            pass
+
+    def _terminate_active(self):
+        if self._active_process is not None:
+            self._cancelled_process = self._active_process
+            self._active_process.terminate()
+
+    def _speak(self, text):
+        cancel = self._active_cancel
+        if cancel is None or cancel.is_set():
+            return
+        if self._piper is not None:
+            try:
+                self._piper.start(cancel)
+                self._backend = "Руслан"
+                with self._condition:
+                    entry = self._active_entry
+                    if (cancel.is_set() or not self.enabled or self._closed or entry is None
+                            or not self._valid(entry, self._clock())):
+                        return
+                # Two-phase playback: synthesis alone must never start audio.
+                self._piper.request("synth", text=text, cancel=cancel, timeout=5)
+                with self._condition:
+                    entry = self._active_entry
+                    valid = (not cancel.is_set() and self.enabled and not self._closed
+                             and entry is not None and self._valid(entry, self._clock()))
+                if not valid:
+                    self._piper.request("discard", cancel=cancel, timeout=1)
+                    return
+                self._piper.request("play", cancel=cancel, timeout=25)
+                self.error = None
+                return
+            except VoiceCancelled:
+                return
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                self._piper.stop()
+                self._backend = "Windows · резерв"
+                # Do not repeat a failed or possibly partly played utterance.
+                self.error = "Нейроголос недоступен. Следующее сообщение — резервный мужской голос."
+                self._piper = None
+                if self._component_installer:
+                    self._component_status = "Руслан не запустился. Повторите проверку голоса."
+                return
+        self._speak_sapi(text)
+
+    def _speak_sapi(self, text):
+        env = dict(os.environ, ARE_RADIO_TEXT=text)
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # No shell=True, no network, no voice files, bounded child lifetime.
+        process = subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive",
+             "-EncodedCommand", _CODE],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=creationflags)
+        with self._condition:
+            self._active_process = process
+            if not self.enabled or self._closed or self._active_entry is None or self._active_cancel is None or self._active_cancel.is_set() or not self._valid(self._active_entry, self._clock()):
+                self._terminate_active()
+        try:
+            process.wait(timeout=25)
+            if process.returncode == 0:
+                self.error = None
+            elif process.returncode == 42:
+                self.error = "Установите мужской русский голос Windows (SAPI)."
+            elif process.returncode != 0 and self.enabled and not self._closed and self._cancelled_process is not process:
+                raise subprocess.CalledProcessError(process.returncode, "powershell.exe")
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        finally:
+            with self._condition:
+                if self._active_process is process:
+                    self._active_process = None
+                if self._cancelled_process is process:
+                    self._cancelled_process = None
+
+    def _warm_piper(self):
+        if self._piper is not None:
+            try:
+                self._piper.start(self._warming)
+                self._backend = "Руслан"
+                self._component_status = ""
+            except VoiceCancelled:
+                pass
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                self._backend = "Windows · резерв"
+                self._piper.stop()
+                self._piper = None
+                self.error = "Нейроголос недоступен. Используется мужской голос Windows."
+                if self._component_installer:
+                    self._component_status = "Руслан не запустился. Повторите проверку голоса."
+
+    def _work(self):
+        self._warm_piper()
+        while True:
+            warm = False
+            with self._condition:
+                while not self._queue and self._component_result is None and not self._closed:
+                    self._condition.wait()
+                if self._closed:
+                    return
+                if self._component_result is not None:
+                    self._piper = PiperClient(self._component_result)
+                    self._component_result = None
+                    self._backend = "Руслан · загрузка"
+                    warm = True
+                else:
+                    entry = self._queue.popleft()
+                    if not self._valid(entry, self._clock()):
+                        continue
+                    self._active_entry = entry
+                    self._active_cancel = threading.Event()
+                    self._active_priority = entry.priority
+            if warm:
+                self._warm_piper()
+                continue
+            try:
+                self._runner(entry.text)
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.error = type(exc).__name__
+            finally:
+                with self._condition:
+                    self._active_priority = None
+                    self._active_entry = None
+                    self._active_cancel = None
+
+    def cancel_pending(self):
+        """Invalidate queued/active speech on race/profile boundaries."""
+        with self._condition:
+            self._queue.clear()
+            self._cancel_active_locked()
+            self._active_entry = None
+
+    def set_enabled(self, enabled):
+        with self._condition:
+            self.enabled = bool(enabled) and self.supported and not self._closed
+            if self.enabled:
+                self.error = None
+                if self._piper is not None or self._component_installer is not None:
+                    self._start_component_locked()
+                    self._start_worker_locked()
+            else:
+                self._queue.clear()
+                self._cancel_active_locked()
+
+    def close(self):
+        with self._condition:
+            self._closed = True
+            self._queue.clear()
+            self._warming.set()
+            self._component_cancel.set()
+            self._cancel_active_locked()
+            self._active_entry = None
+            piper = self._piper
+            if piper is not None:
+                piper.stop()
+            self._condition.notify_all()

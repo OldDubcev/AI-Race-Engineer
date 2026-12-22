@@ -49,6 +49,8 @@ class ReplayPlayerPanel090(tk.Frame):
         self._last_tick = monotonic()
         self._seeking = False
         self._last_message = None
+        self._radio_journal = None
+        self._radio_window = None
 
         mount_replay_studio_090(self, on_back=on_back)
         self.bind("<Destroy>", self._on_destroy, add="+")
@@ -145,6 +147,8 @@ class ReplayPlayerPanel090(tk.Frame):
                         self._event_page = 0
                         self._event_signature = None
                         self._render_session_context(result.get("session_context"))
+                        self._radio_journal = result.get("radio_journal", {"status": "unavailable", "entries": ()})
+                        self.radio_button.configure(state="normal")
                         self._display_event_page()
                         if self._event_catalog is not None and duration > 0:
                             self._timeline_model = EventTimeline090(
@@ -225,6 +229,9 @@ class ReplayPlayerPanel090(tk.Frame):
             # An invalid/revoked session must not leave the previous owner's
             # event labels, measured playhead or clickable timeline visible.
             self._event_catalog = None
+            self._radio_journal = None
+            self.radio_button.configure(state="disabled")
+            self._close_radio_journal()
             self._render_session_context(None)
             self._timeline_model = None
             self._visible_event_rows = ()
@@ -235,6 +242,55 @@ class ReplayPlayerPanel090(tk.Frame):
                 self.event_page_info.configure(text="Запись недоступна")
                 self.timeline.delete("all")
         self._schedule()
+
+    def _close_radio_journal(self):
+        window, self._radio_window = self._radio_window, None
+        if window is not None and window.winfo_exists():
+            window.destroy()
+
+    def _show_radio_journal(self):
+        if self._closed or not self._ready or self._radio_journal is None:
+            return
+        if self._radio_window is not None and self._radio_window.winfo_exists():
+            self._radio_window.lift()
+            return
+        # The existing verified Replay worker delivered the bounded model.
+        # This window has no file access, and does not play past voice calls.
+        self.transport.clock.playing = False
+        self.play_button.configure(text=" Пуск", image=self._control_images["play"])
+        window = tk.Toplevel(self)
+        self._radio_window = window
+        window.title("Радио инженера")
+        window.geometry("760x480")
+        window.minsize(420, 260)
+        window.configure(bg=PALETTE["canvas"])
+        window.transient(self.winfo_toplevel())
+        window.protocol("WM_DELETE_WINDOW", self._close_radio_journal)
+        tk.Label(window, text="Радио инженера", bg=PALETTE["canvas"], fg=PALETTE["text"],
+                 font=("Segoe UI", 16, "bold"), anchor="w").pack(fill="x", padx=16, pady=(14, 5))
+        tk.Label(window, text="Время формирования реплик, включая реплики до Flashback. "
+                 "Озвучивание не гарантировано. Время не синхронизируется с очищенной гонкой.",
+                 bg=PALETTE["canvas"], fg=PALETTE["muted"], wraplength=680,
+                 justify="left", anchor="w").pack(fill="x", padx=16, pady=(0, 10))
+        pane = tk.Frame(window, bg=PALETTE["surface"])
+        pane.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        journal = tk.Text(pane, bg=PALETTE["surface"], fg=PALETTE["text"],
+                          relief="flat", wrap="word", padx=12, pady=10,
+                          font=("Segoe UI", 11), insertwidth=0)
+        scrollbar = ttk.Scrollbar(pane, orient="vertical", command=journal.yview)
+        journal.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        journal.pack(side="left", fill="both", expand=True)
+        status = self._radio_journal["status"]
+        if status != "available":
+            journal.insert("end", {"unavailable": "В этой записи журнал радио не сохранён.",
+                                  "empty": "В этой гонке сообщений инженера не было.",
+                                  "invalid": "Журнал радио повреждён или недоступен."}.get(status, "Журнал недоступен."))
+        else:
+            for entry in self._radio_journal["entries"]:
+                lap = f" · круг {entry.lap}" if entry.lap is not None else ""
+                journal.insert("end", f"{_clock(entry.capture_seconds)}{lap}\n{entry.text}\n\n")
+        journal.configure(state="disabled")
 
     def _copy_qa_diagnostics(self):
         """Redacted, opt-in and in-memory: never export personal names/UID."""
@@ -549,6 +605,8 @@ class ReplayPlayerPanel090(tk.Frame):
         if self._closed:
             return
         self._closed = True
+        self._close_radio_journal()
+        self._radio_journal = None
         if self._after is not None:
             self.after_cancel(self._after)
             self._after = None
@@ -578,3 +636,4 @@ class ReplayPlayerPanel090(tk.Frame):
             except tk.TclError:
                 pass
             self._control_atlas = None
+
