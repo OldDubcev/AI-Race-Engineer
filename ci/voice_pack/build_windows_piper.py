@@ -18,14 +18,11 @@ PIPER_HASHES = {
     WHEEL: "0c89e953a9a8dd43fbac1137774607a6d8dc41364575c8ac743e17f5b1ff526c",
     SDIST: "cc3504e9e0d2e38e24526830a665a62b50e9e428787f0bf8aecde59f3243593e",
 }
-REVISION = "0ca208afc2a2ee102b1e961e72e0a7e4907be3d0"
-MODEL = "ru_RU-dmitri-medium.onnx"
-MODEL_HASH = "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
-AUDITION_MODELS = {
-    # Comparison only: these weights are never copied into the candidate app.
-    "denis": (REVISION, "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841"),
-    "ruslan": ("3aa81dc", "0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa"),
-}
+# Owner selected Ruslan. Candidate is personal/noncommercial QA only;
+# retain its distinct dataset license and provenance with the weights.
+REVISION = "3aa81dc"
+MODEL = "ru_RU-ruslan-medium.onnx"
+MODEL_HASH = "0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa"
 MODEL_BASE = f"https://huggingface.co/rhasspy/piper-voices/resolve/{REVISION}/"
 
 
@@ -72,7 +69,7 @@ def main():
     hashes = {}
     for filename in (MODEL, MODEL + ".json", "MODEL_CARD"):
         path = pack / filename
-        hashes[filename] = download(MODEL_BASE + "ru/ru_RU/dmitri/medium/" + filename,
+        hashes[filename] = download(MODEL_BASE + "ru/ru_RU/ruslan/medium/" + filename,
                                     path, MODEL_HASH if filename == MODEL else None)
     # Include upstream corresponding source, model provenance and build inputs.
     source = pack / "source"
@@ -86,8 +83,19 @@ def main():
         "piper_version": VERSION, "piper_sha256": PIPER_HASHES,
         "piper_source": "https://github.com/OHF-Voice/piper1-gpl/tree/d38c23a6bfcd8f35341a01f44136883a622402bd",
         "model_revision": REVISION, "model": MODEL_BASE, "model_file_hashes": hashes,
-        "license": "Piper runtime GPL-3.0; see included source; model repository MIT, dataset CC0 per MODEL_CARD",
+        "license": "Piper runtime GPL-3.0; upstream model repository MIT; RUSLAN dataset CC BY-NC-SA 4.0 per MODEL_CARD. Noncommercial candidate only.",
+        "dataset": "https://ruslan-corpus.github.io/",
+        "dataset_license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     }, indent=2), encoding="utf-8")
+    (source / "RUSLAN-NOTICE.txt").write_text(
+        "Ruslan voice: rhasspy/piper-voices, revision " + REVISION + "\n"
+        "Model: " + MODEL_BASE + "ru/ru_RU/ruslan/medium/\n"
+        "Dataset: RUSLAN, Lenar Gabdrakhmanov, Rustem Garaev, Evgenii Razinkov (2019).\n"
+        "https://ruslan-corpus.github.io/\n"
+        "Dataset license CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/\n"
+        "Original, unmodified model weights; ARE changes inference parameters and postprocessing only.\n"
+        "This candidate is intended for noncommercial testing; commercial distribution requires a separate rights review.\n",
+        encoding="utf-8")
     # Include dependency licences from the isolated runtime, even when
     # PyInstaller has stripped dist-info metadata from the executable.
     licenses = source / "licenses"
@@ -102,8 +110,17 @@ def main():
     # Execute the very same frozen sidecar and persistent protocol that the app
     # uses, without requiring an audio device on a GitHub runner.
     sys.path.insert(0, str(root / "app"))
-    from engineer_voice import PiperClient
-    client = PiperClient((str(pack / "ARE-Piper.exe"), str(pack / MODEL)), stderr=None)
+    import engineer_voice
+    # Resolve the production app's exact model path, not a bespoke test path.
+    original_file = engineer_voice.__file__
+    try:
+        engineer_voice.__file__ = str(target.parent / "engineer_voice.py")
+        command = engineer_voice.bundled_piper_command()
+    finally:
+        engineer_voice.__file__ = original_file
+    if not command or Path(command[1]).name != MODEL:
+        raise RuntimeError("Bundled Ruslan voice lookup failed")
+    client = engineer_voice.PiperClient(command, stderr=None)
     try:
         client.start()
         report = []
@@ -121,22 +138,9 @@ def main():
     # Optional listening samples: original fixed Russian radio phrases,
     # no private race data and no machine audio playback in CI.
     subprocess.run([str(pack / "ARE-Piper.exe"), str(pack / MODEL),
-                    "--probe", str(out / "samples" / "dmitri")], check=True, timeout=60)
-    # Same frozen inference path and exact same phrases, with native pitch
-    # and identical stress rules. Keep only the WAVs and attribution.
-    shutil.copy2(pack / "MODEL_CARD", out / "samples" / "dmitri" / "MODEL_CARD")
-    for speaker, (revision, digest) in AUDITION_MODELS.items():
-        name = f"ru_RU-{speaker}-medium.onnx"
-        directory = out / "audition" / speaker
-        directory.mkdir(parents=True, exist_ok=True)
-        for filename in (name, name + ".json", "MODEL_CARD"):
-            download(f"https://huggingface.co/rhasspy/piper-voices/resolve/{revision}/ru/ru_RU/{speaker}/medium/" + filename,
-                     directory / filename, digest if filename == name else None)
-        samples = out / "samples" / speaker
-        subprocess.run([str(pack / "ARE-Piper.exe"), str(directory / name),
-                        "--probe", str(samples)], check=True, timeout=60)
-        shutil.copy2(directory / "MODEL_CARD", samples / "MODEL_CARD")
-        print("ARE_093_AUDITION_PASS", speaker, flush=True)
+                    "--probe", str(out / "samples" / "ruslan")], check=True, timeout=60)
+    shutil.copy2(pack / "MODEL_CARD", out / "samples" / "ruslan" / "MODEL_CARD")
+    shutil.copy2(source / "RUSLAN-NOTICE.txt", out / "samples" / "ruslan" / "RUSLAN-NOTICE.txt")
 
 
 if __name__ == "__main__":

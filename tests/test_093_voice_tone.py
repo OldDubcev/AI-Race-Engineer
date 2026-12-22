@@ -4,10 +4,13 @@ import math
 from pathlib import Path
 import struct
 import sys
+from types import SimpleNamespace
 import unittest
 import wave
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci/voice_pack"))
-from piper_worker import mature_radio_tone, PITCH_RATE, NASAL_CENTER_HZ, pronunciation_text
+from piper_worker import (mature_radio_tone, PITCH_RATE, NASAL_CENTER_HZ,
+                          pronunciation_text, assemble_utterance, SENTENCE_GAP_S,
+                          EDGE_FADE_S, SPEECH_LENGTH_SCALE, SPEECH_NOISE_W)
 
 
 RATE = 22050
@@ -97,3 +100,37 @@ class RussianStressTests(unittest.TestCase):
     def test_no_unrelated_or_partial_matches(self):
         for phrase in ("Копи угля.", "Копилка.", "Копить заряд.", "Копи бумаги."):
             self.assertEqual(pronunciation_text(phrase), phrase)
+
+
+class UtteranceAssemblyTests(unittest.TestCase):
+    def chunk(self, amplitude, duration=.3, rate=RATE):
+        return SimpleNamespace(sample_rate=rate, sample_channels=1, sample_width=2,
+                               audio_float_array=[amplitude] * round(rate * duration))
+
+    def test_one_gain_for_all_sentences_preserves_relative_emphasis(self):
+        params, pcm = read(assemble_utterance([self.chunk(.5), self.chunk(.25)]))
+        length = round(RATE * .3)
+        gap = round(RATE * SENTENCE_GAP_S)
+        self.assertEqual(params.nframes, 2 * length + gap)
+        self.assertAlmostEqual(pcm[length // 2] / pcm[length + gap + length // 2], 2, delta=.01)
+        self.assertEqual(pcm[length:length+gap], (0,) * gap)
+
+    def test_soft_edges_no_syllables_removed(self):
+        params, pcm = read(assemble_utterance([self.chunk(.5)]))
+        self.assertEqual(params.nframes, round(RATE * .3))
+        self.assertEqual(params.framerate, RATE)
+        self.assertEqual(pcm[0], 0)
+        self.assertEqual(pcm[-1], 0)
+        self.assertGreater(pcm[100], 0)
+        self.assertGreater(pcm[round(RATE * EDGE_FADE_S) + 1], pcm[100])
+
+    def test_invalid_audio_chunks_rejected(self):
+        for chunks in ([], [self.chunk(0)], [self.chunk(float("nan"))],
+                       [self.chunk(.2), self.chunk(.2, rate=16000)]):
+            with self.subTest(chunks=len(chunks)), self.assertRaises(ValueError):
+                assemble_utterance(chunks)
+
+    def test_natural_speed_and_reduced_rhythm_variation(self):
+        self.assertGreaterEqual(SPEECH_LENGTH_SCALE, .9)
+        self.assertLessEqual(SPEECH_LENGTH_SCALE, 1)
+        self.assertLess(SPEECH_NOISE_W, .333)

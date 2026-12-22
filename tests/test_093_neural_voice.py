@@ -87,7 +87,7 @@ class NeuralVoiceTests(unittest.TestCase):
         voice.cancel_pending()
         time.sleep(.4)
         self.assertNotIn("play", self.lines())
-        self.assertEqual(voice.backend, "Дмитрий")
+        self.assertEqual(voice.backend, "Руслан")
 
     def test_urgent_preempts_active_neural_synthesis(self):
         voice = LocalRadioVoice(piper_command=self.command)

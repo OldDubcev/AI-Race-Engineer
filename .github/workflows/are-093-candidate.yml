@@ -92,6 +92,7 @@ jobs:
             out/voice-pack-093/voice-qa.json
             out/voice-pack-093/samples/**/*.wav
             out/voice-pack-093/samples/**/MODEL_CARD
+            out/voice-pack-093/samples/**/RUSLAN-NOTICE.txt
           retention-days: 5
           if-no-files-found: error
       - name: Pack isolated unsigned QA candidate and SHA256
@@ -110,5 +111,6 @@ jobs:
             out/voice-pack-093/voice-qa.json
             out/voice-pack-093/samples/**/*.wav
             out/voice-pack-093/samples/**/MODEL_CARD
+            out/voice-pack-093/samples/**/RUSLAN-NOTICE.txt
           retention-days: 5
           if-no-files-found: error

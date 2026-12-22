@@ -1,6 +1,6 @@
 """Standalone offline neural voice worker, explicit synth/play IPC.
 
-Build separately from ARE. Piper 1.9.2, Dmitri medium, CPU only.
+Build separately from ARE. Piper 1.9.2, Ruslan medium, CPU only.
 The app supplies short UTF-8 text, never telemetry or account data.
 """
 from array import array
@@ -120,15 +120,70 @@ def check_pronunciation(voice):
         reply("stress_verified", phrase=phrase, phonemes=actual)
 
 
+# Native sample rate, close to the model's natural speaking tempo. Reduce
+# random phoneme timing variation rather than time-stretching the recording.
+SPEECH_LENGTH_SCALE = .96
+SPEECH_NOISE_SCALE = .45
+SPEECH_NOISE_W = .20
+SENTENCE_GAP_S = .13
+EDGE_FADE_S = .008
+
+
+def assemble_utterance(chunks):
+    """Use one level for the whole call, preserving sentence dynamics.
+
+    Piper normally normalizes each sentence independently. On short calls
+    that can create a jump in loudness. Use raw float chunks, add a short
+    inter-sentence pause and soften only their edges, never syllables.
+    """
+    rate = None
+    samples = array("f")
+    for chunk in chunks:
+        if rate is None:
+            rate = chunk.sample_rate
+        if chunk.sample_rate != rate or chunk.sample_channels != 1 or chunk.sample_width != 2 or rate < 8000:
+            raise ValueError("Invalid radio audio chunk")
+        pcm = array("f", chunk.audio_float_array)
+        if not pcm or len(pcm) > rate * 20 or not all(math.isfinite(x) for x in pcm):
+            raise ValueError("Invalid radio audio samples")
+        fade = min(round(rate * EDGE_FADE_S), len(pcm) // 2)
+        for i in range(fade):
+            gain = i / fade
+            pcm[i] *= gain
+            pcm[-1-i] *= gain
+        if samples:
+            samples.extend(array("f", [0.0]) * round(rate * SENTENCE_GAP_S))
+        samples.extend(pcm)
+        if len(samples) > rate * 20:
+            raise ValueError("Radio audio too long")
+    if not samples or rate is None:
+        raise ValueError("Empty radio audio")
+    peak = max(abs(x) for x in samples)
+    if peak < 1e-6:
+        raise ValueError("Silent radio audio")
+    # Normalize once, not independently per sentence. Preserve relative
+    # emphasis and leave room for the existing radio tone EQ.
+    gain = .85 / peak
+    pcm16 = array("h", (round(x * gain * 32767) for x in samples))
+    if sys.byteorder != "little":
+        pcm16.byteswap()
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setparams((1, 2, rate, len(pcm16), "NONE", "not compressed"))
+        wav.writeframes(pcm16.tobytes())
+    return output.getvalue()
+
+
 def synthesize(voice, text):
     if not isinstance(text, str) or not text.strip() or len(text) > 400:
         raise ValueError("Invalid radio text")
     from piper_tts import SynthesisConfig
-    config = SynthesisConfig(length_scale=.92, sentence_silence=.07, volume=.85)
-    output = io.BytesIO()
-    with wave.open(output, "wb") as wav:
-        voice.synthesize_wav(pronunciation_text(text), wav, syn_config=config)
-    return mature_radio_tone(output.getvalue())
+    config = SynthesisConfig(length_scale=SPEECH_LENGTH_SCALE,
+                             noise_scale=SPEECH_NOISE_SCALE,
+                             noise_w_scale=SPEECH_NOISE_W,
+                             normalize_audio=False, volume=1.0)
+    chunks = voice.synthesize(pronunciation_text(text), syn_config=config)
+    return mature_radio_tone(assemble_utterance(chunks))
 
 
 def run(model, *, probe_dir=None):

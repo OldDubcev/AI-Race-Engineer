@@ -156,8 +156,8 @@ def bundled_piper_command():
     root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
     pack = root / "voice" / "ARE-Piper"
     exe = pack / "ARE-Piper.exe"
-    model = pack / "ru_RU-dmitri-medium.onnx"
-    config = pack / "ru_RU-dmitri-medium.onnx.json"
+    model = pack / "ru_RU-ruslan-medium.onnx"
+    config = pack / "ru_RU-ruslan-medium.onnx.json"
     if all(p.is_file() for p in (exe, model, config)):
         return (str(exe), str(model))
     return None
@@ -173,7 +173,7 @@ class LocalRadioVoice:
         self.capacity = capacity
         command = piper_command or (bundled_piper_command() if runner is None else None)
         self._piper = PiperClient(command) if command else None
-        self._backend = "Дмитрий · загрузка" if self._piper else "Windows"
+        self._backend = "Руслан · загрузка" if self._piper else "Windows"
         self._runner = runner or self._speak
         self._active_cancel = None
         self._warming = threading.Event()
@@ -314,7 +314,7 @@ class LocalRadioVoice:
         if self._piper is not None:
             try:
                 self._piper.start(cancel)
-                self._backend = "Дмитрий"
+                self._backend = "Руслан"
                 with self._condition:
                     entry = self._active_entry
                     if (cancel.is_set() or not self.enabled or self._closed or entry is None
@@ -379,7 +379,7 @@ class LocalRadioVoice:
         if self._piper is not None:
             try:
                 self._piper.start(self._warming)
-                self._backend = "Дмитрий"
+                self._backend = "Руслан"
             except VoiceCancelled:
                 pass
             except (OSError, RuntimeError, subprocess.SubprocessError):
