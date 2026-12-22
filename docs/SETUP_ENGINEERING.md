@@ -1,6 +1,6 @@
 # Setup Engineering — F1 25 2026 and future games
 
-**Architecture requirement added 2026-12-12; updated 2026-12-22.** Status: approved for planned ARE 0.9.4; NOT implemented in 0.9.3. This document describes the planned in-session setup coach, not an already functioning feature.
+**Architecture requirement added 2026-12-12; updated 2026-12-22.** Status: approved for ARE 0.9.4 Foundation and 0.9.5 Intelligence; NOT implemented in 0.9.3. This document describes the planned in-session setup coach, not an already functioning feature.
 
 ## Product goal
 
@@ -51,7 +51,7 @@ Evidence review: improve/regress/insufficient evidence → personal engineer mem
 
 **Availability notes**:
 - EA's 2026 specification lists **Car Setups packet 5** with 24-car payload and fields for wings, differential, camber/toe, suspension, ride heights, brake pressure/bias and 4 tyre pressures; additional setup fields may not map to editable controls. Verify byte offsets, stride, game version and packet length from the original 2026 specification and test on the user's actual PS5 before calling setup acquisition “working”.
-- v0.5.1 currently does **not decode packet 5 into UI/setup store**. The existing recording retains raw packets, but setup packet presence and integrity must be checked on real archives. If packets were not emitted, no reconstruction or implied settings.
+- ARE 0.9.3 currently does **not decode packet 5 into UI/setup store**. The existing recording retains raw packets, but setup packet presence and integrity must be checked on real archives. If packets were not emitted, no reconstruction or implied settings.
 - A game only provides partial signals for cause and effect: e.g., tyre temperatures are measurable, but the reason for sliding may be driving input, fuel load, wear, aero balance or surface conditions. No certainty without comparable runs.
 - A read-only LAN telemetry client **cannot automatically write a chosen setup to the PS5**. The profile-named engineer gives instructions for manual changes, optionally producing an exact values list.
 - Setups can be restricted or locked during events (including parc fermé); the coach must detect or let the user indicate whether changes are permitted.
@@ -130,3 +130,6 @@ An actual recommendation must specify **exact supported step and verified teleme
 - [ ] QA: синтетические и реальные пакеты, сопоставление всех полей с UI игры, смена профиля/карьеры, Flashback, потеря UDP, переход сессий/уик-эндов, запрет советов при блокировке, старые записи, Windows EXE, signed update/rollback, физическая PS5. Основной ПК i5-12400 / RTX 4060 8 GB / 32 GB RAM; CPU fallback.
 
 Не гарантировать оптимальный сетап: лучший из сопоставимых проверенных вариантов. Не выдавать пример 60→55% за подтверждённый шаг или результат. Сохранить предыдущую спецификацию docs/SETUP_ENGINEERING.md. Связано с #86 #88 #144 #168. Следующие цели: RACE ANALYTICS/Q&A, архитектурная чистка и v1.0; конкретные номера после 0.9.4 не фиксировать без отдельного согласования.
+
+## Approved release split (22.12.2026)
+0.9.4 Foundation: SE-1/2, Weekend Context, Parc Fermé Controller, setup snapshot/history and read-only UI. 0.9.5 Intelligence: SE-3–8, evaluated A/B history and briefing; SE-9 split between both releases, SE-10 independent ML LAB. No unverified setup recommendations in Foundation. See [release plan](../ROADMAP.md) and [personal learning contract](ARE_ML_LAB_ROADMAP.md).

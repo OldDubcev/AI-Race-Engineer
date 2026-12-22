@@ -148,6 +148,9 @@ API/LLM: качество полезного LIVE-инженера важнее 
 6. Внешний вид согласован с ARE 0.9, приняты ручные тесты на основном Windows ПК и отдельная проверка менее мощного HP ProBook.
 
 
-## Утверждённое дополнение 22.12.2026 — ARE 0.9.4
+## Утверждённое дополнение 22.12.2026 — ARE 0.9.4–0.9.5
 
 [SETUP LAB & WEEKEND ENGINEERING (#172)](https://github.com/OldDubcev/AI-Race-Engineer/issues/172) — следующий продуктовый этап, базовая подготовка болида в практиках входит в целевой v1.0. Подробный план SE-1–SE-10, Weekend Context, Parc Fermé Controller и Setup Memory: [SETUP_ENGINEERING.md](SETUP_ENGINEERING.md). SETUP LAB — отдельное рабочее место, но не отдельный инженер/UDP/аналитический движок. Имя инженера пользователь задаёт при создании профиля. Руслан — название голосовой модели, а не фиксированное имя инженера. ML LAB развивается параллельно и не блокирует релизы. RACE ANALYTICS и Q&A остаются обязательными целями v1.0. Статус: план утверждён, реализация не начата.
+
+## Release and personalization contract
+[Approved release plan](../ROADMAP.md) splits Foundation (0.9.4) and Intelligence (0.9.5); RACE ANALYTICS 0.9.6, architecture 0.9.7. [Driver Intelligence Profile](ARE_ML_LAB_ROADMAP.md) uses shared validated features, bounded LIVE adaptation and offline learning; no second analytical engine or mandatory ML gate.

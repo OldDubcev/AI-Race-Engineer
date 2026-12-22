@@ -133,3 +133,6 @@ F. Экран завершения: выбранный профиль и инж�
 ## Идентичность инженера и голос (22.12.2026)
 
 Имя инженера выбирает пользователь при создании профиля. Руслан — название голосовой модели Voice Engine 1.0.0, не имя инженера. UI, радио и SETUP LAB должны использовать активный профиль, без хардкода имён. Существующие профили сохраняются; не переименовывать их автоматически. [SETUP LAB & WEEKEND ENGINEERING (#172)](https://github.com/OldDubcev/AI-Race-Engineer/issues/172).
+
+## Planned Driver Intelligence Profile (22.12.2026)
+Local per-profile derived statistics and versioned model metadata, isolated by profile and car/physics context, with consent, reset and rollback. No heavy training in LIVE; completed clean recordings only for long-term updates. See [ML contract](ARE_ML_LAB_ROADMAP.md). This is planned, not implemented. Existing profile names and engineer names remain unchanged.
