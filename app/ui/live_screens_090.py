@@ -395,6 +395,7 @@ class LiveScreens090:
             # Exactly the same owned message stream feeds text and audio.
             published=self._radio.update(
                 facts, now=now, context_state=context_state, simulation=self.simulation)
+            self._voice.refresh(facts)
             if not self.simulation:
                 for entry in published:
                     self._voice.submit(entry)
@@ -434,3 +435,4 @@ class LiveScreens090:
         self._radio.reset()
         self._voice.close()
         self._race_context.reset("closed")
+

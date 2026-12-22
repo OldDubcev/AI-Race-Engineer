@@ -1,103 +1,131 @@
-"""Headless 0.9.3 radio thread: evidence -> chronological transcript -> TTS once."""
+"""Radio realism / freshness regressions for the 0.9.3 candidate."""
 from pathlib import Path
 import sys
 import threading
 import unittest
-from types import SimpleNamespace
-
+from dataclasses import replace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
-from engineer_conversation import EngineerConversation
+from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from verified_facts import VerifiedFact
 
 
-def facts(*, ers=.12, fuel=10, lap=2, now=10, session="race"):
-    values = {"ers": (ers, "fraction"), "fuel": (fuel, "kg"), "lap": (lap, "lap")}
-    return tuple(VerifiedFact(
-        channel=key, value=float(value), unit=unit, source="LIVE",
-        session_key=session, profile_key="pilot", observed_at=now,
-        age_seconds=0, provenance="validated-live-snapshot", confidence="measured")
-        for key, (value, unit) in values.items())
+def facts(now, *, session="uid:21:1", rewind=0, **values):
+    values = {"lap": 2, "ers": .5, "safety_car": 0, "pit_status": 0, **values, "flashback_count": rewind}
+    return tuple(VerifiedFact(key, float(value), "", "LIVE", session, "pilot",
+                              now, 0, "native-event-counter" if key == "flashback_count" else "test")
+                 for key, value in values.items())
 
 
 class TranscriptTests(unittest.TestCase):
-    def test_newest_first_and_resolved_ers_does_not_erase_history(self):
+    def test_no_ers_dashboard_narration_or_reconnect(self):
         radio = EngineerConversation()
-        start = radio.update(facts(now=10), now=10)
-        self.assertEqual([e.code for e in start], ["RADIO_ON", "LOW_ERS"])
-        self.assertEqual([e.code for e in radio.entries], ["LOW_ERS", "RADIO_ON"])
-        self.assertEqual(radio.update(facts(now=11), now=11), ())
-        recovered = radio.update(facts(ers=.58, now=12), now=12)
-        self.assertEqual([e.code for e in recovered], ["ERS_RECOVERED"])
-        self.assertEqual([e.code for e in radio.entries],
-                         ["ERS_RECOVERED", "LOW_ERS", "RADIO_ON"])
-        self.assertGreater(radio.entries[0].sequence, radio.entries[1].sequence)
-
-    def test_signal_loss_creates_one_event_keeps_history_and_returns(self):
-        radio = EngineerConversation()
-        radio.update(facts(now=10), now=10)
-        new = radio.update((), now=11)
-        self.assertEqual([x.code for x in new], ["SIGNAL_LOST"])
-        self.assertEqual(radio.update((), now=12), ())
-        self.assertEqual([x.code for x in radio.entries][:2],
-                         ["SIGNAL_LOST", "LOW_ERS"])
-        reconnect = radio.update(facts(now=13), now=13)
-        self.assertEqual([x.code for x in reconnect], ["RADIO_ON"])
-        self.assertEqual(len(radio.entries), 4)
-
-    def test_profile_session_isolation_and_simulation_provenance(self):
-        radio = EngineerConversation()
-        radio.update(facts(now=10), now=10, simulation=True)
-        self.assertTrue(all(e.simulation for e in radio.entries))
-        radio.update(facts(now=15, session="new-race"), now=15)
-        self.assertTrue(all(e.session_key == "new-race" for e in radio.entries))
-        self.assertTrue(all(not e.simulation for e in radio.entries))
-
-    def test_unchanged_normal_conditions_do_not_invent_dialogue(self):
-        radio = EngineerConversation()
-        intro = radio.update(facts(ers=.75, lap=1, now=10), now=10)
-        self.assertEqual([e.code for e in intro], ["RADIO_ON"])
-        for i in range(11, 200):
-            self.assertEqual(radio.update(facts(ers=.75, lap=1, now=i), now=i), ())
+        self.assertEqual([x.code for x in radio.update(facts(0, ers=.12), now=0)], ["RADIO_ON"])
+        for t in (1, 2, 3, 10, 20):
+            self.assertEqual(radio.update(facts(t, ers=.52), now=t), ())
+        self.assertEqual(radio.update((), now=21), ())
+        self.assertEqual(radio.update(facts(30), now=30), ())
         self.assertEqual(len(radio.entries), 1)
 
-    def test_short_race_neutral_radio_updates_on_laps_two_and_four(self):
+    def test_native_flashback_preserves_radio_silences_rejoin(self):
         radio = EngineerConversation()
-        codes = []
-        for lap in range(1, 6):
-            for tick in range(3):
-                now = lap * 10 + tick * .2
-                new = radio.update(facts(ers=.75, fuel=12.5, lap=lap, now=now),
-                                   now=now)
-                codes.extend(x.code for x in new)
-        self.assertEqual(codes, ["RADIO_ON", "LAP_STATUS", "LAP_STATUS"])
-        self.assertEqual([x.lap for x in radio.entries], [4, 2, 1])
-        self.assertTrue(all("12.5" in e.text for e in radio.entries if e.code == "LAP_STATUS"))
+        radio.update(facts(0), now=0)
+        radio.update(facts(18, gap_behind=.8), now=18)
+        radio.update(facts(20, gap_behind=.8), now=20)
+        radio.update((), now=21)
+        self.assertEqual(radio.update(facts(30, session="uid:21:3", rewind=1), now=30), ())
+        self.assertEqual([e.code for e in radio.entries], ["DEFEND", "RADIO_ON"])
+        self.assertEqual([e.code for e in radio.update(facts(50, session="other:21:4", rewind=1), now=50)], ["RADIO_ON"])
+        self.assertEqual(len(radio.entries), 1)
 
-    def test_voice_worker_fifo_dedup_and_mute(self):
+    def test_tactical_priority_and_cooldown(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        self.assertEqual([e.code for e in radio.update(facts(15, gap_behind=.7, damage_max=25), now=15)], ["CAR_DAMAGE"])
+        self.assertEqual([e.code for e in radio.update(facts(30, gap_behind=.7, damage_max=25), now=30)], ["DEFEND"])
+        self.assertEqual(radio.update(facts(40, gap_behind=.6, damage_max=25), now=40), ())
+        self.assertEqual([e.code for e in radio.update(facts(60, tyre_wear_max=72), now=60)], ["TYRES_CRITICAL"])
+
+    def test_depleted_energy_requires_time_and_never_uses_stale_percentage(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        for t in range(1, 10):
+            self.assertEqual(radio.update(facts(t, ers=.03 if t < 5 else .52, speed=160), now=t), ())
+        for t in range(20, 28):
+            self.assertEqual(radio.update(facts(t, ers=.03, speed=160), now=t), ())
+        self.assertEqual([e.code for e in radio.update(facts(28, ers=.03, speed=160), now=28)], ["ENERGY_LIMITED"])
+
+    def test_no_attack_while_neutralized_or_in_pits(self):
+        radio = EngineerConversation()
+        radio.update(facts(0), now=0)
+        for t in (15, 20, 35, 40):
+            calls = radio.update(facts(t, safety_car=1, gap_behind=.4, gap_ahead=.5), now=t)
+            self.assertFalse({"DEFEND", "ATTACK", "CLOSING"} & {e.code for e in calls})
+        self.assertIn("SAFETY_CAR", {e.code for e in radio.entries})
+        for t in (60, 65):
+            calls = radio.update(facts(t, safety_car=0, pit_status=2,
+                                       gap_ahead=.5, gap_behind=.4), now=t)
+            self.assertFalse({"DEFEND", "ATTACK", "CLOSING"} & {e.code for e in calls})
+
+    def test_qualified_wear_trend_and_completed_pit(self):
+        radio = EngineerConversation()
+        radio.update(facts(0, lap=2, pit_stops=0), now=0)
+        for lap, wear in ((2, 40), (3, 47), (4, 54)):
+            now = lap * 100
+            radio.update(facts(now, lap=lap, age=lap, compound=17,
+                               tyre_wear_max=wear, total=20, pit_stops=0), now=now)
+        self.assertIn("PIT_APPROACH", {e.code for e in radio.entries})
+        radio.update(facts(410, lap=4, pit_status=2, pit_stops=1), now=410)
+        calls = radio.update(facts(430, lap=5, pit_status=0, pit_stops=1), now=430)
+        self.assertEqual([e.code for e in calls], ["PIT_COMPLETE"])
+
+    def test_raw_native_flashback_counter_changes_inside_same_lap(self):
+        from live_protocol_090 import LiveAccumulator090
+        from verified_facts import from_live_snapshot
+        import struct
+        acc = LiveAccumulator090()
+        packet = bytearray(1399)
+        packet[:2] = b"\xea\x07"
+        packet[5], packet[6], packet[27] = 1, 2, 21
+        packet[7:15] = b"abcdefgh"
+        o = 29 + 21*57
+        packet[o+32], packet[o+33] = 4, 6
+        acc.ingest(bytes(packet), 1)
+        event = bytearray(packet[:45])
+        event[6] = 3
+        event[29:33] = b"FLBK"
+        struct.pack_into("<If", event, 33, 100, 25.0)
+        acc.ingest(bytes(event), 2)
+        acc.ingest(bytes(packet), 3)
+        snap = acc.snapshot(3)
+        fs = from_live_snapshot(snap, session_key="uid:21:3", profile_key="pilot",
+                                observed_at=3, now=3)
+        self.assertEqual(next(f.value for f in fs if f.channel == "flashback_count"), 1)
+        self.assertEqual(next(f.value for f in fs if f.channel == "lap"), 6)
+
+    def test_voice_drops_expired_and_recovered_energy(self):
+        voice = LocalRadioVoice(runner=lambda text: None, clock=lambda: 20)
+        entry = RadioEntry(1, 10, 2, "session", "pilot", "ENERGY_LIMITED", "energy", ("ers",), 3, False)
+        self.assertFalse(voice.submit(entry))
+        voice.refresh(facts(20, ers=.52))
+        self.assertFalse(voice.submit(replace(entry, created_at=20)))
+        voice.close()
+
+    def test_voice_worker_dedup_and_mute(self):
         done = threading.Event()
         received = []
-        def fake_speech(text):
+        def speak(text):
             received.append(text)
-            if len(received) == 2:
-                done.set()
-        engine = LocalRadioVoice(runner=fake_speech)
-        radio = EngineerConversation()
-        first = radio.update(facts(now=10), now=10)
-        for entry in first:
-            self.assertTrue(engine.submit(entry))
-            self.assertFalse(engine.submit(entry))
-        self.assertTrue(done.wait(3), "worker did not drain bounded queue")
-        self.assertEqual(received, [x.text for x in first])
-        engine.set_enabled(False)
-        later = radio.update(facts(ers=.6, now=11), now=11)[0]
-        self.assertFalse(engine.submit(later))
-        engine.close()
-
-    def test_no_voice_on_unsupported_platform_without_injected_runner(self):
-        engine = LocalRadioVoice(enabled=False)
-        self.assertFalse(engine.enabled)
-        engine.close()
+            done.set()
+        voice = LocalRadioVoice(runner=speak, clock=lambda: 10)
+        entry = RadioEntry(1, 10, 2, "session", "pilot", "RADIO_ON", "hello", (), 2, False)
+        self.assertTrue(voice.submit(entry))
+        self.assertFalse(voice.submit(entry))
+        self.assertTrue(done.wait(3))
+        self.assertEqual(received, ["hello"])
+        voice.set_enabled(False)
+        self.assertFalse(voice.submit(replace(entry, sequence=2)))
+        voice.close()
 
 
 if __name__ == "__main__":
