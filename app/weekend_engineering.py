@@ -166,7 +166,7 @@ def from_live_weekend(snapshot, *, profile_id):
             or ctx.get("player_index") != snapshot.player_car_index
             or ctx.get("spectating") != 0):
         return None
-    team = _fresh(snapshot, "player_team")
+    team = _fresh(snapshot, "player_team", limit=15.0)
     stage = ctx.get("session_type")
     schedule = ctx.get("schedule", ())
     # A repeated stage is ambiguous; don't guess which occurrence follows.

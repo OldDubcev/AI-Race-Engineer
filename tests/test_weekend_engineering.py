@@ -110,6 +110,26 @@ class WeekendTests(unittest.TestCase):
         self.assertEqual(from_live_weekend(a.snapshot(13.1),profile_id="pilot").parc_status,"unknown")
         self.assertIsNone(from_live_weekend(a.snapshot(15.1),profile_id="pilot"))
 
+    def test_reused_session_uid_cannot_carry_previous_setup(self):
+        a=LiveAccumulator090()
+        a.ingest(session(),10)
+        a.ingest(team(),10)
+        a.ingest(setup(1),10)
+        first=from_live_weekend(a.snapshot(10.1),profile_id="pilot")
+        self.assertIsNotNone(first.setup)
+        self.assertIsNotNone(first.key)
+        # Team packet is lower-frequency; keep a bounded identity hint.
+        a.ingest(session(clock=14),14)
+        self.assertIsNotNone(from_live_weekend(
+            a.snapshot(14.1),profile_id="pilot").key)
+        a.ingest(setup(14),14)
+        a.ingest(session(stage=5,link=22,clock=14),14.2)
+        second=from_live_weekend(a.snapshot(14.3),profile_id="pilot")
+        self.assertIsNone(second.setup)
+        self.assertIsNone(second.key)
+        self.assertGreater(second.generation,first.generation)
+        self.assertFalse(second.allows("front_wing"))
+
     def test_owned_history_excludes_flashback_and_keeps_versions(self):
         packets=[session(clock=1),team(clock=1),setup(1,60),
                  setup(2,60),setup(3,55),flbk(3,2.5),

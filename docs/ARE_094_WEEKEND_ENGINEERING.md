@@ -11,3 +11,5 @@
 ## Acceptance
 
 Synthetic tests for correct offsets, distinct session UID with same weekend links, different profile/team/season/weekend, missing IDs, shortened/sprint schedule, unknown rules, disconnect, immutable SQLite, no history from abandoned Flashback branch, and ownership revocation. Full CI required. Real PS5, actual recordings and current game menu/lock checks remain release gates. 
+
+Same-UID phase/context transitions also reset setup, identity and all retained LIVE state. Team observations have a bounded 15-second lifetime (lower-frequency participants packet), never survive the owner/context reset. History records observed parameter values, including changes made on track; it is not proof of a garage edit or completed experiment. Imported legacy recordings are not automatically certified complete or eligible for training.
