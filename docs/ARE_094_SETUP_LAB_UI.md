@@ -21,3 +21,5 @@ revokes worker and clears all data. Missing archive fields remain unknown.
 Current-record changes are not proof of garage edits. Actual game menu and
 car revision remain unconfirmed. CI and target PC visual/PS5 acceptance
 remain required. Icon is a reused bundled tyre PNG, not a new generated asset.
+
+The schedule strip is responsive and uses observed stage codes only. The ledger catalogue is not a certificate of completion for imported or historical QA files; full authorization is checked before any read. Cached results carry source file stat identity and are revoked on file/owner change. Archive worker is covered by a real temporary ProfileStore/SQLite test with cancellation and byte immutability. Live observations are sampled at 500 ms, not all intermediate garage actions.

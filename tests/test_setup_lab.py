@@ -1,5 +1,9 @@
 """Setup Lab view model and production Tk mount, using synthetic packet fixtures."""
 from pathlib import Path
+from contextlib import closing
+import sqlite3
+from threading import Event
+import zlib
 import sys
 import tempfile
 import tkinter as tk
@@ -12,6 +16,9 @@ from setup_telemetry import FIELDS
 from test_weekend_engineering import session, team, setup, UID
 from profiles import ProfileStore
 from g1_integrated_host_090 import G1IntegratedHost090
+from ui.setup_lab_screen import archive_history
+from ui.replay_access_guard_090 import ReplayAccessGuard
+from replay_stream_090 import ReplayTimelineError090
 
 
 class SetupLabModelTests(unittest.TestCase):
@@ -52,6 +59,35 @@ class SetupLabModelTests(unittest.TestCase):
     def test_diff_not_performance(self):
         self.assertEqual(changes({"front_wing":32},{"front_wing":30}),(("front_wing",32,30),))
         self.assertEqual(changes({},{"front_wing":30}),())
+
+
+class SetupLabArchiveTests(unittest.TestCase):
+    def test_real_owned_archive_worker_and_revocation(self):
+        with tempfile.TemporaryDirectory() as td:
+            store=ProfileStore(Path(td)/"Data")
+            p=store.create("Pilot","Engineer")
+            store.choose(p.profile_id)
+            path=store.recording_dir(p.profile_id,create=True)/"practice.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
+                db.execute("CREATE TABLE packets(t REAL,b BLOB)")
+                packets=(session(),team(),setup(1,60),setup(2,55))
+                db.executemany("INSERT INTO packets VALUES (?,?)",
+                    [(i*.1,zlib.compress(raw)) for i,raw in enumerate(packets)])
+                db.commit()
+            store.register_recording(p.profile_id,path,UID.hex(),2026,23)
+            before=path.read_bytes()
+            row=store.session_rows(p.profile_id)[0]
+            record=(row[0],row[1],path,row[3],row[4],row[5])
+            guard=ReplayAccessGuard(store,is_recording_active=lambda _:False)
+            cancel=Event()
+            result,stamp=archive_history(record,guard,cancel)
+            self.assertEqual([v.setup.as_dict()["on_throttle_diff"] for v in result.versions],[60,55])
+            self.assertTrue(stamp)
+            self.assertEqual(path.read_bytes(),before)
+            cancel.set()
+            with self.assertRaises(ReplayTimelineError090):
+                archive_history(record,guard,cancel)
 
 
 class SetupLabTkTests(unittest.TestCase):

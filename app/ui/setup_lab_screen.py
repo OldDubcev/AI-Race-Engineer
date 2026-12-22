@@ -48,20 +48,26 @@ def button(parent,text,command):
                      font=("Segoe UI",10,"bold"))
 
 
+def _stamp(path):
+    stat=path.stat()
+    return (stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)
+
+
 def archive_history(record, guard, cancelled):
     sid,pid,path,uid,fmt,player=record
     def authorize(owner,candidate):
         return not cancelled.is_set() and guard(owner,candidate) is True
     if fmt!=2026:
         raise ReplayTimelineError090("Unsupported archive format")
+    before=_stamp(path)
     with ReplayPacketCursor090(path,profile_id=pid,authorize=authorize) as cursor:
         index,_=load_clean_index_cached_090(path,profile_id=pid,authorize=authorize,
                                            cursor=cursor)
         result=read_setup_history(cursor,index,recording_id=sid,session_uid=uid,
                                   player_index=player)
-    if not authorize(pid,path):
-        raise ReplayTimelineError090("Archive ownership revoked")
-    return result
+    if not authorize(pid,path) or _stamp(path)!=before:
+        raise ReplayTimelineError090("Archive ownership or identity changed")
+    return result,before
 
 
 class SetupLabHost:
@@ -132,13 +138,18 @@ class SetupLabHost:
             self.message="Библиотека превышает лимит 500 записей"
             return ()
         root=Path(self.store.data_root)
+        home=self.store.recording_dir(active.profile_id,create=False).resolve()
         result=[]
         for row in reversed(rows):
             sid,pid,relative,uid,fmt,player=row[:6]
             if pid!=active.profile_id or fmt!=2026:
                 continue
             path=root/relative
-            if self.guard(pid,path):
+            # The ledger catalogue is small; never do 500 repeated ledger
+            # authorization queries on Tk. Full guard runs before reads.
+            if (path.suffix.lower()==".sqlite" and not path.is_symlink()
+                    and path.is_file() and path.parent.resolve()==home
+                    and not any(p.is_symlink() for p in path.parents)):
                 result.append((sid,pid,path,uid,fmt,player))
         return tuple(result)
 
@@ -159,12 +170,12 @@ class SetupLabHost:
         future,record=self.future,self.pending_record
         self.future=self.pending_record=None
         try:
-            result=future.result()
-            if record is None or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]):
+            result,stamp=future.result()
+            if record is None or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]) or _stamp(record[2])!=stamp:
                 return True
             if record[0] not in self.loaded and len(self.loaded)>=MAX_LOADED:
                 self.loaded.pop(next(iter(self.loaded)))
-            self.loaded[record[0]]=(record,result)
+            self.loaded[record[0]]=(record,result,stamp)
             self.message=(f"{record[2].name} · конфигураций: {len(result.versions)}"
                           if result.versions else "В записи нет подтверждённых Car Setups")
         except Exception:
@@ -174,10 +185,15 @@ class SetupLabHost:
 
     def verified_loaded(self):
         # Check current owner and file guard before rendering cached data.
-        for sid,(record,_) in tuple(self.loaded.items()):
-            if record[1]!=self.profile or not self.guard(record[1],record[2]):
+        for sid,(record,_,stamp) in tuple(self.loaded.items()):
+            try:
+                valid=(record[1]==self.profile and self.guard(record[1],record[2])
+                       and _stamp(record[2])==stamp)
+            except OSError:
+                valid=False
+            if not valid:
                 del self.loaded[sid]
-        return tuple(self.loaded.values())
+        return tuple((r,h) for r,h,_ in self.loaded.values())
 
     def close(self):
         if self.closed:
@@ -208,6 +224,9 @@ class SetupLabScreen(tk.Frame):
         self.parc=label(self,PARC["unknown"],color=WARN,bg=SURFACE,
                         size=11,bold=True,padx=12,pady=10,wraplength=640)
         self.parc.pack(fill="x",pady=(0,7))
+        self.schedule_bar=tk.Frame(self,bg=BG)
+        self.schedule_bar.pack(fill="x",pady=(0,7),before=self.parc)
+        self._schedule_signature=None
         nav=tk.Frame(self,bg=BG)
         nav.pack(fill="x",pady=(0,8))
         self.tabs={}
@@ -307,7 +326,7 @@ class SetupLabScreen(tk.Frame):
         label(self.body,"Изменения текущего заезда · временные наблюдения",bold=True,size=12).pack(fill="x")
         self.live_history=label(self.body,"—",color=MUTED,wraplength=640)
         self.live_history.pack(fill="x",pady=(5,12))
-        label(self.body,"Завершённые записи текущего профиля",bold=True,size=12).pack(fill="x")
+        label(self.body,"Зарегистрированные записи текущего профиля",bold=True,size=12).pack(fill="x")
         tools=tk.Frame(self.body,bg=BG)
         tools.pack(fill="x",pady=6)
         self.records_box=ttk.Combobox(tools,state="readonly",width=24)
@@ -345,7 +364,7 @@ class SetupLabScreen(tk.Frame):
                 self.records_box.current(0)
             else:
                 self.records_box.set("")
-                self.host.message=self.host.message or "Нет доступных завершённых записей"
+                self.host.message=self.host.message or "Нет зарегистрированных записей формата 2026"
         except Exception:
             self.record_rows=()
             self.records_box.configure(values=())
@@ -366,7 +385,7 @@ class SetupLabScreen(tk.Frame):
                 title=f"{record[2].name} · {stage} · {n:02d} · {v.game_seconds:.1f} с"
                 choices.append((title,v.setup.as_dict(),v.weekend_key,v.break_before))
         for v in self.host.model.versions:
-            choices.append((f"LIVE · {v.stage} · {v.number:02d} · {v.game_seconds:.1f} с",v.as_dict(),None,False))
+            choices.append((f"{'СИМУЛЯЦИЯ' if self.host.model.simulation else 'Наблюдение UDP'} · {v.stage} · {v.number:02d} · {v.game_seconds:.1f} с",v.as_dict(),None,False))
         self.options=tuple(choices)
         names=[c[0] for c in choices]
         for i,combo in enumerate((self.left,self.right)):
@@ -395,10 +414,31 @@ class SetupLabScreen(tk.Frame):
             text.append("Есть граница очищенной хронологии")
         self.compare.configure(text="\n".join(text))
 
+    def _render_schedule(self,view):
+        schedule=view.context.get("schedule",()) if view else ()
+        stage=view.context.get("session_type") if view else None
+        signature=(schedule,stage)
+        if signature==self._schedule_signature:
+            return
+        self._schedule_signature=signature
+        for child in self.schedule_bar.winfo_children():
+            child.destroy()
+        if not schedule:
+            return
+        names={1:"FP1",2:"FP2",3:"FP3",4:"FP",5:"Q1",6:"Q2",7:"Q3",8:"Q",9:"OSQ",10:"SQ1",11:"SQ2",12:"SQ3",13:"SQ",14:"SOSQ",15:"RACE",16:"R2",17:"R3"}
+        # Two rows when the game sends a long programme; no clipped 12-item strip.
+        for i,s in enumerate(schedule):
+            active=s==stage and schedule.count(s)==1
+            card=label(self.schedule_bar,names.get(s,"?"),bg=PALETTE["accent_soft"] if active else SURFACE,
+                       color=ACCENT if active else MUTED,bold=active,padx=8,pady=5)
+            card.grid(row=i//6,column=i%6,sticky="ew",padx=(0,4),pady=(0,3))
+            self.schedule_bar.grid_columnconfigure(i%6,weight=1)
+
     def render(self):
         m=self.host.model
         v=m.view
         status,data=m.current()
+        self._render_schedule(v)
         track=TRACKS.get(v.context.get("circuit_id"),"Неизвестная трасса") if v else ""
         source="СИМУЛЯЦИЯ" if m.simulation else "UDP"
         self.subtitle.configure(text=(f"{track} · {v.stage} · {source}" if v else
