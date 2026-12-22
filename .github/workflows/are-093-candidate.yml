@@ -6,6 +6,7 @@ on:
       - 'ci/preflight_candidate_093.py'
       - 'ci/voice_pack/**'
       - 'tests/test_093_neural_voice.py'
+      - 'tests/test_093_voice_tone.py'
       - 'tests/test_093_candidate_udp_advice.py'
       - 'docs/release-notes/v0.9.3.md'
       - '.github/workflows/are-093-candidate.yml'
@@ -36,6 +37,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Radio conversation and TTS QA failed' }
           python -m unittest discover -s tests -p test_093_neural_voice.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Neural voice IPC / freshness QA failed' }
+          python -m unittest discover -s tests -p test_093_voice_tone.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Radio PCM tone QA failed' }
           python -m unittest discover -s tests -p test_093_engineer_ux.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Engineer intervention / TTL gate failed' }
       - name: Stage signed-layout source manifest as UNSIGNED candidate only
@@ -81,6 +84,14 @@ jobs:
       - name: Build and verify offline neural male Russian voice
         timeout-minutes: 15
         run: python ci/voice_pack/build_windows_piper.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ARE-093-Voice-Samples
+          path: |
+            out/voice-pack-093/voice-qa.json
+            out/voice-pack-093/samples/*.wav
+          retention-days: 5
+          if-no-files-found: error
       - name: Pack isolated unsigned QA candidate and SHA256
         shell: pwsh
         run: |
