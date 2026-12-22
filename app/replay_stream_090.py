@@ -11,6 +11,7 @@ import sqlite3
 import zlib
 
 from live_protocol_090 import is_recordable_raw_packet
+from engineer_radio_archive import read_journal
 
 MAX_RAW_PACKET_BYTES = 1500
 MAX_BATCH = 512
@@ -144,6 +145,15 @@ class ReplayPacketCursor090:
             self._rowid = rows[-1][0]
         return tuple(result)
 
+    def read_radio_journal(self):
+        """Bounded optional actual radio history, never cleaned game time."""
+        if self._db is None:
+            raise ReplayTimelineError090("Replay cursor is closed")
+        self._authorized()
+        journal = read_journal(self._db, self.duration_seconds)
+        self._authorized()
+        return journal
+
     def read_sequences(self, sequences):
         """Fetch <=256 strictly increasing indexed packet row IDs, read-only."""
         if self._db is None:
@@ -202,3 +212,4 @@ class ReplayPlaybackClock090:
         if self.playing:
             self.seconds += elapsed_real_seconds * self.speed
         return self.seconds
+

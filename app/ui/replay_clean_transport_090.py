@@ -92,6 +92,7 @@ class CleanReplayTransport090:
         # Populate the first verified 12-second chart viewport on the SAME
         # worker. The original source and G3.1 cached index remain untouched.
         initial_trace = self._trace_at(0.0)
+        radio_journal = self.cursor.read_radio_journal()
         t_done = perf_counter()
         timings = {
             "index_ms": (t_index - t_cursor) * 1000.0,
@@ -106,6 +107,7 @@ class CleanReplayTransport090:
                 "event_messages": len(self.event_markers.markers),
                 "event_catalog": self.event_markers,
                 "session_context": self.session_context,
+                "radio_journal": radio_journal,
                 "trace": initial_trace,
                 "game_origin": self.first,
                 "load_timings_ms": timings,
@@ -270,3 +272,4 @@ class CleanReplayTransport090:
         future = getattr(self, "_close_future", None)
         if future is not None:
             future.result(timeout=timeout)
+

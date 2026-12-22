@@ -45,6 +45,10 @@ def mount_replay_studio_090(panel, *, on_back):
     panel.qa_copy_button = _button(
         topbar, "Скопировать QA", panel._copy_qa_diagnostics)
     panel.qa_copy_button.pack(side="right", padx=(8, 0))
+    panel.radio_button = _button(topbar, "Радио инженера", panel._show_radio_journal)
+    panel.radio_button.configure(state="disabled")
+    if clean:
+        panel.radio_button.pack(side="right", padx=(8, 0))
     panel.session_heading = _text(
         panel, "Сессия не определена · Трасса не определена",
         size=14, bold=True, bg="canvas")
@@ -336,3 +340,4 @@ def mount_replay_studio_090(panel, *, on_back):
     panel.event = _text(journal, "Ожидание подтверждённой телеметрии…",
                         size=9, color="muted")
     panel.event.pack(fill="x", padx=17, pady=(0, 12))
+

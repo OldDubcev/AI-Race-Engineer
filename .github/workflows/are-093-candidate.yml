@@ -7,6 +7,8 @@ on:
       - 'ci/voice_pack/**'
       - 'tests/test_093_neural_voice.py'
       - 'tests/test_093_voice_tone.py'
+      - 'tests/test_093_radio_recording.py'
+      - 'tests/test_090_replay_tk_smoke.py'
       - 'tests/test_093_candidate_udp_advice.py'
       - 'docs/release-notes/v0.9.3.md'
       - '.github/workflows/are-093-candidate.yml'
@@ -41,6 +43,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Radio PCM tone QA failed' }
           python -m unittest discover -s tests -p test_093_engineer_ux.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Engineer intervention / TTL gate failed' }
+          python -m unittest discover -s tests -p test_093_radio_recording.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Completed race radio journal gate failed' }
+          python -m unittest discover -s tests -p test_090_replay_tk_smoke.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Replay Studio radio UI gate failed' }
       - name: Stage signed-layout source manifest as UNSIGNED candidate only
         run: python ci/preflight_candidate_093.py
       - name: Build true production entrypoint (unsigned)

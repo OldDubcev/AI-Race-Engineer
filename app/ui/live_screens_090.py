@@ -399,7 +399,10 @@ class LiveScreens090:
                 facts, now=now, context_state=context_state, simulation=self.simulation)
             self._voice.refresh(facts)
             if not self.simulation:
+                capture_radio = getattr(self.service, "capture_radio", None)
                 for entry in published:
+                    if callable(capture_radio):
+                        capture_radio(entry)
                     self._voice.submit(entry)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
