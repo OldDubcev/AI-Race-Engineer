@@ -1,3 +1,7 @@
 # 0.9.4 Data Core — A1
 
 Implemented in this PR: standalone read-only player Car Setups decoder for UDP 2025 (1133 bytes, 22 slots) and 2026 (1233 bytes, 24 slots); current LIVE integration remains 2026-only. Existing raw archive and singleton receiver unchanged. 20 observed parameters, plus separately retained fuel/ballast/engine braking metadata in standalone decoder. No advice or garage edit permission inferred. Broad sanity limits are not actual slider ranges. Synthetic fixtures cover distinct tyre ordering, malformed/blank data, ownership reset, freshness and Flashback. Real PS5/archive confirmation remains pending. A2–A5 remain open. Source: [EA UDP specification](https://forums.ea.com/blog/f1-games-game-info-hub-en/ea-sports%E2%84%A2-f1%C2%AE25-2026-season-pack-udp-specification/12187347); cross-check [2026 structures](https://github.com/MacManley/f1-26-udp).
+
+## A2–A3 candidate
+
+2026 Motion, Motion Ex, Lap and Car Telemetry extended scalar channels share the existing decoder and verified fact freshness boundary. Wheel order RL/RR/FL/FR. Quantized g-force divided by 1000. Undocumented units remain wire units, not inferred SI. No causal diagnosis. The existing raw archive is unchanged; clean archive extraction and performance acceptance remain pending. Sources: EA 2026 UDP specification and https://github.com/P403n1x87/f1-packets/blob/main/data/spec.h. Synthetic fixtures are not real PS5 verification.

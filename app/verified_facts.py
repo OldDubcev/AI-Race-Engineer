@@ -6,6 +6,7 @@ An absent, stale or malformed field is unknown, never guessed.
 """
 from dataclasses import dataclass
 import math
+from dynamics_telemetry import UNITS as DYNAMICS_UNITS
 
 
 # Deliberately small verified scalar subset; expand only against decoded tests.
@@ -37,6 +38,8 @@ SCALAR_UNITS = {
     "penalties": "seconds",
     "result_status": "code",
 }
+
+SCALAR_UNITS.update(DYNAMICS_UNITS)
 
 
 @dataclass(frozen=True)
@@ -99,6 +102,9 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
         else:
             value = data.get(channel)
             age_key = channel
+        # Extended channels require actual per-channel receive timestamps.
+        if channel in DYNAMICS_UNITS and data_ages is None:
+            continue
         channel_age = age
         if data_ages is not None:
             channel_age = data_ages.get(age_key)
