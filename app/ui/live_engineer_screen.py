@@ -36,7 +36,10 @@ class LiveEngineerScreen(tk.Frame):
         tk.Button(bar, text="Проверить голос", relief="flat", cursor="hand2",
                   fg=FG, bg=PALETTE["surface"], padx=10, pady=6,
                   command=self._test_voice).pack(side="right", padx=(0, 8))
+        self.component_label = tk.Label(self, text="", bg=BG, fg=MUTED,
+                                        font=("Segoe UI", 10), anchor="w", justify="left")
         viewport = tk.Frame(self, bg=BG)
+        self._viewport = viewport
         viewport.pack(fill="both", expand=True)
         self.canvas = tk.Canvas(viewport, bg=BG, highlightthickness=0,
                                 borderwidth=0, height=300)
@@ -82,6 +85,15 @@ class LiveEngineerScreen(tk.Frame):
             self.voice_button.configure(text="Голос: " + (self._voice_backend if "резерв" in self._voice_backend and str(error).startswith("Нейроголос недоступен") else "ошибка"))
         else:
             self.set_voice(self._voice_enabled)
+
+    def set_component_status(self, status):
+        status = str(status or "")
+        if self.component_label.cget("text") != status:
+            self.component_label.configure(text=status)
+        if status and not self.component_label.winfo_manager():
+            self.component_label.pack(fill="x", pady=(0, 8), before=self._viewport)
+        elif not status and self.component_label.winfo_manager():
+            self.component_label.pack_forget()
 
     def render_engineer(self, messages, *, live=False, simulation=False,
                         now=None, context_progress=0):

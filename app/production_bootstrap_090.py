@@ -55,8 +55,26 @@ def select_data_directory(localappdata):
     return data_directory(localappdata)
 
 
+def _probe_voice_component():
+    from engineer_voice import PiperClient
+    from voice_component import provision
+    command = provision(None, lambda *_: None, offline=True)
+    client = PiperClient(command)
+    try:
+        client.start()
+        reply = client.request("synth", text="Инженер на связи. Работаем.", timeout=15)
+        if not 0.1 <= reply["duration_s"] <= 20:
+            raise RuntimeError("Ruslan component synthesis failed")
+        client.request("discard")
+    finally:
+        client.stop()
+    print("ARE_093_INSTALLED_VOICE_COMPONENT_PASS")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="ARE 0.9 integrated candidate")
+    parser.add_argument("--probe-voice-component", action="store_true",
+                        help="Verify and synthesize with the installed voice, without downloading or playing audio")
     parser.add_argument("--probe-host", action="store_true",
                         help="Mount real host with isolated test profile and no UDP")
     parser.add_argument("--probe-startup-imports", action="store_true",
@@ -85,6 +103,9 @@ def main(argv=None):
         app_root = Path(getattr(sys, "_MEIPASS", source_root))
     metadata = _validated_metadata(app_root)
     version = metadata["version"]
+    if args.probe_voice_component:
+        _probe_voice_component()
+        return 0
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
         return 0
@@ -141,6 +162,10 @@ def main(argv=None):
         os.environ["LOCALAPPDATA"] = str(destination.parent.parent)
 
     if args.probe_host:
+        # Published Launcher 2.0.1 allows --probe-host, not new CLI flags.
+        # Only isolated CI can opt into this offline additional probe.
+        if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("ARE_PROBE_VOICE_COMPONENT") == "1":
+            _probe_voice_component()
         import tkinter as tk
         from profiles import ProfileStore
         from g1_integrated_host_090 import G1IntegratedHost090
@@ -217,6 +242,10 @@ def main(argv=None):
             return 1
         if identity is None:
             return 0
+        # Only real application startup provisions the voice package. CI probes
+        # and previews must not initiate network traffic.
+        from voice_component import enable_runtime
+        enable_runtime(base)
         host = G1IntegratedHost090(
             root, store=store, identity=identity,
             app_version="v" + version, shell_label="LIVE RACE")

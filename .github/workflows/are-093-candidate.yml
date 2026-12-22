@@ -6,6 +6,7 @@ on:
       - 'ci/preflight_candidate_093.py'
       - 'ci/voice_pack/**'
       - 'tests/test_093_neural_voice.py'
+      - 'tests/test_093_voice_component.py'
       - 'tests/test_093_voice_tone.py'
       - 'tests/test_093_radio_recording.py'
       - 'tests/test_090_replay_tk_smoke.py'
@@ -47,8 +48,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Completed race radio journal gate failed' }
           python -m unittest discover -s tests -p test_090_replay_tk_smoke.py -v
           if ($LASTEXITCODE -ne 0) { throw 'Replay Studio radio UI gate failed' }
+          python -m unittest discover -s tests -p test_093_voice_component.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Independent voice component gate failed' }
+      - name: Build and verify offline neural male Russian voice
+        timeout-minutes: 15
+        run: python ci/voice_pack/build_windows_piper.py
       - name: Stage signed-layout source manifest as UNSIGNED candidate only
-        run: python ci/preflight_candidate_093.py
+        run: python ci/preflight_candidate_093.py --voice-descriptor out/voice-pack-093/component/voice-component.json
       - name: Build true production entrypoint (unsigned)
         shell: pwsh
         run: |
@@ -63,6 +69,9 @@ jobs:
                          check=True, cwd=root)
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'v0.9.3 portable build failed' }
+          $voice = 'out/windows-093-candidate/dist/AI Race Engineer/voice'
+          New-Item -ItemType Directory -Force $voice | Out-Null
+          Copy-Item 'out/voice-pack-093/runtime/ARE-Piper' $voice -Recurse
       - name: Real frozen startup and UI probes (no PS5 or game data)
         shell: pwsh
         run: |
@@ -70,7 +79,7 @@ jobs:
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'ARE-093-ISOLATED-LOCALAPPDATA'
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
           $exe = (Resolve-Path 'out/windows-093-candidate/dist/AI Race Engineer/AI Race Engineer.exe').Path
-          foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-ui','--probe-host')) {
+          foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-ui','--probe-host','--probe-voice-component')) {
             $p = Start-Process -FilePath $exe -ArgumentList $flag -PassThru
             try {
               if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) {
@@ -87,9 +96,12 @@ jobs:
             }
           }
           Write-Host 'ARE_093_FROZEN_WINDOWS_UI_QA_PASS'
-      - name: Build and verify offline neural male Russian voice
-        timeout-minutes: 15
-        run: python ci/voice_pack/build_windows_piper.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ARE-093-Voice-Component
+          path: out/voice-pack-093/component/*
+          retention-days: 5
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -45,7 +45,7 @@ def main():
         raise RuntimeError("Run on Windows x64 CI")
     root = Path(__file__).resolve().parents[2]
     out = root / "out" / "voice-pack-093"
-    target = root / "out/windows-093-candidate/dist/AI Race Engineer/voice"
+    target = out / "runtime"
     out.mkdir(parents=True, exist_ok=True)
     target.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(f"https://pypi.org/pypi/piper-tts/{VERSION}/json", timeout=45) as response:
@@ -75,8 +75,9 @@ def main():
     source = pack / "source"
     source.mkdir(exist_ok=True)
     shutil.copy2(out / SDIST, source / SDIST)
-    for name in ("piper_worker.py", "build_windows_piper.py"):
+    for name in ("piper_worker.py", "build_windows_piper.py", "package_component.py"):
         shutil.copy2(root / "ci/voice_pack" / name, source / name)
+    shutil.copy2(root / "app" / "voice_component.py", source / "voice_component.py")
     freeze = subprocess.check_output([str(python), "-m", "pip", "freeze"], text=True)
     (source / "pip-freeze.txt").write_text(freeze, encoding="utf-8")
     (source / "PROVENANCE.json").write_text(json.dumps({
@@ -111,15 +112,16 @@ def main():
     # uses, without requiring an audio device on a GitHub runner.
     sys.path.insert(0, str(root / "app"))
     import engineer_voice
-    # Resolve the production app's exact model path, not a bespoke test path.
-    original_file = engineer_voice.__file__
-    try:
-        engineer_voice.__file__ = str(target.parent / "engineer_voice.py")
-        command = engineer_voice.bundled_piper_command()
-    finally:
-        engineer_voice.__file__ = original_file
-    if not command or Path(command[1]).name != MODEL:
-        raise RuntimeError("Bundled Ruslan voice lookup failed")
+    # Package the exact sidecar once, then synthesize using the extracted,
+    # fully verified versioned installation rather than the build directory.
+    from package_component import package
+    from voice_component import install
+    import tempfile
+    archive, manifest, spec = package(pack, out / "component")
+    cache = tempfile.TemporaryDirectory(prefix="ARE-voice-qa-", dir=out, ignore_cleanup_errors=True)
+    command = install(spec, Path(cache.name), archive=archive)
+    if Path(command[1]).name != MODEL:
+        raise RuntimeError("Installed Ruslan voice lookup failed")
     client = engineer_voice.PiperClient(command, stderr=None)
     try:
         client.start()
@@ -135,12 +137,16 @@ def main():
         print("ARE_093_NEURAL_VOICE_SYNTHESIS_PASS", json.dumps(report))
     finally:
         client.stop()
+    # Cache is kept only in the CI workspace; no staged files enter release.
     # Optional listening samples: original fixed Russian radio phrases,
     # no private race data and no machine audio playback in CI.
     subprocess.run([str(pack / "ARE-Piper.exe"), str(pack / MODEL),
                     "--probe", str(out / "samples" / "ruslan")], check=True, timeout=60)
     shutil.copy2(pack / "MODEL_CARD", out / "samples" / "ruslan" / "MODEL_CARD")
     shutil.copy2(source / "RUSLAN-NOTICE.txt", out / "samples" / "ruslan" / "RUSLAN-NOTICE.txt")
+    # The Windows worker may still be releasing executable/DLL handles; let
+    # the isolated CI workspace own cleanup, not a failing early rmtree.
+    cache.cleanup()
 
 
 if __name__ == "__main__":

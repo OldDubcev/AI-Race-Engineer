@@ -358,6 +358,8 @@ class LiveScreens090:
         # telemetry or written to user recording data.
         if self._closed or not self._voice.enabled or self.simulation:
             return False
+        if self._voice.retry_component():
+            return True
         self._voice_test_sequence += 1
         return self._voice.submit(RadioEntry(
             sequence=self._voice_test_sequence, created_at=time.monotonic(),
@@ -413,6 +415,7 @@ class LiveScreens090:
                                          now=now)
                     view.set_voice_backend(self._voice.backend)
                     view.set_voice_error(self._voice.error)
+                    view.set_component_status(self._voice.component_status)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)

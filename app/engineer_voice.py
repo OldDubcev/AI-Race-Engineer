@@ -16,6 +16,7 @@ import threading
 import time
 
 from engineer_conversation import ERS_CODES, ERS_TACTICAL, ers_tactic_valid
+import voice_component
 
 # Strictly plain UTF-16LE encoded PowerShell, never interpolation into shell.
 _SCRIPT = r"""
@@ -150,30 +151,40 @@ class PiperClient:
 
 
 def bundled_piper_command():
-    """Only the deliberate sibling pack is trusted; no PATH lookup or downloads."""
+    """Explicit, verified portable lookup (never on the UI thread)."""
     if sys.platform != "win32":
         return None
-    root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
-    pack = root / "voice" / "ARE-Piper"
-    exe = pack / "ARE-Piper.exe"
-    model = pack / "ru_RU-ruslan-medium.onnx"
-    config = pack / "ru_RU-ruslan-medium.onnx.json"
-    if all(p.is_file() for p in (exe, model, config)):
-        return (str(exe), str(model))
+    try:
+        spec, pack = voice_component.runtime_descriptor()
+        if spec is not None and pack is not None:
+            return voice_component.verify_tree(pack, spec)
+    except (OSError, ValueError, voice_component.ComponentError):
+        pass
     return None
 
 
 class LocalRadioVoice:
     """One daemon worker; FIFO speech, finite queue and safe shutdown."""
-    def __init__(self, *, enabled=True, capacity=4, runner=None, clock=time.monotonic, piper_command=None):
+    def __init__(self, *, enabled=True, capacity=4, runner=None, clock=time.monotonic, piper_command=None, component_installer=None):
         if type(capacity) is not int or not 2 <= capacity <= 200:
             raise ValueError("Invalid voice capacity")
-        self.supported = sys.platform == "win32" or runner is not None or piper_command is not None
+        self.supported = sys.platform == "win32" or runner is not None or piper_command is not None or component_installer is not None
         self.enabled = bool(enabled) and self.supported
         self.capacity = capacity
-        command = piper_command or (bundled_piper_command() if runner is None else None)
+        self._component_installer = component_installer
+        if (self._component_installer is None and runner is None and piper_command is None
+                and sys.platform == "win32" and voice_component.runtime_enabled()):
+            self._component_installer = voice_component.provision
+        # Only the production bootstrap enables async verified provisioning.
+        # Explicit test commands are injected by tests, not resolved from PATH.
+        command = piper_command
         self._piper = PiperClient(command) if command else None
-        self._backend = "Руслан · загрузка" if self._piper else "Windows"
+        self._component_thread = None
+        self._component_result = None
+        self._component_cancel = threading.Event()
+        self._component_status = ""
+        self._backend = ("Руслан · загрузка" if self._piper else
+                         "Windows · Руслан готовится" if self._component_installer else "Windows")
         self._runner = runner or self._speak
         self._active_cancel = None
         self._warming = threading.Event()
@@ -195,10 +206,53 @@ class LocalRadioVoice:
     def backend(self):
         return self._backend
 
+    @property
+    def component_status(self):
+        return self._component_status
+
+    def _start_component_locked(self):
+        if self._component_installer is None or self._component_thread is not None or self._closed:
+            return
+        self._component_status = "Проверка голосового пакета «Руслан»…"
+        self._component_thread = threading.Thread(target=self._provision_component,
+            name="ARE-Voice-Install", daemon=True)
+        self._component_thread.start()
+
+    def _provision_component(self):
+        def progress(done, total):
+            self._component_status = f"Загрузка Руслана: {done * 100 // total}%"
+        try:
+            command = self._component_installer(self._component_cancel, progress)
+        except Exception:
+            # Optional dependency failure must never stop the live engineer.
+            with self._condition:
+                if not self._closed:
+                    self._backend = "Windows · резерв"
+                    self._component_status = "Руслан недоступен. Повторите установку кнопкой «Проверить голос»."
+            return
+        with self._condition:
+            if not self._closed:
+                self._component_result = command
+                self._component_status = "Руслан установлен. Запуск…"
+                self._condition.notify_all()
+
+    def retry_component(self):
+        with self._condition:
+            if (self._closed or not self.enabled or self._component_installer is None
+                    or self._piper is not None or self._component_result is not None
+                    or self._component_thread is not None and self._component_thread.is_alive()):
+                return False
+            self._component_thread = None
+            self._backend = "Windows · Руслан готовится"
+            self._start_component_locked()
+            self._start_worker_locked()
+            return True
+
     def warmup(self):
         # No model loading, pipe I/O or audio on the UI thread.
         with self._condition:
-            if self._piper is not None and self.enabled and not self._closed:
+            if self.enabled and not self._closed and (self._piper is not None or self._component_installer is not None):
+                self._start_component_locked()
                 self._start_worker_locked()
 
     def _start_worker_locked(self):
@@ -235,6 +289,7 @@ class LocalRadioVoice:
                         pass
             else:
                 self._queue.append(entry)
+            self._start_component_locked()
             self._start_worker_locked()
             self._condition.notify()
         return True
@@ -340,6 +395,8 @@ class LocalRadioVoice:
                 # Do not repeat a failed or possibly partly played utterance.
                 self.error = "Нейроголос недоступен. Следующее сообщение — резервный мужской голос."
                 self._piper = None
+                if self._component_installer:
+                    self._component_status = "Руслан не запустился. Повторите проверку голоса."
                 return
         self._speak_sapi(text)
 
@@ -375,11 +432,12 @@ class LocalRadioVoice:
                 if self._cancelled_process is process:
                     self._cancelled_process = None
 
-    def _work(self):
+    def _warm_piper(self):
         if self._piper is not None:
             try:
                 self._piper.start(self._warming)
                 self._backend = "Руслан"
+                self._component_status = ""
             except VoiceCancelled:
                 pass
             except (OSError, RuntimeError, subprocess.SubprocessError):
@@ -387,18 +445,33 @@ class LocalRadioVoice:
                 self._piper.stop()
                 self._piper = None
                 self.error = "Нейроголос недоступен. Используется мужской голос Windows."
+                if self._component_installer:
+                    self._component_status = "Руслан не запустился. Повторите проверку голоса."
+
+    def _work(self):
+        self._warm_piper()
         while True:
+            warm = False
             with self._condition:
-                while not self._queue and not self._closed:
+                while not self._queue and self._component_result is None and not self._closed:
                     self._condition.wait()
                 if self._closed:
                     return
-                entry = self._queue.popleft()
-                if not self._valid(entry, self._clock()):
-                    continue
-                self._active_entry = entry
-                self._active_cancel = threading.Event()
-                self._active_priority = entry.priority
+                if self._component_result is not None:
+                    self._piper = PiperClient(self._component_result)
+                    self._component_result = None
+                    self._backend = "Руслан · загрузка"
+                    warm = True
+                else:
+                    entry = self._queue.popleft()
+                    if not self._valid(entry, self._clock()):
+                        continue
+                    self._active_entry = entry
+                    self._active_cancel = threading.Event()
+                    self._active_priority = entry.priority
+            if warm:
+                self._warm_piper()
+                continue
             try:
                 self._runner(entry.text)
             except (OSError, subprocess.SubprocessError) as exc:
@@ -421,7 +494,8 @@ class LocalRadioVoice:
             self.enabled = bool(enabled) and self.supported and not self._closed
             if self.enabled:
                 self.error = None
-                if self._piper is not None:
+                if self._piper is not None or self._component_installer is not None:
+                    self._start_component_locked()
                     self._start_worker_locked()
             else:
                 self._queue.clear()
@@ -432,6 +506,7 @@ class LocalRadioVoice:
             self._closed = True
             self._queue.clear()
             self._warming.set()
+            self._component_cancel.set()
             self._cancel_active_locked()
             self._active_entry = None
             piper = self._piper

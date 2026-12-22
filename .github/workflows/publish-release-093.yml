@@ -1,0 +1,248 @@
+name: Publish ARE v0.9.3 signed intelligent radio release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish only after all signed release gates succeed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: publish-are-093
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    name: Production source and full tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - run: python ci/preflight_candidate_093.py
+      - run: python -m compileall -q app ci client tests updater
+      - name: Full Linux regression suite
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests -v
+      - name: Full isolated Windows regression suite
+        if: runner.os == 'Windows'
+        run: python ci/run_windows_unit_isolated.py
+
+  windows:
+    needs: verify
+    name: Build and verify Windows 0.9.3 portable
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Build the approved versioned Ruslan sidecar once
+        timeout-minutes: 15
+        run: python ci/voice_pack/build_windows_piper.py
+      - name: Build immutable versioned Windows portable
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import subprocess
+          from ci.preflight_release_093 import stage_manifest
+          from ci.build_windows_release_090 import portable_command
+          root = Path('.').resolve()
+          manifest = stage_manifest(root)
+          subprocess.run(portable_command(root, manifest, root/'out/windows-093-release'),
+                         check=True, cwd=root)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Production 0.9.3 build failed' }
+          $voice='out/windows-093-release/dist/AI Race Engineer/voice'
+          New-Item -ItemType Directory -Force $voice | Out-Null
+          Copy-Item 'out/voice-pack-093/runtime/ARE-Piper' $voice -Recurse
+      - name: Frozen production checks and G4 assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'ARE-093-FROZEN-RELEASE'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe=(Resolve-Path 'out/windows-093-release/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-ui','--probe-host','--probe-voice-component')) {
+            $p=Start-Process -FilePath $exe -ArgumentList $flag -PassThru
+            try {
+              if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw "Release $flag failed or timed out" }
+            } finally {
+              if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $icons=Get-ChildItem 'out/windows-093-release/dist/AI Race Engineer' -Recurse -File
+          foreach ($icon in @('live_race.png','live_analytics.png')) {
+            if (@($icons | Where-Object Name -eq $icon).Count -ne 1) { throw "Missing $icon in portable" }
+          }
+      - name: Pack SHA256-checked portable ZIP
+        shell: pwsh
+        run: |
+          $name='AI-Race-Engineer-v0.9.3-Windows-portable.zip'
+          Compress-Archive -Path 'out/windows-093-release/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
+          $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - uses: actions/upload-artifact@v6
+        with:
+          name: are-093-portable
+          path: |
+            AI-Race-Engineer-v0.9.3-Windows-portable.zip
+            AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: are-093-voice-component
+          path: out/voice-pack-093/component/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: are-093-approved-voice-samples
+          path: out/voice-pack-093/samples/**
+          if-no-files-found: error
+
+  sign:
+    needs: windows
+    runs-on: ubuntu-latest
+    name: Sign immutable production Ed25519 source
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-093-voice-component
+          path: out/voice-pack-093/component
+      - name: Sign 0.9.3 source including exact voice descriptor
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+          ARE_RELEASE_093_STAGED: '1'
+        run: python ci/build_release.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: are-093-signed-update
+          path: |
+            out/AI-Race-Engineer.bundle.zip
+            out/are-release.json
+          if-no-files-found: error
+
+  signed-install:
+    needs: sign
+    runs-on: windows-latest
+    name: Real published 0.9.2 -> 0.9.3 Launcher 2.0.1 update and rollback
+    permissions:
+      contents: read
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-093-signed-update
+          path: out/release-093
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-093-voice-component
+          path: out/voice-pack-093/component
+      - name: Download authentic published 0.9.2 and Launcher 2.0.1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.9.2 --repo $env:GITHUB_REPOSITORY --pattern 'AI-Race-Engineer.bundle.zip' --pattern 'are-release.json' --dir out/release-092
+          if ($LASTEXITCODE -ne 0) { throw 'Published ARE 0.9.2 not available' }
+          gh release download launcher-v2.0.1 --repo $env:GITHUB_REPOSITORY --pattern 'AI-Race-Launcher-v2.0.1-Windows.zip' --pattern 'launcher-release.json' --dir out/launcher-201
+          if ($LASTEXITCODE -ne 0) { throw 'Published Launcher 2.0.1 not available' }
+      - name: Verify signed install, hosted assets, offline Ruslan and rollback
+        run: python ci/verify_093_production_signed_ci.py --old out/release-092 --new out/release-093 --launcher out/launcher-201 --voice out/voice-pack-093/component
+
+  publish:
+    needs: [verify, windows, sign, signed-install]
+    if: github.ref == 'refs/heads/main' && inputs.publish == true
+    runs-on: ubuntu-latest
+    name: Publish once after all gates pass
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47'
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-093-voice-component
+          path: out/voice-pack-093/component
+      - run: python ci/preflight_release_093.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-093-portable
+          path: out/release-093
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-093-signed-update
+          path: out/release-093
+      - name: Verify immutable source, portable SHA and absent target release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v0.9.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Existing release v0.9.3 must not be overwritten"
+            exit 1
+          fi
+          ( cd out/release-093 && sha256sum --check AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256 )
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,sys
+          sys.path.insert(0,'client')
+          import update_crypto as crypto
+          root=Path('out/release-093')
+          signed=json.loads((root/'are-release.json').read_text('utf-8'))['signed']
+          bundle=root/'AI-Race-Engineer.bundle.zip'
+          if (signed['tag']!='v0.9.3' or signed['sha256']!=hashlib.sha256(bundle.read_bytes()).hexdigest()
+                  or signed['size']!=bundle.stat().st_size):
+              raise SystemExit('Incorrect production signed bundle for v0.9.3')
+          verified=crypto.validate_bundle(bundle,(root/'are-release.json').read_bytes(),crypto.load_trusted_keys('keys/release-public.json'),'v0.9.3')
+          spec=json.loads(verified['app_files']['version.json'])['voice_component']
+          component=Path('out/voice-pack-093/component')
+          if spec!=json.loads((component/'voice-component.json').read_text('utf-8')):
+              raise SystemExit('Voice descriptor differs from signed app')
+          asset=component/('ARE-Voice-Ruslan-v'+spec['version']+'-Windows-x64.zip')
+          if asset.stat().st_size!=spec['archive_size'] or crypto.sha256(asset)!=spec['archive_sha256']:
+              raise SystemExit('Voice asset differs from signed descriptor')
+          PY
+      - name: Prepare release notes from reviewed candidate notes
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          src=Path('docs/release-notes/v0.9.3.md').read_text('utf-8')
+          body=src.split('## Текущая реализация',1)[1].split('## Критерии приёмки',1)[0]
+          Path('out/release-093/published-notes.md').write_text('# AI Race Engineer v0.9.3\n\n'+body+'\nLauncher 2.0.1 без изменений. При первом запуске голосовой компонент скачивается отдельно, затем работает офлайн. Руслан предназначен для некоммерческого использования; сведения о лицензиях в голосовом пакете.\n',encoding='utf-8')
+          PY
+      - name: Publish immutable app release 0.9.3
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.9.3 out/release-093/AI-Race-Engineer.bundle.zip out/release-093/are-release.json out/release-093/AI-Race-Engineer-v0.9.3-Windows-portable.zip out/release-093/AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256 out/voice-pack-093/component/ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'AI Race Engineer v0.9.3' --notes-file out/release-093/published-notes.md --draft
+          gh release edit v0.9.3 --repo "$GITHUB_REPOSITORY" --draft=false
