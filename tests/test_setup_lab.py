@@ -12,7 +12,7 @@ import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from live_protocol_090 import LiveAccumulator090
 from setup_lab_model import SetupLabModel, GROUPS, changes, format_value, stage_labels
-from setup_telemetry import FIELDS
+from setup_telemetry import FIELDS, configuration_id
 from test_weekend_engineering import session, team, setup, UID
 from profiles import ProfileStore
 from g1_integrated_host_090 import G1IntegratedHost090
@@ -55,6 +55,22 @@ class SetupLabModelTests(unittest.TestCase):
         self.assertEqual(m.counter,0)
         m.reset()
         self.assertEqual(m.versions,[])
+
+    def test_configuration_identity_return_to_original_and_time(self):
+        a=LiveAccumulator090()
+        m=SetupLabModel()
+        for p in (session(),team(),setup(1,60)):
+            a.ingest(p,10)
+        m.update(a.snapshot(10.1),profile_id="p",source="qa",now=10.1)
+        for t,diff in ((10.2,55),(10.4,60)):
+            a.ingest(setup(t,diff),t)
+            m.update(a.snapshot(t+.01),profile_id="p",source="qa",now=t+.01)
+        self.assertEqual(len(m.versions),3)
+        first,second,third=m.versions
+        self.assertEqual(first.configuration_id,third.configuration_id)
+        self.assertNotEqual(first.configuration_id,second.configuration_id)
+        self.assertNotEqual(first.game_seconds,third.game_seconds)
+        self.assertEqual(configuration_id(first.as_dict()),configuration_id(dict(reversed(list(first.as_dict().items())))))
 
     def test_schedule_labels(self):
         self.assertEqual(stage_labels((1,13,16,8,15)),("FP1","SQ","SPRINT","Q","RACE"))
@@ -130,6 +146,12 @@ class SetupLabTkTests(unittest.TestCase):
                 self.assertEqual(len(panel.options),2)
                 self.assertEqual(len(panel.diff_rows.winfo_children()),1)
                 self.assertIn("1 / 20",panel.compare.cget("text"))
+                a.ingest(setup(3,60),10.4)
+                host.setup_lab.sync(a.snapshot(10.5),profile_id=pilot.profile_id,source="qa",simulation=True)
+                panel.render()
+                self.assertEqual(len(panel.options),2)
+                self.assertEqual(len(host.setup_lab.model.versions),3)
+                self.assertIn("наблюдений: 2",panel.options[0][0])
                 panel.show("weekend")
                 self.assertIn("Практика 1",panel.weekend_text.cget("text"))
                 panel.show("current")

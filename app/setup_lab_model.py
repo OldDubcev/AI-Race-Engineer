@@ -1,7 +1,7 @@
 """Presentation-only SETUP LAB model. No IO, no advice, no fake garage edits."""
 from dataclasses import dataclass
 import math
-from setup_telemetry import FIELDS
+from setup_telemetry import FIELDS, configuration_id
 from weekend_engineering import from_live_weekend
 
 GROUPS = (
@@ -41,6 +41,10 @@ class ObservedSetup:
 
     def as_dict(self):
         return dict(self.values)
+
+    @property
+    def configuration_id(self):
+        return configuration_id(self.as_dict())
 
 
 class SetupLabModel:
