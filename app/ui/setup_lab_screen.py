@@ -14,6 +14,13 @@ from replay_index_cache_090 import load_clean_index_cached_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
+from setup_run_evidence import read_run_evidence
+from setup_ab_experiment import recompute_owned
+from setup_experiment_store import ExperimentRepository
+from setup_recommendation_gate import (candidate_from_stint, GarageConfirmation, prepare, still_valid)
+from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
+from setup_qualifying_briefing import build_briefing
+from weekend_engineering import from_live_weekend
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels)
 from ui.design_system import PALETTE
@@ -71,9 +78,29 @@ def archive_history(record, guard, cancelled):
     return result,before
 
 
+def archive_intelligence(record, guard, cancelled):
+    sid,pid,path,uid,fmt,player=record
+    def authorize(owner,candidate):
+        return not cancelled.is_set() and guard(owner,candidate) is True
+    if fmt!=2026:
+        raise ReplayTimelineError090("Unsupported archive format")
+    before=_stamp(path)
+    with ReplayPacketCursor090(path,profile_id=pid,authorize=authorize) as cursor:
+        index,_=load_clean_index_cached_090(path,profile_id=pid,authorize=authorize,cursor=cursor)
+        laps=read_run_evidence(cursor,index,recording_id=sid,session_uid=uid,player_index=player)
+        result=analyze_recording(laps,profile_id=pid,recording_id=sid)
+    if not authorize(pid,path) or _stamp(path)!=before:
+        raise ReplayTimelineError090("Archive ownership or identity changed")
+    return result,before
+
+
 class SetupLabHost:
-    def __init__(self,shell,store,*,is_recording_active):
+    def __init__(self,shell,store,*,is_recording_active,live_provider=None,send_setup=None):
         self.shell,self.store=shell,store
+        self.experiments=ExperimentRepository(store)
+        self.live_provider=live_provider
+        self.send_setup=send_setup
+        self.proposal_epoch=0
         self.guard=ReplayAccessGuard(store,is_recording_active=is_recording_active)
         self.model=SetupLabModel()
         self.closed=False
@@ -82,6 +109,9 @@ class SetupLabHost:
         self.future=None
         self.cancelled=None
         self.pending_record=None
+        self.pending_mode=None
+        self.analysis=None
+        self.variant_analysis=None
         self.loaded={}
         self.profile=None
         self.message=""
@@ -91,11 +121,17 @@ class SetupLabHost:
         self.panel=SetupLabScreen(parent,self)
         return self.panel
 
+    def invalidate_setup(self):
+        self.proposal_epoch+=1
+
     def reset(self):
+        self.invalidate_setup()
         if self.cancelled:
             self.cancelled.set()
         self.model.reset()
         self.loaded.clear()
+        self.analysis=None
+        self.variant_analysis=None
         self.profile=None
         self.message=""
         if self.future is not None:
@@ -103,6 +139,7 @@ class SetupLabHost:
             # can become visible after a profile change.
             self.future.cancel()
         self.pending_record=None
+        self.pending_mode=None
         if self.panel is not None and self.panel.winfo_exists():
             self.panel.clear_history()
 
@@ -125,6 +162,7 @@ class SetupLabHost:
                           now=time.monotonic(),simulation=simulation)
 
     def offline(self):
+        self.invalidate_setup()
         self.model.offline()
 
     def records(self):
@@ -162,17 +200,199 @@ class SetupLabHost:
             return
         self.cancelled=Event()
         self.pending_record=record
+        self.pending_mode="history"
         self.message="Читаю очищенную историю…"
         self.future=self.executor.submit(archive_history,record,self.guard,self.cancelled)
+
+    def analyze(self,record,*,variant=False):
+        if self.closed or self.future is not None:
+            return
+        if record[1]!=self.profile or not self.guard(record[1],record[2]):
+            self.message="Запись недоступна или ещё записывается"
+            return
+        self.invalidate_setup()
+        if variant:
+            self.variant_analysis=None
+        else:
+            self.analysis=None
+            self.variant_analysis=None
+        self.cancelled=Event()
+        self.pending_record=record
+        self.pending_mode="variant" if variant else "analysis"
+        self.message="Анализирую очищенные круги в фоне…"
+        self.future=self.executor.submit(archive_intelligence,record,self.guard,self.cancelled)
+
+    def verified_analysis(self,*,variant=False):
+        data=self.variant_analysis if variant else self.analysis
+        if data is None:
+            return None
+        record,report,stamp=data
+        try:
+            valid=(not self.closed and record[1]==self.profile and
+                   self.guard(record[1],record[2]) and _stamp(record[2])==stamp)
+        except OSError:
+            valid=False
+        if not valid:
+            if variant:
+                self.variant_analysis=None
+            else:
+                self.analysis=None
+            return None
+        return record,report
+
+    def recommend_setup(self,report,stint_index,diagnosis_index,parameter,*,minimum,maximum,
+                        step,revision,menu_available,comparable):
+        """Explicit garage confirmation. The worker guard never touches Tk."""
+        current=self.verified_analysis()
+        if (current is None or current[1] is not report or
+                not callable(self.live_provider) or not callable(self.send_setup)
+                or not 0<=stint_index<len(report.stints)):
+            return None
+        record,_,stamp=self.analysis
+        candidate=candidate_from_stint(report.stints[stint_index],diagnosis_index,parameter)
+        if candidate is None:
+            return None
+        try:
+            live=self.live_provider()
+            if live is None:
+                return None
+            source,snapshot,received_at,simulation=live
+            now=time.monotonic()
+            confirmation=GarageConfirmation(record[1],snapshot.session_uid,snapshot.player_car_index,
+                snapshot.generation,candidate.setup_id,parameter,minimum,maximum,step,
+                revision,menu_available,comparable,now)
+            self.invalidate_setup()
+            epoch=self.proposal_epoch
+            def source_verified(c):
+                # No widgets or mutating cache calls on the voice worker.
+                active_analysis=self.analysis
+                return (not self.closed and self.proposal_epoch==epoch and
+                    self.profile==c.profile_id and c.recording_id==record[0]
+                    and active_analysis is not None and active_analysis[1] is report
+                    and self.guard(record[1],record[2]) is True and _stamp(record[2])==stamp)
+            proposal=prepare(candidate,confirmation,snapshot,profile_id=record[1],
+                received_at=received_at,now=now,simulation=simulation,source_verified=source_verified)
+            if proposal is None:
+                return None
+            def validator():
+                try:
+                    if not source_verified(candidate):
+                        return False
+                    live=self.live_provider()
+                    if live is None or live[0] is not source:
+                        return False
+                    _,latest,at,sim=live
+                    return still_valid(proposal,latest,profile_id=record[1],received_at=at,
+                        now=time.monotonic(),simulation=sim,source_verified=lambda c:c==candidate and self.proposal_epoch==epoch)
+                except Exception:
+                    return False
+            return proposal if validator() and self.send_setup(proposal,validator) else None
+        except (ValueError,TypeError,RuntimeError,OSError,AttributeError):
+            return None
+
+    def verified_experiment_sources(self):
+        primary=self.verified_analysis()
+        if primary is None:
+            return {}
+        sources={primary[0][0]:primary}
+        variant=self.verified_analysis(variant=True)
+        if variant is not None and variant[0][0]!=primary[0][0]:
+            sources[variant[0][0]]=variant
+        return sources
+
+    def saved_experiments(self):
+        sources=self.verified_experiment_sources()
+        if not sources:
+            return ()
+        return tuple((key,recipe,created) for key,recipe,created in self.experiments.list(self.profile)
+                     if all(r.recording_id in sources for r in recipe.baseline+recipe.variant))
+
+    def recompute_experiment(self,recipe):
+        sources=self.verified_experiment_sources()
+        if not sources:
+            raise ValueError("No verified analysis")
+        def authorize(owner,rid):
+            checked=self.verified_experiment_sources().get(rid)
+            initial=sources.get(rid)
+            return (checked is not None and initial is not None and owner==initial[0][1]
+                    and checked[0]==initial[0] and checked[1] is initial[1])
+        def read_laps(owner,rid):
+            if not authorize(owner,rid):
+                raise PermissionError("Recording revoked")
+            return tuple(l for stint in sources[rid][1].stints for l in stint.laps)
+        return recompute_owned(recipe,authorize=authorize,read_laps=read_laps)
+
+    def save_experiment(self,result):
+        # Never persist an unchecked UI result or stale source.
+        current=self.recompute_experiment(result.recipe)
+        if current!=result or current.status not in ("descriptive","tradeoff"):
+            raise ValueError("Experiment result not verified")
+        if not all(r.recording_id in self.verified_experiment_sources() for r in current.recipe.baseline+current.recipe.variant):
+            raise ValueError("Recording revoked")
+        return self.experiments.save(current.recipe.context.profile_id,current.recipe)
+
+    def delete_experiment(self,key):
+        if self.verified_analysis() is None or key not in {k for k,_,_ in self.saved_experiments()}:
+            raise ValueError("Experiment unavailable")
+        return self.experiments.delete(self.profile,key)
+
+    def briefing_inputs(self):
+        """Fresh real context + two verified bounded sources; no new scan."""
+        if self.closed or not callable(self.live_provider):
+            return None,(),None
+        try:
+            live=self.live_provider()
+            if live is None:
+                return None,(),None
+            source,snapshot,at,simulation=live
+            elapsed=time.monotonic()-at
+            if simulation or not 0<=elapsed<=.5 or self.profile is None:
+                return None,(),None
+            active=self.store.active()
+            if active is None or active.profile_id!=self.profile:
+                return None,(),None
+            view=from_live_weekend(snapshot,profile_id=self.profile)
+            if view is None:
+                return None,(),None
+            sources=self.verified_experiment_sources()
+            reports=tuple(report for _,report in sources.values())
+            ctx=view.context
+            meta=view.setup_metadata or {}
+            token=(id(source),view.profile_id,view.session_uid,view.player_index,view.generation,
+                   view.key,view.stage,view.next_session,view.parc_status,ctx.get("schedule"),
+                   ctx.get("session_link"),ctx.get("weather"),ctx.get("steering_assist"),
+                   ctx.get("braking_assist"),tuple(sorted((view.setup or {}).items())),
+                   meta.get("engine_braking_percent"),meta.get("ballast"),
+                   tuple((rid,id(report)) for rid,(_,report) in sources.items()))
+            return view,reports,token
+        except (RuntimeError,OSError,ValueError,TypeError,AttributeError):
+            return None,(),None
+
+    def qualifying_briefing(self,recipe=None,*,revision_confirmed=False):
+        view,reports,token=self.briefing_inputs()
+        result=None
+        if recipe is not None:
+            result=self.recompute_experiment(recipe)
+        brief=build_briefing(view,reports,experiment=result,revision_confirmed=revision_confirmed)
+        if token!=self.briefing_inputs()[2]:
+            raise ValueError("Briefing sources or live context changed")
+        return brief,token
 
     def collect(self):
         if self.future is None or not self.future.done():
             return False
-        future,record=self.future,self.pending_record
-        self.future=self.pending_record=None
+        future,record,mode=self.future,self.pending_record,self.pending_mode
+        self.future=self.pending_record=self.pending_mode=None
         try:
             result,stamp=future.result()
-            if record is None or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]) or _stamp(record[2])!=stamp:
+            if record is None or (self.cancelled and self.cancelled.is_set()) or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]) or _stamp(record[2])!=stamp:
+                return True
+            if mode in ("analysis","variant"):
+                if mode=="variant":
+                    self.variant_analysis=(record,result,stamp)
+                else:
+                    self.analysis=(record,result,stamp)
+                self.message="Анализ завершён"
                 return True
             if record[0] not in self.loaded and len(self.loaded)>=MAX_LOADED:
                 self.loaded.pop(next(iter(self.loaded)))
@@ -181,7 +401,7 @@ class SetupLabHost:
                           if result.versions else "В записи нет подтверждённых Car Setups")
         except Exception:
             if record is not None:
-                self.message="История недоступна: источник или хронология не подтверждены"
+                self.message=("Анализ недоступен" if mode in ("analysis","variant") else "История недоступна") + ": источник или хронология не подтверждены"
         return True
 
     def verified_loaded(self):
@@ -297,6 +517,7 @@ class SetupLabScreen(tk.Frame):
         else:
             self.weekend_text=label(self.body,"",wraplength=640,size=11)
             self.weekend_text.pack(fill="x",padx=4,pady=8)
+            self._build_briefing()
         self.render()
 
     def _build_current(self):
@@ -338,8 +559,12 @@ class SetupLabScreen(tk.Frame):
         button(tools,"Обновить",self._refresh_records).pack(side="left",padx=4)
         self.load_button=button(tools,"Прочитать",self._load_selected)
         self.load_button.pack(side="left")
+        self.analyze_button=button(tools,"Анализ инженера",self._analyze_selected)
+        self.analyze_button.pack(side="left",padx=(4,0))
+        self.records_box.bind("<<ComboboxSelected>>",lambda e:self._render_analysis())
         self.history_status=label(self.body,"",color=MUTED,wraplength=640)
         self.history_status.pack(fill="x",pady=5)
+        self._build_intelligence()
         label(self.body,"Сравнение сетапов · только значения",size=11,bold=True).pack(fill="x",pady=(7,4))
         self.left=ttk.Combobox(self.body,state="readonly")
         self.right=ttk.Combobox(self.body,state="readonly")
@@ -366,8 +591,12 @@ class SetupLabScreen(tk.Frame):
             for child in self.live_history.winfo_children():
                 child.destroy()
             self._live_history_signature=None
+            self._clear_intelligence()
+        elif self.tab=="weekend" and hasattr(self,"briefing_box"):
+            self._refresh_briefing_options()
 
     def _refresh_records(self):
+        self._clear_intelligence()
         try:
             self.record_rows=self.host.records()
             self.records_box.configure(values=[r[2].name for r in self.record_rows])
@@ -386,6 +615,358 @@ class SetupLabScreen(tk.Frame):
         i=self.records_box.current()
         if 0<=i<len(self.record_rows):
             self.host.load(self.record_rows[i])
+
+    def _build_intelligence(self):
+        card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
+        card.pack(fill="x",pady=(4,12))
+        label(card,"Диагностика инженера",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        self.analysis_summary=label(card,"Выберите запись и запустите анализ.",bg=SURFACE,color=MUTED,wraplength=640)
+        self.analysis_summary.pack(fill="x",pady=5)
+        self.analysis_details=tk.Frame(card,bg=SURFACE)
+        self.stint_box=ttk.Combobox(self.analysis_details,state="readonly")
+        self.stint_box.pack(fill="x",pady=3)
+        self.stint_box.bind("<<ComboboxSelected>>",lambda e:self._render_diagnosis())
+        self.diagnosis=label(self.analysis_details,"",bg=SURFACE,wraplength=680)
+        self.diagnosis.pack(fill="x",pady=5)
+        self._build_garage()
+        label(self.analysis_details,"Контролируемое сравнение A/B",bg=SURFACE,bold=True,size=11).pack(fill="x",pady=(8,2))
+        label(self.analysis_details,"В обеих сериях берутся первые N чистых кругов, не лучшие по времени.",bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x")
+        label(self.analysis_details,"Запись для серии B",bg=SURFACE).pack(fill="x",pady=(4,0))
+        self.variant_box=ttk.Combobox(self.analysis_details,state="readonly")
+        self.variant_box.pack(fill="x",pady=2)
+        self.variant_box.bind("<<ComboboxSelected>>",lambda e:self._variant_changed())
+        self.variant_button=button(self.analysis_details,"Анализ записи B",self._analyze_variant)
+        self.variant_button.pack(anchor="w",pady=2)
+        self.variant_status=label(self.analysis_details,"",bg=SURFACE,color=MUTED,wraplength=640)
+        self.variant_status.pack(fill="x")
+        self.cross_confirmed=tk.BooleanVar(value=False)
+        self.cross_checkbox=tk.Checkbutton(self.analysis_details,variable=self.cross_confirmed,
+            text="Подтверждаю: запись A была раньше B, это один уик-энд и сопоставимые условия.",
+            command=self._clear_ab_result,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
+            activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620)
+        self.cross_checkbox.pack(fill="x")
+        self.variant_rows=()
+        self.variant_signature=None
+        self.variant_report=None
+        self.ab_left=ttk.Combobox(self.analysis_details,state="readonly")
+        self.ab_right=ttk.Combobox(self.analysis_details,state="readonly")
+        for name,combo in (("A · базовая серия",self.ab_left),("B · тестовая серия",self.ab_right)):
+            label(self.analysis_details,name,bg=SURFACE).pack(fill="x",pady=(4,0))
+            combo.pack(fill="x",pady=2)
+            combo.bind("<<ComboboxSelected>>",lambda e:self._clear_ab_result())
+        fields=tk.Frame(self.analysis_details,bg=SURFACE)
+        fields.pack(fill="x",pady=4)
+        label(fields,"Кругов",bg=SURFACE).pack(side="left")
+        self.ab_count=ttk.Combobox(fields,state="readonly",values=tuple(range(3,9)),width=3)
+        self.ab_count.set("3")
+        self.ab_count.pack(side="left",padx=(4,12))
+        self.ab_count.bind("<<ComboboxSelected>>",lambda e:self._clear_ab_result())
+        label(fields,"Цель",bg=SURFACE).pack(side="left")
+        self.ab_goal=ttk.Combobox(fields,state="readonly",values=("Баланс","Темп","Стабильность","Износ"),width=15)
+        self.ab_goal.current(0)
+        self.ab_goal.pack(side="left",padx=4)
+        self.ab_goal.bind("<<ComboboxSelected>>",lambda e:self._clear_ab_result())
+        label(self.analysis_details,"Ревизия машины (ваше обозначение)",bg=SURFACE).pack(fill="x")
+        self.ab_revision_var=tk.StringVar()
+        self.ab_revision_var.trace_add("write",lambda *_:self._clear_ab_result())
+        ttk.Entry(self.analysis_details,textvariable=self.ab_revision_var).pack(fill="x",pady=3)
+        self.ab_confirmed=tk.BooleanVar(value=False)
+        tk.Checkbutton(self.analysis_details,variable=self.ab_confirmed,
+            text="Подтверждаю одинаковую машину/улучшения, физику, сцепление, режимы ERS/DRS, помощники и отсутствие слипстрима/помех.",
+            command=self._clear_ab_result,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
+            activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620).pack(fill="x")
+        actions=tk.Frame(self.analysis_details,bg=SURFACE)
+        actions.pack(fill="x",pady=5)
+        button(actions,"Сравнить серии",self._compare_ab).pack(side="left")
+        self.ab_save=button(actions,"Сохранить эксперимент",self._save_ab)
+        self.ab_save.pack(side="left",padx=4)
+        self.ab_save.configure(state="disabled")
+        self.ab_result=label(self.analysis_details,"",bg=SURFACE,wraplength=680)
+        self.ab_result.pack(fill="x",pady=5)
+        label(self.analysis_details,"Сохранённые эксперименты",bg=SURFACE,bold=True).pack(fill="x",pady=(8,2))
+        self.saved_box=ttk.Combobox(self.analysis_details,state="readonly")
+        self.saved_box.pack(fill="x",pady=3)
+        saved_actions=tk.Frame(self.analysis_details,bg=SURFACE)
+        saved_actions.pack(fill="x",pady=3)
+        button(saved_actions,"Пересчитать",self._recompute_ab).pack(side="left")
+        button(saved_actions,"Удалить",self._delete_ab).pack(side="left",padx=4)
+        self.saved_status=label(self.analysis_details,"",bg=SURFACE,color=MUTED,wraplength=640)
+        self.saved_status.pack(fill="x",pady=3)
+        self.saved_rows=()
+        self.ab_current=None
+        self.analysis_signature=None
+        self.analysis_report=None
+
+    def _build_garage(self):
+        self.garage=tk.Frame(self.analysis_details,bg=SURFACE)
+        label(self.garage,"Проверка настройки в игровом гараже",bg=SURFACE,bold=True).pack(fill="x")
+        self.garage_choice=ttk.Combobox(self.garage,state="readonly")
+        self.garage_choice.pack(fill="x",pady=3)
+        self.garage_choice.bind("<<ComboboxSelected>>",lambda e:self._reset_garage_confirmation())
+        self.garage_options=()
+        label(self.garage,"Укажите фактические доступные значения из меню игры.",bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x")
+        fields=tk.Frame(self.garage,bg=SURFACE)
+        fields.pack(fill="x",pady=3)
+        self.garage_vars=[]
+        for name in ("Мин.","Макс.","Шаг","Ревизия машины"):
+            label(fields,name,bg=SURFACE).pack(side="left",padx=(0,3))
+            var=tk.StringVar()
+            var.trace_add("write",lambda *_:self._reset_garage_confirmation())
+            ttk.Entry(fields,textvariable=var,width=7 if name!="Ревизия машины" else 14).pack(side="left",padx=(0,6))
+            self.garage_vars.append(var)
+        self.garage_confirm=tk.BooleanVar(value=False)
+        tk.Checkbutton(self.garage,variable=self.garage_confirm,text="Подтверждаю: параметр доступен сейчас в меню, машина и условия сопоставимы.",
+            bg=SURFACE,fg=TEXT,activebackground=SURFACE,activeforeground=TEXT,selectcolor=BG,
+            anchor="w",justify="left",wraplength=620).pack(fill="x")
+        button(self.garage,"Проверить и передать инженеру",self._send_garage).pack(anchor="w",pady=3)
+        self.garage_status=label(self.garage,"",bg=SURFACE,color=MUTED,wraplength=640)
+        self.garage_status.pack(fill="x",pady=3)
+
+    def _reset_garage_confirmation(self):
+        if hasattr(self.host,"invalidate_setup"):
+            self.host.invalidate_setup()
+        if hasattr(self,"garage_confirm"):
+            self.garage_confirm.set(False)
+        if hasattr(self,"garage_status") and self.garage_status.winfo_exists():
+            self.garage_status.configure(text="")
+
+    def _render_garage(self,stint):
+        self._reset_garage_confirmation()
+        self.garage_options=tuple((i,h.parameter) for i,d in enumerate(stint.report.diagnoses)
+            for h in d.possible_tests if candidate_from_stint(stint,i,h.parameter) is not None)
+        self.garage_choice.configure(values=[f"{stint.report.diagnoses[i].title} · {PARAMETERS[p][0]}"
+                                             for i,p in self.garage_options])
+        if self.garage_options:
+            self.garage_choice.current(0)
+            self.garage.pack(fill="x",after=self.diagnosis,pady=5)
+        else:
+            self.garage.pack_forget()
+        for var in self.garage_vars:
+            var.set("")
+
+    def _send_garage(self):
+        report=self.analysis_report
+        index=self.garage_choice.current()
+        if report is None or not 0<=index<len(self.garage_options):
+            return
+        d,p=self.garage_options[index]
+        lo,hi,step,revision=(v.get().strip().replace(",",".") for v in self.garage_vars)
+        confirmed=self.garage_confirm.get()
+        self.garage_confirm.set(False)
+        try:
+            proposal=self.host.recommend_setup(report,self.stint_box.current(),d,p,minimum=lo,
+                maximum=hi,step=step,revision=revision,menu_available=confirmed,comparable=confirmed)
+        except (ValueError,TypeError,RuntimeError):
+            proposal=None
+        if proposal is None:
+            self.garage_status.configure(text="Не передано: проверьте актуальный сетап, практику, подтверждение меню, пределы и шаг. Нужна свежая телеметрия неподвижной машины.")
+        else:
+            self.garage_status.configure(text=f"Передано в LIVE ANALYTICS на момент проверки: "
+                f"{PARAMETERS[p][0]} {format_value(p,proposal.before)} → {format_value(p,proposal.after)}. "
+                "Гипотеза для следующей серии, не автоматическое изменение.")
+
+    def _clear_ab_result(self):
+        self.ab_current=None
+        if hasattr(self,"ab_result") and self.ab_result.winfo_exists():
+            self.ab_result.configure(text="")
+        if hasattr(self,"ab_save") and self.ab_save.winfo_exists():
+            self.ab_save.configure(state="disabled")
+
+    def _refresh_saved(self):
+        self.saved_rows=()
+        self.saved_box.configure(values=())
+        self.saved_box.set("")
+        try:
+            self.saved_rows=self.host.saved_experiments()
+            labels=[]
+            for i,(_,r,_) in enumerate(self.saved_rows,1):
+                labels.append(f"№{i} · A: {r.baseline[0].lap}–{r.baseline[-1].lap} · "
+                              f"B: {r.variant[0].lap}–{r.variant[-1].lap} · {r.context.car_revision}"
+                              + (" · 2 записи" if r.baseline[0].recording_id!=r.variant[0].recording_id else ""))
+            self.saved_box.configure(values=labels)
+            if labels:
+                self.saved_box.current(0)
+            self.saved_status.configure(text="Выберите эксперимент для повторного расчёта." if labels
+                                        else "Нет экспериментов для загруженных записей.")
+        except Exception:
+            self.saved_status.configure(text="Сохранённые эксперименты недоступны.")
+
+    def _save_ab(self):
+        if self.ab_current is None:
+            return
+        try:
+            self.host.save_experiment(self.ab_current)
+            self._refresh_saved()
+            self.saved_status.configure(text="Эксперимент сохранён в профиле.")
+        except Exception:
+            self.saved_status.configure(text="Не удалось сохранить: запись или условия не подтверждены.")
+
+    def _recompute_ab(self):
+        i=self.saved_box.current()
+        self._clear_ab_result()
+        if not 0<=i<len(self.saved_rows):
+            return
+        try:
+            result=self.host.recompute_experiment(self.saved_rows[i][1])
+            self.ab_result.configure(text=result_text(result))
+            self.saved_status.configure(text="Результат пересчитан по проверенным записям.")
+        except Exception:
+            self.saved_status.configure(text="Исходные круги или запись недоступны.")
+
+    def _delete_ab(self):
+        i=self.saved_box.current()
+        if not 0<=i<len(self.saved_rows):
+            return
+        try:
+            self.host.delete_experiment(self.saved_rows[i][0])
+            self._clear_ab_result()
+            self._refresh_saved()
+        except Exception:
+            self.saved_status.configure(text="Не удалось удалить эксперимент.")
+
+
+    def _clear_intelligence(self):
+        self.host.variant_analysis=None
+        if getattr(self.host,"pending_mode",None)=="variant" and self.host.cancelled:
+            self.host.cancelled.set()
+        self.analysis_report=None
+        self.analysis_signature=None
+        self.variant_report=None
+        self.variant_signature=None
+        self.variant_rows=()
+        self.variant_box.configure(values=())
+        self.variant_box.set("")
+        self.cross_confirmed.set(False)
+        self.analysis_details.pack_forget()
+        self._reset_garage_confirmation()
+        self.garage.pack_forget()
+        self.analysis_summary.configure(text="Выберите запись и запустите анализ.")
+        self.ab_confirmed.set(False)
+        self.ab_revision_var.set("")
+        self._clear_ab_result()
+        self.saved_rows=()
+        self.saved_box.configure(values=())
+        self.saved_box.set("")
+        self.saved_status.configure(text="")
+
+    def _analyze_selected(self):
+        i=self.records_box.current()
+        if 0<=i<len(self.record_rows):
+            self._clear_intelligence()
+            self.host.analyze(self.record_rows[i])
+
+    def _render_analysis(self):
+        i=self.records_box.current()
+        selected=self.record_rows[i] if 0<=i<len(self.record_rows) else None
+        loaded=self.host.verified_analysis()
+        if loaded is None or selected is None or loaded[0]!=selected:
+            if self.analysis_report is not None:
+                self._clear_intelligence()
+            return
+        _,report=loaded
+        sig=(selected,id(report))
+        if self.analysis_signature==sig:
+            if report.stints:
+                self._render_variant()
+            return
+        self._clear_intelligence()
+        self.analysis_signature=sig
+        self.analysis_report=report
+        self.analysis_summary.configure(text=f"Завершённых кругов: {report.completed_laps} · "
+            f"чистых для анализа: {report.clean_laps} · серий: {len(report.stints)}."
+            + (" Недостаточно подтверждённых кругов практики." if not report.stints else "")
+            + (f" Ещё серий вне лимита: {report.omitted_stints}." if report.omitted_stints else ""))
+        if not report.stints:
+            labels={"practice_context_unknown":"не практика или неизвестный контекст",
+                "traffic_or_unknown":"трафик не подтверждён", "caution_or_unknown":"флаги/режим безопасности",
+                "partial_start":"неполный круг", "setup_changed":"изменение сетапа",
+                "tyre_or_fuel_unknown":"неполные данные шин/топлива",
+                "coverage":"недостаточное покрытие телеметрией"}
+            reasons=[f"{labels[k]}: {n}" for k,n in report.exclusions if k in labels][:4]
+            if reasons:
+                self.analysis_summary.configure(text=self.analysis_summary.cget("text")+
+                    "\nОсновные причины исключения: "+"; ".join(reasons)+".")
+            return
+        self.analysis_details.pack(fill="x")
+        names=[stint.title for stint in report.stints]
+        for combo in (self.stint_box,self.ab_left,self.ab_right):
+            combo.configure(values=names)
+        self.stint_box.current(0)
+        self.ab_left.current(0)
+        self.ab_right.current(1 if len(names)>1 else 0)
+        self._render_diagnosis()
+        self.variant_rows=(selected,)+tuple(r for r in self.record_rows if r!=selected)
+        self.variant_box.configure(values=["Та же запись"]+[r[2].name for r in self.variant_rows[1:]])
+        self.variant_box.current(0)
+        self._render_variant()
+
+    def _variant_changed(self):
+        self.host.variant_analysis=None
+        self.host.invalidate_setup()
+        if self.host.pending_mode=="variant" and self.host.cancelled:
+            self.host.cancelled.set()
+        self.variant_signature=None
+        self._render_variant()
+
+    def _analyze_variant(self):
+        i=self.variant_box.current()
+        if 0<i<len(self.variant_rows):
+            self.host.analyze(self.variant_rows[i],variant=True)
+            self.variant_signature=None
+            self._render_variant()
+
+    def _render_variant(self):
+        i=self.variant_box.current()
+        checked=self.host.verified_analysis(variant=True) if 0<i<len(self.variant_rows) else None
+        report=self.analysis_report if i==0 else (
+            checked[1] if checked and 0<i<len(self.variant_rows) and checked[0]==self.variant_rows[i] else None)
+        busy=self.host.future is not None
+        self.variant_button.configure(state="normal" if i>0 and not busy else "disabled")
+        self.cross_checkbox.configure(state="normal" if i>0 else "disabled")
+        sig=(i,id(report))
+        if sig==self.variant_signature:
+            return
+        self.variant_signature=sig
+        self.variant_report=report
+        self.cross_confirmed.set(False)
+        self.ab_confirmed.set(False)
+        self._clear_ab_result()
+        names=[v.title for v in report.stints] if report else []
+        self.ab_right.configure(values=names)
+        if names:
+            self.ab_right.current(1 if i==0 and len(names)>1 else 0)
+        else:
+            self.ab_right.set("")
+        self.variant_status.configure(text=("Серия B из той же записи." if i==0 else
+            f"Запись B: {report.clean_laps} чистых кругов, {len(names)} серий." if report else
+            "Запустите анализ записи B; до его завершения сравнение недоступно."))
+        self._refresh_saved()
+
+    def _render_diagnosis(self):
+        report=self.analysis_report
+        i=self.stint_box.current()
+        if report is not None and 0<=i<len(report.stints):
+            self.diagnosis.configure(text=diagnosis_text(report.stints[i]))
+            self._render_garage(report.stints[i])
+
+    def _compare_ab(self):
+        self._render_analysis()
+        self._clear_ab_result()
+        report=self.analysis_report
+        if report is None or self.variant_report is None:
+            return
+        goals=("balanced","pace","consistency","tyre_life")
+        try:
+            result=compare_stints(report,self.ab_left.current(),self.ab_right.current(),
+                count=int(self.ab_count.get()),car_revision=self.ab_revision_var.get(),
+                objective=goals[self.ab_goal.current()],confirmed=self.ab_confirmed.get(),
+                variant_report=self.variant_report,cross_confirmed=self.cross_confirmed.get())
+            self.ab_result.configure(text=result_text(result))
+            if result.status in ("descriptive","tradeoff"):
+                self.ab_current=result
+                self.ab_save.configure(state="normal")
+        except (ValueError,IndexError):
+            self.ab_result.configure(text="Выберите две разные серии и число кругов от 3 до 8.")
 
     def _refresh_options(self,loaded=None):
         # Distinct value sets, not distinct observation times. Keep the
@@ -434,6 +1015,73 @@ class SetupLabScreen(tk.Frame):
             text.append("Есть граница очищенной хронологии")
         self.compare.configure(text="\n".join(text))
 
+    def _build_briefing(self):
+        card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
+        card.pack(fill="x",pady=(4,12))
+        label(card,"Предквалификационный брифинг",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        label(card,"Сначала проанализируйте записи практики во вкладке «История». Для A/B сохраните проверенный эксперимент.",
+              bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x",pady=4)
+        self.briefing_box=ttk.Combobox(card,state="readonly")
+        self.briefing_box.pack(fill="x",pady=3)
+        self.briefing_box.bind("<<ComboboxSelected>>",lambda e:self._briefing_selection())
+        self.briefing_revision=tk.BooleanVar(value=False)
+        self.briefing_check=tk.Checkbutton(card,variable=self.briefing_revision,
+            text="Подтверждаю актуальность ревизии машины из выбранного эксперимента.",
+            command=self._clear_briefing,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
+            activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620)
+        self.briefing_check.pack(fill="x")
+        actions=tk.Frame(card,bg=SURFACE)
+        actions.pack(fill="x",pady=4)
+        button(actions,"Обновить эксперименты",self._refresh_briefing_options).pack(side="left")
+        button(actions,"Сформировать брифинг",self._generate_briefing).pack(side="left",padx=4)
+        self.briefing_text=label(card,"",bg=SURFACE,wraplength=680)
+        self.briefing_text.pack(fill="x",pady=5)
+        self.briefing_token=None
+        self._refresh_briefing_options()
+
+    def _clear_briefing(self):
+        self.briefing_token=None
+        self.briefing_text.configure(text="Сформируйте брифинг по актуальным данным.")
+
+    def _briefing_selection(self):
+        self.briefing_revision.set(False)
+        self.briefing_check.configure(state="normal" if self.briefing_box.current()>0 else "disabled")
+        self._clear_briefing()
+
+    def _refresh_briefing_options(self):
+        try:
+            self.briefing_rows=self.host.saved_experiments()
+        except Exception:
+            self.briefing_rows=()
+        names=["Только сводка практики"]
+        for i,(_,r,_) in enumerate(self.briefing_rows,1):
+            names.append(f"Эксперимент №{i} · A {r.baseline[0].lap}–{r.baseline[-1].lap} / B {r.variant[0].lap}–{r.variant[-1].lap} · {r.context.car_revision}")
+        self.briefing_box.configure(values=names)
+        self.briefing_box.current(0)
+        self._briefing_selection()
+
+    def _generate_briefing(self):
+        self._clear_briefing()
+        try:
+            i=self.briefing_box.current()
+            recipe=None if i==0 else self.briefing_rows[i-1][1]
+            if i<0:
+                return
+            # A removed or changed recipe must not remain actionable.
+            if recipe is not None and not any(r==recipe for _,r,_ in self.host.saved_experiments()):
+                raise ValueError("Experiment unavailable")
+            brief,token=self.host.qualifying_briefing(recipe,revision_confirmed=self.briefing_revision.get())
+            self.briefing_token=token
+            self.briefing_text.configure(text=brief.text)
+        except Exception:
+            self.briefing_text.configure(text="Брифинг недоступен: исходные записи или LIVE-контекст не подтверждены.")
+
+    def _validate_briefing(self):
+        if self.briefing_token is not None and self.host.briefing_inputs()[2]!=self.briefing_token:
+            self._clear_briefing()
+            self.briefing_revision.set(False)
+            self.briefing_text.configure(text="Контекст или исходная запись изменились. Сформируйте брифинг заново.")
+
     def _render_schedule(self,view):
         schedule=view.context.get("schedule",()) if view else ()
         stage=view.context.get("session_type") if view else None
@@ -461,6 +1109,8 @@ class SetupLabScreen(tk.Frame):
         v=m.view
         status,data=m.current()
         self._render_schedule(v)
+        if self.tab=="weekend":
+            self._validate_briefing()
         sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,
              status=="live" and time.monotonic()<m.highlight_until,
              v.stage if v else None,v.parc_status if v else None,
@@ -502,7 +1152,10 @@ class SetupLabScreen(tk.Frame):
                     desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходный сетап"
                     label(card,desc,bg=SURFACE,wraplength=600).pack(fill="x",pady=(3,0))
             self.history_status.configure(text=self.host.message)
-            self.load_button.configure(state="disabled" if self.host.future is not None or not self.record_rows else "normal")
+            state="disabled" if self.host.future is not None or not self.record_rows else "normal"
+            self.load_button.configure(state=state)
+            self.analyze_button.configure(state=state)
+            self._render_analysis()
             loaded=self.host.verified_loaded()
             sig=(tuple((r[0],id(h)) for r,h in loaded),m.owner,m.counter)
             if sig!=self.last_history_signature:
@@ -537,3 +1190,5 @@ class SetupLabScreen(tk.Frame):
         self.host.collect()
         self.render()
         self.timer=self.after(500,self._tick)
+
+

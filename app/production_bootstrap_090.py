@@ -147,7 +147,7 @@ def main(argv=None):
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise RuntimeError("LOCALAPPDATA is required for the Windows application")
-    if version in ("0.9.1", "0.9.4") and metadata.get("candidate_only") is True:
+    if version in ("0.9.1", "0.9.4", "0.9.5") and metadata.get("candidate_only") is True:
         base = str(Path(base) / ("AI Race Engineer " + version + " QA"))
         # Scope legacy modules before they resolve paths at import time.
         os.environ["LOCALAPPDATA"] = base
@@ -181,12 +181,16 @@ def main(argv=None):
             root.update_idletasks()
             if host.shell.current_section != "live_race" or host.live is not None:
                 raise RuntimeError("Candidate host failed to mount offline LIVE RACE")
-            if version == "0.9.4":
+            if version in ("0.9.4","0.9.5"):
                 host.shell.select("setup_lab")
                 panel=host.setup_lab.panel
                 for tab in ("history","weekend","current"):
                     panel.show(tab)
                     root.update_idletasks()
+                    if version=="0.9.5" and tab=="weekend":
+                        panel._generate_briefing()
+                        if "подтверждённом LIVE" not in panel.briefing_text.cget("text"):
+                            raise RuntimeError("SETUP LAB offline briefing guard failed")
                 if len(panel.values)!=20:
                     raise RuntimeError("SETUP LAB frozen view incomplete")
                 print("ARE_094_FROZEN_SETUP_LAB_OK")
@@ -270,3 +274,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

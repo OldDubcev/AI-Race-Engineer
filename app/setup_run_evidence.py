@@ -1,0 +1,422 @@
+"""0.9.5 A: bounded, non-causal lap evidence from authorized clean Replay.
+
+Consumes Data Core measurements; no database, receiver, UI, ML or garage writes.
+Distance bins avoid bias from packet rate. Missing evidence fails closed.
+"""
+from dataclasses import dataclass
+import math
+from statistics import median
+
+from setup_telemetry import configuration_id
+from setup_wheel_rotation import RotationDetector, WheelFrame
+
+BIN_METRES = 50
+MAX_LAPS = 256
+# Game-clock age, not wall clock. Slow session/setup packets have their own
+# cadence. These limits are conservative engineering hypotheses, not physics.
+TTL = {0: .25, 1: 2.0, 2: .25, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
+MIN_COVERAGE = .85
+RUN_CHANNELS = {
+    0: ("g_lateral","g_longitudinal","g_vertical"),
+    1: ("weather","safety_car"),
+    2: ("lap","lap_distance","lastlap","lap_invalid","pit_status","driver_status",
+        "gap_ahead","gap_behind"),
+    6: ("speed","throttle","brake","steer") +
+       tuple("tyre_"+kind+"_"+w for kind in ("surface_temp","inner_temp")
+                for w in ("rl","rr","fl","fr")),
+    7: ("compound","fuel","age"),
+    10: ("damage_max","tyre_wear_max") + tuple("tyre_wear_"+w for w in ("rl","rr","fl","fr")),
+    13: ("wheel_slip_ratio_rl","wheel_slip_ratio_rr") +
+        tuple("wheel_speed_"+w for w in ("rl","rr","fl","fr")),
+}
+
+
+@dataclass(frozen=True)
+class DistanceSample:
+    bin_index: int
+    sequence: int
+    speed_kph: float
+    throttle: float
+    brake: float
+    steer: float
+    rear_slip_wire: tuple | None
+    distance_m: float | None = None
+    game_seconds: float | None = None
+    control_sequence: int | None = None
+    lateral_g: float | None = None
+    longitudinal_g: float | None = None
+    g_sequence: int | None = None
+    motion_sequence: int | None = None
+    vertical_g: float | None = None
+    tyre_surface_c: tuple | None = None
+    tyre_inner_c: tuple | None = None
+    tyre_wear_pct: tuple | None = None
+    damage_sequence: int | None = None
+
+
+@dataclass(frozen=True)
+class LapConditions:
+    """Additional A/B observations; absent fields never imply equal conditions."""
+    setup_values: tuple
+    team_id: int
+    environment: tuple
+    track_length_m: int
+    wear_start: tuple
+    wear_end: tuple | None
+    fuel_end: float | None
+    start_sources: tuple
+    end_sources: tuple
+    temperature_range: tuple
+    auxiliary_setup: tuple
+
+
+@dataclass(frozen=True)
+class LapEvidence:
+    recording_id: str
+    profile_id: str
+    session_uid: str
+    player_index: int
+    start_sequence: int
+    end_sequence: int
+    lap: int
+    lap_time_ms: int | None
+    setup_id: str | None
+    context: tuple | None
+    weather: int | None
+    compound: int | None
+    fuel_start_kg: float | None
+    tyre_age_start: int | None
+    wear_start_percent: float | None
+    coverage: float
+    samples: tuple[DistanceSample, ...]
+    exclusions: tuple[str, ...]
+    rotation_episodes: tuple = ()
+    conditions: LapConditions | None = None
+
+    @property
+    def eligible(self):
+        """Only ready for subsequent matching, NOT proof of comparable runs."""
+        return not self.exclusions
+
+
+class RunEvidenceCollector:
+    """Streaming owner-bound collector, accepts consecutive clean batches.
+
+    Construct per authorized reader. A discontinuity drops the open lap;
+    no completed lap or setup is synthesized at a seam or end of stream.
+    """
+    def __init__(self, *, profile_id, recording_id, session_uid, player_index):
+        if (not all(isinstance(x, str) and x.strip() for x in
+                    (profile_id, recording_id, session_uid))
+                or type(player_index) is not int or not 0 <= player_index < 24):
+            raise ValueError("Invalid evidence owner")
+        self.owner = (profile_id, recording_id, session_uid, player_index)
+        self.previous = None
+        self.cache = {}
+        self.context = None
+        self.length = None
+        self.setup_id = None
+        self.setup_values = self.environment = self.team_id = self.team_sequence = None
+        self.auxiliary_setup = None
+        self.current = None
+        self.laps = []
+        self.rotation = RotationDetector()
+
+    def _reset(self):
+        self.cache.clear()
+        self.rotation.reset()
+        self.context = self.length = self.setup_id = self.current = None
+        self.setup_values = self.environment = self.team_id = self.team_sequence = None
+        self.auxiliary_setup = None
+
+    def _get(self, kind, clock):
+        entry = self.cache.get(kind)
+        if entry is None or not 0 <= clock - entry[0] <= TTL[kind]:
+            return {}
+        return entry[1]
+
+    def _new_lap(self, lap, row, distance, *, observed_boundary):
+        self.rotation.reset()
+        self.current = dict(lap=lap, start=row.sequence, distance=distance,
+                            setup=None, context=self.context, length=self.length,
+                            weather=None, compound=None, fuel=None, age=None,
+                            wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
+                            ab_initialized=False)
+        if not observed_boundary or not -20 <= distance <= 100:
+            self.current["reasons"].add("partial_start")
+
+    @staticmethod
+    def _wheels(damage):
+        values = tuple(damage.get("tyre_wear_"+w) for w in ("rl","rr","fl","fr"))
+        return values if all(v is not None and 0 <= v <= 100 for v in values) else None
+
+    def _sources(self):
+        return tuple(self.cache[k][2] for k in (1,5,7,10)) + (self.team_sequence,)
+
+    def _ab_sample(self, c, now, setup, status, damage):
+        env = self.environment if self._get(1,now) else None
+        wear = self._wheels(damage)
+        valid = (env is not None and len(env)==4 and
+                 all(v is not None for v in env) and -25 <= env[0] <= 85
+                 and -25 <= env[1] <= 65 and env[2] in (0,1) and env[3] in range(4)
+                 and self.team_id is not None and setup is not None and
+                 self.setup_values is not None and self.auxiliary_setup is not None
+                 and wear is not None and status.get("fuel") is not None)
+        if not c["ab_initialized"]:
+            c["ab_initialized"] = True
+            if valid:
+                c["ab"] = dict(values=self.setup_values, team=self.team_id, env=env,
+                               wear=wear, sources=self._sources(), aux=self.auxiliary_setup,
+                               temps=[env[0],env[0],env[1],env[1]], fuel=status["fuel"])
+        a = c["ab"]
+        if (not valid or a is None or a["team"] != self.team_id
+                or a["values"] != self.setup_values or a["aux"] != self.auxiliary_setup
+                or a["env"][2:] != env[2:] or status["fuel"] > a["fuel"]+.1
+                or any(v < w-.1 for v,w in zip(wear,a["wear"]))):
+            c["ab_invalid"] = True
+        else:
+            t=a["temps"]
+            t[:]=[min(t[0],env[0]),max(t[1],env[0]),min(t[2],env[1]),max(t[3],env[1])]
+
+    def _finish(self, row, lastlap):
+        c = self.current
+        if c is None:
+            return
+        reasons = c["reasons"]
+        if c["length"] is None or c["distance"] < c["length"] - 150:
+            reasons.add("partial_finish")
+        coverage = (min(1., len(c["bins"]) / math.ceil(c["length"] / BIN_METRES))
+                    if c["length"] else 0.)
+        if coverage < MIN_COVERAGE:
+            reasons.add("coverage")
+        if type(lastlap) not in (int, float) or not 30000 <= lastlap <= 600000:
+            lastlap = None
+            reasons.add("lap_time")
+        if len(self.laps) >= MAX_LAPS:
+            raise ValueError("Evidence lap limit exceeded")
+        a=c["ab"]
+        conditions=None
+        if a is not None and not c["ab_invalid"]:
+            status=self._get(7,row.game_seconds)
+            damage=self._get(10,row.game_seconds)
+            self._ab_sample(c,row.game_seconds,self.setup_id if (5 in self.cache and 0 <= row.game_seconds-self.cache[5][0] <= TTL[5])
+                            else None,status,damage)
+            if not c["ab_invalid"]:
+                conditions=LapConditions(a["values"],a["team"],a["env"],c["length"],
+                    a["wear"],self._wheels(damage),status.get("fuel"),a["sources"],
+                    self._sources(),tuple(a["temps"]),a["aux"])
+        self.laps.append(LapEvidence(
+            self.owner[1], self.owner[0], self.owner[2], self.owner[3],
+            c["start"], row.sequence, c["lap"], int(lastlap) if lastlap else None,
+            c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
+            c["age"], c["wear"], coverage,
+            tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
+            tuple(c["rotations"]),conditions))
+
+    def feed(self, rows):
+        for row in rows:
+            if (row.profile_id, row.recording_id, row.session_uid, row.player_index) != self.owner:
+                self._reset()
+                raise ValueError("Evidence owner mismatch")
+            if (type(row.sequence) is not int or row.sequence < 1
+                    or not math.isfinite(row.game_seconds) or row.game_seconds < 0):
+                self._reset()
+                raise ValueError("Invalid evidence chronology")
+            now = row.game_seconds
+            if self.previous:
+                seq, clock = self.previous
+                if row.sequence <= seq:
+                    self._reset()
+                    raise ValueError("Out-of-order evidence")
+                if row.sequence != seq + 1 or now < clock or now - clock > 1:
+                    self._reset()
+            if row.break_before:
+                self._reset()
+            self.previous = (row.sequence, now)
+            facts = {}
+            for f in row.facts:
+                if (f.source != "REPLAY" or f.profile_key != self.owner[0]
+                        or f.session_key != self.owner[2] or f.observed_at != now
+                        or f.provenance != f"clean-raw:{self.owner[1]}:{row.sequence}"
+                        or not math.isfinite(f.value)):
+                    self._reset()
+                    raise ValueError("Unverified evidence fact")
+                facts[f.channel] = f.value
+            kind = row.packet_id
+            if kind in TTL:
+                self.cache[kind] = (now, facts, row.sequence)
+            if kind == 1:
+                if (self.context != row.session_context or self.length != row.track_length_m):
+                    # Same UID can be reused across session stages.
+                    self._reset()
+                    self.cache[1] = (now, facts, row.sequence)
+                self.context, self.length = row.session_context, row.track_length_m
+                self.environment = row.environment
+            if kind == 4:
+                if self.current and self.team_id != row.team_id:
+                    self.current["ab_invalid"] = True
+                self.team_id, self.team_sequence = row.team_id, row.sequence
+            if kind == 5:
+                s = row.setup
+                if s is not None and (s.session_uid != self.owner[2] or
+                                      s.player_index != self.owner[3] or s.session_time != now):
+                    self._reset()
+                    raise ValueError("Setup evidence owner mismatch")
+                self.setup_id = configuration_id(s.as_dict()) if s is not None else None
+                self.setup_values = s.values if s is not None else None
+                self.auxiliary_setup = (s.engine_braking_percent,s.ballast) if s is not None else None
+                if self.current and self.current["setup"] != self.setup_id:
+                    self.current["reasons"].add("setup_changed")
+                    self.rotation.reset()
+            if self.current and kind == 1:
+                if facts.get("weather") != self.current["weather"]:
+                    self.current["reasons"].add("weather_changed")
+                if facts.get("safety_car") != 0:
+                    self.current["reasons"].add("caution")
+            if kind==13 and self.current is not None:
+                lapdata=self._get(2,now)
+                controls=self._get(6,now)
+                if (lapdata.get("lap")==self.current["lap"]
+                        and all(k in controls for k in ("speed","throttle","brake","steer"))
+                        and "lap_distance" in lapdata
+                        and now-self.cache[2][0]<=.10 and now-self.cache[6][0]<=.10):
+                    wheel=tuple(facts.get("wheel_speed_"+w) for w in ("rl","rr","fl","fr"))
+                    # Event detector uses observed high-rate Motion Ex, not
+                    # the 50 m samples. Missing fresh inputs reset it.
+                    events=self.rotation.feed(WheelFrame(now,row.sequence,self.cache[2][2],
+                        self.cache[6][2],lapdata["lap_distance"],controls["speed"],
+                        controls["throttle"],controls["brake"],controls["steer"],wheel))
+                    for event in events:
+                        if len(self.current["rotations"])<128:
+                            self.current["rotations"].append(event)
+                        else:
+                            self.current["reasons"].add("rotation_event_limit")
+                else:
+                    self.rotation.reset()
+            if kind != 2:
+                continue
+            lap, distance = facts.get("lap"), facts.get("lap_distance")
+            if (lap is None or lap != int(lap) or not 1 <= lap <= 255
+                    or distance is None or not -100 <= distance <= 30000):
+                self.current = None
+                self.rotation.reset()
+                continue
+            lap = int(lap)
+            if self.current is None:
+                self._new_lap(lap, row, distance, observed_boundary=False)
+            elif lap != self.current["lap"]:
+                consecutive = lap == self.current["lap"] + 1
+                if consecutive and -20 <= distance <= 100:
+                    self._finish(row, facts.get("lastlap"))
+                self._new_lap(lap, row, distance, observed_boundary=consecutive)
+            c = self.current
+            r = c["reasons"]
+            if distance < c["distance"] - 20:
+                r.add("distance_regression")
+            if distance > c["distance"] + 150:
+                r.add("distance_gap")
+            c["distance"] = max(distance, c["distance"])
+            context = self._get(1, now)
+            status = self._get(7, now)
+            damage = self._get(10, now)
+            control = self._get(6, now)
+            motion = self._get(13, now)
+            g_force = self._get(0, now)
+            setup = self.setup_id if 5 in self.cache and 0 <= now-self.cache[5][0] <= TTL[5] else None
+            if not c["bins"] and c["setup"] is None:
+                c["setup"], c["weather"] = setup, context.get("weather")
+                c["compound"], c["fuel"], c["age"], c["wear"] = (
+                    status.get("compound"), status.get("fuel"), status.get("age"),
+                    damage.get("tyre_wear_max"))
+            self._ab_sample(c,now,setup,status,damage)
+            if setup is None or setup != c["setup"]:
+                r.add("setup_missing_or_changed")
+            if (self.context is None or len(self.context) != 13
+                    or self.context[9] not in (1,2,3,4)
+                    or self.context[11] != 0 or self.length is None):
+                r.add("practice_context_unknown")
+            if context.get("safety_car") != 0:
+                r.add("caution_or_unknown")
+            if context.get("weather") is None or context.get("weather") != c["weather"]:
+                r.add("weather_missing_or_changed")
+            if facts.get("lap_invalid") != 0:
+                r.add("invalid_or_unknown")
+            if facts.get("pit_status") != 0 or facts.get("driver_status") not in (1,4):
+                r.add("pit_or_non_flying")
+            if (status.get("compound") is None or status.get("compound") != c["compound"]
+                    or any(status.get(k) is None for k in ("fuel","age"))
+                    or c["fuel"] is None or c["age"] is None or c["wear"] is None):
+                r.add("tyre_or_fuel_unknown")
+            if damage.get("damage_max") != 0 or damage.get("tyre_wear_max") is None:
+                r.add("damage_or_unknown")
+            # An absent adjacent gap is not a clear track; even positive gaps
+            # cannot detect every lapped car. A/B must additionally verify traffic.
+            gaps = (facts.get("gap_ahead"), facts.get("gap_behind"))
+            if any(g is None or g < 3 for g in gaps):
+                r.add("traffic_or_unknown")
+            if self.length is None or not 0 <= distance < self.length:
+                continue
+            if not all(k in control for k in ("speed","throttle","brake","steer")):
+                r.add("controls_unknown")
+                continue
+            i = int(distance // BIN_METRES)
+            if i not in c["bins"]:
+                slip = tuple(motion.get("wheel_slip_ratio_"+w) for w in ("rl","rr"))
+                def wheels(data,channel):
+                    values=tuple(data.get(channel+"_"+w) for w in ("rl","rr","fl","fr"))
+                    return values if None not in values else None
+                c["bins"][i] = DistanceSample(i, row.sequence, control["speed"],
+                    control["throttle"], control["brake"], control["steer"],
+                    slip if None not in slip else None, distance, now,
+                    self.cache[6][2], g_force.get("g_lateral"),
+                    g_force.get("g_longitudinal"),
+                    self.cache[0][2] if g_force else None,
+                    self.cache[13][2] if motion else None,
+                    g_force.get("g_vertical"),
+                    wheels(control,"tyre_surface_temp"),wheels(control,"tyre_inner_temp"),
+                    wheels(damage,"tyre_wear"),self.cache[10][2] if damage else None)
+        return tuple(self.laps)
+
+    def finish(self):
+        """Discard the unfinished final lap; no file writes."""
+        self.current = None
+        return tuple(self.laps)
+
+
+def pace_observation(laps):
+    """Descriptive only; keep unqualified laps out and never rank setups."""
+    clean = [lap for lap in laps if lap.eligible]
+    if not clean:
+        return None
+    if len({(x.profile_id,x.recording_id,x.session_uid,x.player_index,x.setup_id,
+             x.context,x.weather,x.compound) for x in clean}) != 1:
+        raise ValueError("Mixed setup or context")
+    return dict(laps=len(clean), best_ms=min(x.lap_time_ms for x in clean),
+                median_ms=median(x.lap_time_ms for x in clean),
+                evidence=tuple((x.start_sequence,x.end_sequence) for x in clean))
+
+
+def read_run_evidence(cursor, index, *, recording_id, session_uid, player_index, progress=None):
+    """Worker-only entry: stream existing authorized clean references in batches.
+
+    The owner must already authorize the recording and validate the index.
+    No direct SQLite access, new index, or changes to the source.
+    """
+    from data_core_replay import MAX_BATCH, read_clean_measurements
+    from replay_stream_090 import ReplayTimelineError090
+
+    if len(index.references) > 2_000_000:
+        raise ReplayTimelineError090("Run evidence scan limit")
+    if index.unresolved_flashback or index.unresolved_restart:
+        raise ReplayTimelineError090("Unresolved run evidence chronology")
+    cursor._authorized()
+    collector = RunEvidenceCollector(profile_id=cursor.profile_id,
+        recording_id=recording_id, session_uid=session_uid, player_index=player_index)
+    for start in range(0,len(index.references),MAX_BATCH):
+        collector.feed(read_clean_measurements(cursor,index,recording_id=recording_id,
+            session_uid=session_uid,player_index=player_index,start=start,
+            fact_channels_by_packet=RUN_CHANNELS))
+        if progress is not None:
+            progress(start,min(start+MAX_BATCH,len(index.references)))
+    cursor._authorized()
+    return collector.finish()

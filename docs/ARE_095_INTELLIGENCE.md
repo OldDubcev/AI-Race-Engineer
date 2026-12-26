@@ -1,0 +1,354 @@
+# ARE 0.9.5 — SETUP LAB Intelligence
+
+Status: development, **not a release**. [Tracking issue #182](https://github.com/OldDubcev/AI-Race-Engineer/issues/182). Current production ARE 0.9.4;
+Launcher 2.0.1 and Ruslan Voice Engine 1.0.0 stay unchanged.
+Scope follows the owner-approved ROADMAP and SETUP_ENGINEERING (SE-3–9).
+ML LAB remains independent, no new runtime dependency.
+
+## Release blocks
+
+- A — evidence core: owned, Flashback-clean runs; exact setup identity,
+  distance alignment, measured coverage and exclusions. Phase classification
+  and real-archive/performance calibration are implemented in A2; practice-specific calibration remains a QA gate.
+- B — explainable diagnosis and engineering knowledge for 20 controls:
+  repeated evidence, plausible alternative causes, tradeoffs, explicit
+  uncertainty. No causal claims from wheel slip in unknown wire units.
+- C — bounded experiments, A/B and profile-scoped results; match confirmed
+  car revision/physics, objective, weather/grip, fuel/compound/age, traffic,
+  damage and lap quality. At least several representative laps per variant;
+  report sample size and uncertainty, not a universal optimum.
+- D — SETUP LAB workflow, practical recommendations and existing LIVE
+  ANALYTICS radio. User-confirmed garage availability/limits and step,
+  generation-bound permissions rechecked before speaking, no radio on flying
+  laps, expiry and deferral. Predicted effects are hypotheses.
+- E — pre-qualifying briefing, integration and single consolidated physical
+  QA, Windows EXE, signed install/rollback. No new full-length test races
+  required just to iterate the evidence core.
+
+## A1 implementation
+
+The existing clean Data Core now exposes exact observed Session context
+and track length only on the relevant packet. RunEvidenceCollector streams
+bounded batches on the existing authorized worker. It records an observed
+lap transition, time, setup content identity, fuel/tyre context, 50 m distance
+bins (one sample/bin, no interpolation), source sequences and explicit
+exclusion codes. Owner mismatch, forged fact provenance, stale channels,
+mixed setup, invalid lap, pit, safety car, damage, ambiguous traffic,
+weather changes, missing context and incomplete coverage fail closed.
+A chronology seam discards the in-progress lap; a final partial lap is not
+invented. Same-UID context changes clear cached setup and evidence state.
+
+Distance/TTL/traffic/coverage thresholds are provisional conservative
+engineering defaults, not verified F1 physics. Adjacent gap absence does not
+establish a clear track; even positive gaps cannot rule out lapped traffic.
+Eligibility is only a prefilter for later matching, not proof of a fair A/B
+test. The descriptive tempo summary does not judge setup effectiveness.
+No recommendations, radio, new persistence, user-facing UI or live hook yet.
+
+Local audit of the owner's existing 2026 race archive: the first 12,000 raw
+packets contain Car Setups (#5), Motion Ex (#13), and the relevant Lap,
+Car Telemetry, Status, Damage and Session packets. This confirms availability
+in that bounded sample only, not completeness/eligibility of the whole race.
+No raw recording or personal telemetry leaves the local workspace.
+Practice-mode evidence/permissions and full real replay runs are still gates.
+
+
+## A2 implementation and local replay calibration
+
+Distance samples carry the actual observed distance and game time plus the
+exact retained control, lateral/longitudinal G and optional Motion Ex source
+sequences (channel-specific freshness). `setup_corner_phases` classifies
+approach braking, turn entry, cornering, turn exit and exit acceleration.
+A measured contiguous run of at least two turning 50 m bins requires both
+steering and lateral load; split on missing/ambiguous measurements, time gaps
+and steering-sign changes. No track corner numbering, inferred apex or
+interpolation. Single-bin/small/ambiguous turns remain unclassified.
+Unknown wire slip is retained as evidence only, not interpreted as a
+percentage or cause. Race observations can calibrate descriptive phase
+detection but keep their exclusions. Only three or more distinct consecutive
+prefilter-passed laps, same configuration/session/context and tight provisional
+fuel/age/wear differences, may produce recurring exact-phase/bin evidence.
+Not A/B efficacy, not permission to recommend a change.
+
+The worker selects only relevant facts using an optional Data Core projection;
+all retained references, ownership, source checks and chronology seams are
+preserved. Other consumers keep the original full fact extraction. Local
+developer-only command: `python ci/replay_setup_095.py path/to/race.sqlite`.
+Explicit local file, read-only, source fingerprint checked, reports aggregate
+counts only. Production must still use its existing profile authorization.
+
+Full replay on the existing owner-provided 2026 race, local development host:
+- 1,216,952 retained packet references; 15 Flashback events processed, no
+  unresolved rewind or restart; 44,900 discarded rewind references and
+  67,250 discarded previous-epoch references.
+- 28 completed lap observations, 2,701 measured distance bins, median coverage
+  100%; all 2,701 bins have sufficient measured input for phase classification.
+- 257 observed phase windows, 1,104 classified bins (130 approach braking,
+  216 entry, 409 cornering, 135 turn exit, 214 exit acceleration). The other
+  bins are not assigned a corner phase, including straights and ambiguity.
+- Zero laps pass the strict practice A/B prefilter (race context and
+  ambiguous/close traffic); no recommendation/efficacy claim.
+- Original source stat unchanged. First end-to-end A1 pass 276.29 s;
+  projected A2 pass 162.92 s (53.84 s index + 109.08 s analysis on the same
+  archive; concurrent workload differed, so these are measured observations
+  not a controlled performance benchmark). No target PC benchmark yet.
+- 26 focused/local regression tests pass; A2 full active CI checks passed.
+  Actual Phase/window accuracy, thresholds and real practice matching still
+  need review on representative footage/FP data. No new full-length race
+  requested. Next: B, cautious diagnosis and engineering rules.
+
+
+## B — engineering diagnosis and knowledge (development)
+
+The qualitative catalogue in `setup_knowledge.py` covers exactly the 20
+Foundation controls (not engine braking, ballast or separate fuel).
+EA's [F1 25 setup guide](https://help.ea.com/en/articles/f1/f1-25/car-setups-guide/)
+supports the broad categories and tradeoffs; individual parameter-direction
+hypotheses are engineering defaults, **not** validated 2026 game slider
+limits or guaranteed effects. No numeric adjustment/garage permission
+is issued in B.
+
+`setup_diagnostics.py` separates descriptive observations (including excluded
+race laps, for local calibration) from hypotheses. Evidence records exact
+source sequences, measured values and distance, lap and exclusion reasons.
+Repeated steering response / loaded steering reversal can raise hypotheses
+of understeer / oversteer but also trajectory, driver inputs or changes of
+direction; throttle lift on exit is not proof of traction loss; brake
+reapplication does not prove lockup; vertical load change does not prove
+kerb contact or bottoming. Temperature and wear differences are measured
+by wheel (RL/RR/FL/FR) with freshness and valid ranges; axle asymmetry
+does not prove overheating, incorrect pressure or excessive degradation.
+No universal ideal thermal target. New wheel facts extend the same fact
+boundary; no second decoder/receiver.
+
+High-rate `setup_wheel_rotation.py` observes relative wheel-speed ratios
+from actual Motion Ex, requiring normal -> sustained anomaly (at least
+3 observations and 80 ms) -> normal on a continuous timeline. Fresh
+control/lap-distance context (<=100 ms in final implementation), bounded
+events per lap, resets on gaps, setup change, lap boundaries and Flashback.
+Braking-relative wheel speed drop and rear-relative rotation excess under
+throttle are candidates for lockup/spin, **not** proof or measured slip
+percentage. Wire units remain unknown, so only ratios within the same
+wheel-speed channels are used. Unresolved/invalid episodes are dropped.
+
+A diagnosis requires the same owner/session/setup/context and at least
+three distinct consecutive prefilter-passed, comparable dry laps; same
+symptom and distance bin recurring on those laps. Race, caution, invalid,
+traffic ambiguity, stale and partial laps cannot create setup hypotheses.
+Adjacent supported bins of one symptom are one region, not multiple
+messages; at most eight returned hypothesis regions, ordered by evidence
+support, with one region per observed family before additional regions, not a fabricated severity. No exact setting, permission, speech
+or game write. Different setups within one recording are evaluated in
+separate stints; ownership mismatch fails closed. C/D will add matched
+A/B outcomes and game-menu permission/step verification before an actionable
+recommendation.
+
+Local full replay B1 (before high-rate extension): 1,216,952 retained
+references, all 15 Flashback resolved, 28 lap observations, 2,701 bins,
+257 phase windows, 1,104 classified bins. Observed 1,158 surface-temperature
+asymmetry bins, 1,313 wear-asymmetry bins, 14 vertical-load changes and one
+exit throttle lift; counts overlap and are not incident or diagnosis counts.
+No eligible practice comparison and therefore zero setup hypotheses.
+Source unchanged; 113.39 s end-to-end on this development host, not benchmark
+on target PC. This is a race record, not evidence of the accuracy of
+the provisional thresholds or of a faulty setup. Actual practice FP
+calibration, 2026 editing limits/steps and controlled A/B still required.
+
+
+Final B full replay (high-rate detector with 100 ms freshness and baseline
+before pedal application/recovery after release): same 28 lap observations,
+2,701 bins, 257 phase windows and same aggregate coarse symptoms as B1;
+zero wheel-rotation episodes passed the strict detector and zero setup
+hypotheses. A separate bounded raw signal audit across five 12,000-packet
+windows included 8,615 Motion Ex packets: all had finite non-negative
+wheel values, 8,504 had four positive values, 111 were all zero. This
+establishes signal availability only; it does **not** establish absence of
+lockup or spin or detector recall. The high-rate rules pass positive/negative
+synthetic fixtures and still need real FP examples/threshold validation.
+Final full pass 130.75 s end-to-end on development host; source stat unchanged.
+47 focused/local regression tests PASS, including original verified facts
+tests; full B PR CI pending. This completes the B implementation, not final
+user acceptance or actionable advice. Next C: controlled A/B experiments,
+profile-owned result provenance and uncertainty.
+
+
+## C — controlled A/B evaluation (development)
+
+`setup_ab_experiment.py` evaluates explicitly selected baseline and variant
+stints, not a search for the best laps. Equal series of 3–8 consecutive
+complete valid practice laps; ordinal pairing; 1–2 exact changed controls;
+same observed game/build/circuit/rules/team/assists and hidden setup
+(engine braking and ballast). Cross-recording comparison requires confirmed
+same car revision, same observed weekend links, non-overlapping laps within
+the same session, and a separate driver confirmation. No online comparison.
+The driver must attest equal car/R&D, physics, grip, relevant driving aids
+and modes (including ERS/DRS), no tow or unobserved traffic, and representative
+driving. UDP cannot prove these conditions. Mixed/missing context fails closed.
+
+Extra metadata is captured on authorized clean Session/Participants/Setup,
+Status and Damage packets, with exact source sequences and fresh measurements.
+No filling across Flashback seams; missing metadata does not invalidate
+existing B observations. Pair gates: dry matching weather/visual compound,
+track/air temperature range <=2 C, start fuel difference <=1 kg, tyre age
+difference <=1 lap, each wheel start wear difference <=2 percentage points.
+These are provisional conservative thresholds, not calibrated game physics.
+No guessing of omitted wheel values or garage state.
+
+Reports include signed median paired lap-time difference B-A, all paired
+deltas, MAD and a practical noise floor max(150 ms, 2*MAD of each stint
+and of paired differences), at least 75% sign agreement. Consistency
+comparison requires >=5 laps (MAD difference >100 ms); per-wheel mean
+measured wear per lap (0.2 pp provisional relevance threshold), fuel
+consumption only if measured monotonic boundary values. Missing metrics
+remain unavailable. Tradeoffs are explicit; objective-specific descriptive
+status, not a universal recommendation or causal proof. Balanced objective
+does not manufacture a winner. No statistical confidence percentage.
+
+Immutable profile-bound result includes recipe, selected lap ranges, exact
+setup changes, method version and source packet sequences. Worker-facing
+`recompute_owned` resolves explicit ranges from caller-authorized registered
+recordings and rechecks authorization before/after source read and return.
+It never selects fastest laps, opens arbitrary files or writes game values.
+No new DB/sidecar or profile migration yet: durable recipe storage, backup/
+import/export and UI integration remain open for D. Real controlled FP
+validation remains open; the existing race archive is a negative replay
+control, not training or A/B proof. 54 focused/local regression tests pass,
+including actual packet metadata under channel projection, matched outcomes,
+noise, tradeoffs, incompatibility, revoked authorization and missing metrics.
+No new full-length race is needed for this development block.
+
+
+## D1 — SETUP LAB archive intelligence workflow
+
+The existing three tabs remain. History has explicit "Анализ инженера" for
+the selected registered 2026 recording. On the existing single cancellable
+feature executor, the authorized clean index and packet cursor feed the
+evidence collector. No scan on the Tk/UDP thread or on opening the screen;
+the read-only source is guarded and stat-checked before and after, and
+cached analysis is suppressed on revocation, file change, selection or
+profile change. Simulated live data is not merged into archive analysis.
+Only one analyzed archive held in memory. Existing fast history reads
+remain separate, so merely looking up setup configurations does not trigger
+full telemetry analysis.
+
+Consecutive stable clean laps are split chronologically into fixed bounded
+blocks up to 8 laps; max 32 blocks shown. Excluded laps and sequence/session/
+setup seams split blocks. Diagnosis is the first 3-lap window satisfying the
+existing B conditions within each block, never selected by pace/symptom.
+Display includes repeated evidence laps, distance zone, alternatives, and
+qualitative test hypotheses/tradeoffs. No repeated symptom != optimal setup.
+Insufficient data shows exclusions, not invented advice.
+
+A/B in the same recording: explicitly select two blocks, number of first
+consecutive laps (3–8, not automatically shortened), purpose, human car/R&D
+revision label and explicit comparable-conditions attestation. Report exact
+changed parameters, paired median delta, noise threshold, consistency,
+per-wheel wear/fuel (only observed), objective and tradeoffs. No claim of
+causation. Source guard rechecked at interaction and display; old output
+clears when source/selection/inputs change. Cross-recording selection,
+persistent profile-owned recipes/portability and menu permission/numeric
+step confirmation + guarded existing radio dispatch remain D2/D3 work.
+No modifications to voice engine, launcher or live UDP. D1 adds 4 passing
+local targeted tests + 1 Tk test skipped on headless development host; the
+54 existing focused A–C regression tests also pass. CI and actual Windows
+UI gate still required.
+
+C final negative-control replay (prior commit): 1,216,952 retained packets,
+15 Flashbacks, 28 observations, 0 clean practice and 0 A/B-qualified laps,
+0 hypotheses, source stat unchanged; 135.89 s on dev host. Full active C
+CI passed (scope, Linux, Windows and G4 frozen QA). No positive FP A/B proof.
+
+
+
+## D3a — confirmed garage proposals and guarded radio
+
+D2 full CI identified a protected historical signed 0.8.4 baseline conflict
+(profiles.py and profile_portability.py hashes). Restored those files byte for
+byte from D1; expected hashes fea16a216202af8601bcd90695392d5b81439688966a32e0af39d373720e7063
+and fc447a205b5711b1d3ab512f07ca6dfc0cb3d800ee02ee2308b49586d834cdfa.
+No signature, version manifest, historical test or launcher changes.
+ExperimentRepository creates the additive non-cascading registry extension
+in the existing database transaction, active-profile save/delete, profile
+existence and exact source ledger recheck on retrieval. Soft deletion uses
+the original tombstone lifecycle; original UUID recipes are inaccessible
+until restored. Versioned transfer adapter reuses original signed backup,
+integrity and progress primitives; actual 0.9 onboarding now selects the
+new transfer route. Legacy v1–v3 archives remain readable. No version 0.9.5
+release was made from the failing development commit.
+
+SETUP LAB History now offers directional hypotheses only for repeated
+measured evidence. Choose one symptom/parameter; driver explicitly enters
+the actual menu min/max/step and revision, confirms editability and comparable
+conditions, requests a one-step test. Host obtains a fresh real receiver
+snapshot; source owner, stamp, matched setup, current local practice,
+stationary garage, temperature/assist/context, generation and one-step
+bounds are rechecked. No qualifying/race setup command, speculative
+slider values, game writes or advice from an inspection-only hypothesis.
+The permission is one-shot (15 s), request is explicit, and view selection,
+profile/source change, loss/rewind/motion and changed setup invalidate it.
+
+The existing LiveScreens090 routes the accepted proposal through
+EngineerConversation's owned chronological stream (SETUP_TRIAL, <= one
+entry per 30 s), existing recording radio journal and LocalRadioVoice.
+Source range and parameter are included in evidence. No new UDP receiver,
+TTS process type, voice model or launcher version. Voice accepts this
+code only with a revocable predicate; checks at queue acceptance, before
+synthesis, before playback, and while active on LIVE refresh. Callback
+uses the receiver snapshot and read-only native-record guard, not Tk.
+Stale/withdrawn advice is discarded or active playback cancelled; a
+historical text entry does not guarantee audio playback. Current numeric
+directions remain engineering hypotheses, not assured improvements.
+
+Local targeted regression: 49 tests run (48 passed, 1 Tk unavailable on
+headless host) plus 35 existing profile/Weekend/setup tests passed.
+New synthetic tests cover owned live garage host dispatch, menu refusal,
+motion and UI revocation, radio generation/cooldown and stale queued/active
+speech. No actual audio or controlled FP validation on target PC this turn.
+Full CI pending. Cross-recording A/B selection UI and pre-qual briefing
+remain open; cross-recording recipes already supported in domain/storage.
+
+## D3b — two recorded practice sessions
+
+A/B comparison keeps the primary recording A and an explicitly selected B
+from the active profile catalogue. B is read by the same cancellable
+single background worker; only two analyzed reports are held for A/B.
+Switching B or revoking a source clears the displayed result and attestation.
+For distinct recordings the driver additionally confirms chronology and
+same weekend; the domain independently verifies weekend identifiers,
+context and matched conditions. No fastest-lap sampling or auto-shortening.
+The saved recipe is recomputed against both exact owned reports; modifying
+either file or switching profiles revokes access. To reopen a two-source
+recipe, analyze both source recordings again. No cached result or audio
+recommendation follows from an A/B comparison alone.
+
+Local: 50 focused tests run (49 passed, one Tk unavailable) and 35 existing
+regression tests passed. Added synthetic cross-recording save/read/revoke
+coverage and desktop UI assertions. Real FP pair and Windows UI still
+require validation. E pre-qual briefing remains open.
+
+## E — pre-qualifying briefing and isolated candidate
+
+The Weekend tab offers an explicit read-only briefing in the last practice
+before Q/SQ or in the first qualifying stage, using at most the two already
+analyzed practice recordings. A live, local, non-spectator, non-simulated
+weekend with confirmed identifiers and current Car Setups is required.
+Historical practice must match profile, team, build/mode/formula, circuit,
+season, weekend and an actual preceding practice slot. Current 20 values,
+auxiliary setup and assists are matched, not inferred from numbers.
+Show per-series medians with fuel and track temperature, repeated observed
+symptoms and limitations; no fastest-lap optimization or predicted Q lap.
+An explicitly selected saved A/B experiment is recomputed from verified
+source ranges, then revision is re-attested. Report the measured pace,
+tradeoffs and whether current setup corresponds to A or B; do not assume
+permission, a universal winning setup or issue a new radio change command
+during qualifying. Source/generation/profile/setup/weather changes revoke the
+display; refresh explicitly. No raw data committed.
+
+D3b full active CI: five PASS, four intentionally skipped. E local: 55
+focused tests run (54 passed, one Tk skipped), 35 existing regressions pass.
+The candidate workflow builds a separate unsigned 0.9.5 frozen Windows app
+from reviewed inventory, reuses pinned published Ruslan 1.0.0 and verifies the
+native version, offline host/briefing, exact QA registry path, voice synthesis
+and asset. No deployment or signing credentials. [Physical consolidated QA](ARE_095_QA.md)
+remains required; candidate CI is not physical FP calibration or owner
+approval. No Launcher changes.

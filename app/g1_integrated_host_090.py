@@ -7,6 +7,7 @@ explicitly provide an already verified store and identity. The next G2/G3
 integration will connect its single LIVE/recorder and complete Replay player.
 """
 from pathlib import Path
+import time
 import tkinter as tk
 
 from live_service_090 import LiveTelemetryService090
@@ -69,7 +70,9 @@ class G1IntegratedHost090:
                 reset_live=self._reset_live,
                 reset_analysis=self._reset_analysis)
             self.setup_lab = SetupLabHost(self.shell, store,
-                                          is_recording_active=self._setup_recording_active)
+                                          is_recording_active=self._setup_recording_active,
+                                          live_provider=self._setup_live_snapshot,
+                                          send_setup=self.screens.publish_setup_trial)
             self.actions = self.context.mount_actions(
                 root=root, shell=self.shell, app_version=app_version)
             # Original profile modal may re-enter Tk. No live receiver is
@@ -97,6 +100,15 @@ class G1IntegratedHost090:
             return False
         except (OSError, RuntimeError):
             return None
+
+    def _setup_live_snapshot(self):
+        # Callable from voice worker: only the thread-safe receiver snapshot,
+        # never Tk nor a second UDP consumer.
+        live=self.live
+        if self._closed or live is None or live.error is not None:
+            return None
+        snapshot=live.latest()
+        return live,snapshot,time.monotonic(),bool(self.screens.simulation)
 
     def _setup_recording_active(self, path):
         """Allow published native records while the only writer uses .pending.
@@ -292,3 +304,4 @@ class G1IntegratedHost090:
         if self.context is not None:
             self.context.close()
         self._closed = True
+
