@@ -21,7 +21,7 @@
 - **REPLAY STUDIO:** библиотека записей профиля, единственное Flashback-clean воспроизведение, графики/события и журнал последних 500 сформированных реплик радио завершённой сессии. Журнал — текст, не аудиозапись и не гарантия фактической озвучки.
 - **Профили и данные:** локальные профили, владение записями, переносимость. Обратная связь: локальная очередь; приватная сетевая отправка ещё в [#102](https://github.com/OldDubcev/AI-Race-Engineer/issues/102).
 
-**Следующий релиз 0.9.4:** [SETUP LAB Foundation (#172)](https://github.com/OldDubcev/AI-Race-Engineer/issues/172) — Data Core, контекст уик-энда, закрытый парк, история и интерфейс. Уникальные конфигурации получают номера SETUP №1, №2 и т. д. в рамках текущего заезда; архивы не влияют на эту нумерацию. Время изменений отображается в минутах и секундах. Рекомендации и A/B — 0.9.5 Intelligence. Имя инженера задаётся в профиле; Руслан — название голосовой модели. Foundation в разработке: [Data Core](docs/ARE_094_DATA_CORE.md), [Weekend Engineering](docs/ARE_094_WEEKEND_ENGINEERING.md), [SETUP LAB UI](docs/ARE_094_SETUP_LAB_UI.md). В стабильной 0.9.3 SETUP LAB отсутствует. [Утверждённый план релизов](ROADMAP.md).
+**Следующий релиз 0.9.4:** [SETUP LAB Foundation (#172)](https://github.com/OldDubcev/AI-Race-Engineer/issues/172) — Data Core, контекст уик-энда, закрытый парк, история и интерфейс. Уникальные конфигурации получают номера SETUP №1, №2 и т. д. в рамках текущего заезда; архивы не влияют на эту нумерацию. Время изменений отображается в минутах и секундах. Рекомендации и A/B — 0.9.5 Intelligence. Имя инженера задаётся в профиле; Руслан — название голосовой модели. Foundation принята владельцем, подписанная поставка готовится: [Data Core](docs/ARE_094_DATA_CORE.md), [Weekend Engineering](docs/ARE_094_WEEKEND_ENGINEERING.md), [SETUP LAB UI](docs/ARE_094_SETUP_LAB_UI.md). В стабильной 0.9.3 SETUP LAB отсутствует. [Утверждённый план релизов](ROADMAP.md).
 
 RACE ANALYTICS (послегоночный брифинг, текстовый Q&A, доказательные переходы) — цель 0.9.6, не готовая функция. Двусторонний голосовой диалог не реализован.
 
@@ -36,4 +36,4 @@ RACE ANALYTICS (послегоночный брифинг, текстовый Q&
 Исторические срезы разработки, прежние команды QA, архитектурные решения и старые статусы из [README до ревизии](https://github.com/OldDubcev/AI-Race-Engineer/blob/1522235b507da39407058645ec8b9a43fd8a6450/README.md) сохранены в Git и в тематических документах. Не использовать их как инструкции для установки текущей версии.
 
 
-0.9.4: [Candidate QA](docs/ARE_094_QA.md) — isolated unsigned build, pending owner acceptance. Stable release unchanged.
+0.9.4: [Candidate QA](docs/ARE_094_QA.md) — isolated unsigned build accepted by owner (QA-01–10 PASS), signed publication pending; stable release unchanged until publication.

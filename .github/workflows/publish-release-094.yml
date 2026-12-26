@@ -1,0 +1,235 @@
+name: Publish ARE v0.9.4 signed SETUP LAB Foundation
+on:
+  # One version-specific main merge authorized by the recorded owner acceptance.
+  # Re-dispatch is opt-in; the immutable release/tag can never be overwritten.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-release-094.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish only after all signed release gates succeed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: publish-are-094
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    name: 0.9.4 reviewed source and full tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Fetch authentic previous signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.9.3 --repo OldDubcev/AI-Race-Engineer --pattern AI-Race-Engineer.bundle.zip --pattern are-release.json --dir out/release-093
+      - run: python ci/preflight_release_094.py
+      - run: python -m compileall -q app ci client tests updater
+      - name: Full Linux regression suite
+        if: runner.os == 'Linux'
+        run: python -m unittest discover -s tests -v
+      - name: Full isolated Windows regression suite
+        if: runner.os == 'Windows'
+        run: python ci/run_windows_unit_isolated.py
+      - run: python ci/qa_setup_lab_094.py
+
+  windows:
+    needs: verify
+    name: Build and verify Windows 0.9.4 portable
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'pyinstaller==6.16.0' 'Pillow>=10,<13' 'cryptography>=43,<47'
+      - name: Reuse the exact published Ruslan component and signed descriptor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.9.3 --repo OldDubcev/AI-Race-Engineer --pattern AI-Race-Engineer.bundle.zip --pattern are-release.json --pattern ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip --dir out/release-093
+      - name: Build immutable versioned Windows portable
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import json, shutil, subprocess
+          from ci.preflight_release_094 import stage_manifest
+          from ci.build_windows_release_090 import portable_command
+          from voice_component import install, archive_name
+          root = Path('.').resolve()
+          manifest = stage_manifest(root)
+          spec = json.loads(manifest.read_text('utf-8'))['voice_component']
+          out = root/'out/windows-094-release'
+          subprocess.run(portable_command(root,manifest,out),check=True,cwd=root)
+          archive = root/'out/release-093'/archive_name(spec['version'])
+          command = install(spec,out/'voice-cache',archive=archive)
+          shutil.copytree(Path(command[0]).parent,out/'dist/AI Race Engineer/voice/ARE-Piper')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Production 0.9.4 build failed' }
+      - name: Frozen production checks and SETUP LAB
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'ARE-094-FROZEN-RELEASE'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $exe=(Resolve-Path 'out/windows-094-release/dist/AI Race Engineer/AI Race Engineer.exe').Path
+          foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-profiles','--probe-ui','--probe-host','--probe-voice-component')) {
+            $p=Start-Process -FilePath $exe -ArgumentList $flag -PassThru
+            try {
+              if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw "Release $flag failed or timed out" }
+            } finally {
+              if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+          }
+          $icons=Get-ChildItem 'out/windows-094-release/dist/AI Race Engineer' -Recurse -File
+          foreach ($icon in @('live_race.png','live_analytics.png','setup_lab.png')) {
+            if (@($icons | Where-Object Name -eq $icon).Count -ne 1) { throw "Missing $icon in portable" }
+          }
+      - name: Pack SHA256-checked portable ZIP
+        shell: pwsh
+        run: |
+          $name='AI-Race-Engineer-v0.9.4-Windows-portable.zip'
+          Compress-Archive -Path 'out/windows-094-release/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
+          $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - uses: actions/upload-artifact@v6
+        with:
+          name: are-094-portable
+          path: |
+            AI-Race-Engineer-v0.9.4-Windows-portable.zip
+            AI-Race-Engineer-v0.9.4-Windows-portable.zip.sha256
+          if-no-files-found: error
+
+  sign:
+    needs: windows
+    runs-on: ubuntu-latest
+    name: Sign immutable production Ed25519 source
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Fetch pinned previous signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.9.3 --repo OldDubcev/AI-Race-Engineer --pattern AI-Race-Engineer.bundle.zip --pattern are-release.json --dir out/release-093
+      - name: Sign 0.9.4 source with unchanged voice descriptor
+        env:
+          ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
+          ARE_RELEASE_094_STAGED: '1'
+        run: python ci/build_release.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: are-094-signed-update
+          path: |
+            out/AI-Race-Engineer.bundle.zip
+            out/are-release.json
+          if-no-files-found: error
+
+  signed-install:
+    needs: sign
+    runs-on: windows-latest
+    name: Real published 0.9.3 -> 0.9.4 Launcher 2.0.1 update and rollback
+    permissions:
+      contents: read
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-094-signed-update
+          path: out/release-094
+      - name: Download authentic published 0.9.3, Ruslan and Launcher 2.0.1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.9.3 --repo $env:GITHUB_REPOSITORY --pattern 'AI-Race-Engineer.bundle.zip' --pattern 'are-release.json' --pattern 'ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip' --dir out/release-093
+          if ($LASTEXITCODE -ne 0) { throw 'Published ARE 0.9.3 not available' }
+          gh release download launcher-v2.0.1 --repo $env:GITHUB_REPOSITORY --pattern 'AI-Race-Launcher-v2.0.1-Windows.zip' --pattern 'launcher-release.json' --dir out/launcher-201
+          if ($LASTEXITCODE -ne 0) { throw 'Published Launcher 2.0.1 not available' }
+      - name: Verify signed install, hosted SETUP LAB, existing offline Ruslan and rollback
+        run: python ci/verify_094_production_signed_ci.py --old out/release-093 --new out/release-094 --launcher out/launcher-201 --voice out/release-093
+
+  publish:
+    needs: [verify, windows, sign, signed-install]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true)
+    runs-on: ubuntu-latest
+    name: Publish once after all gates pass
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'cryptography>=43,<47' 'Pillow>=10,<13'
+      - name: Fetch pinned previous signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.9.3 --repo OldDubcev/AI-Race-Engineer --pattern AI-Race-Engineer.bundle.zip --pattern are-release.json --dir out/release-093
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-094-portable
+          path: out/release-094
+      - uses: actions/download-artifact@v4
+        with:
+          name: are-094-signed-update
+          path: out/release-094
+      - name: Verify owner gate, immutable signed manifest, portable SHA and absent target release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v0.9.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Existing release v0.9.4 must not be overwritten"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin refs/tags/v0.9.4; then
+            echo "::error::Existing v0.9.4 tag must not be overwritten"
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          ( cd out/release-094 && sha256sum --check AI-Race-Engineer-v0.9.4-Windows-portable.zip.sha256 )
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          from ci.preflight_release_094 import stage_manifest, previous_voice, crypto
+          root=Path('out/release-094')
+          expected=json.loads(stage_manifest().read_text('utf-8'))
+          verified=crypto.validate_bundle(root/crypto.ASSET,(root/crypto.MANIFEST).read_bytes(),crypto.load_trusted_keys('keys/release-public.json'),'v0.9.4')
+          actual=json.loads(verified['app_files']['version.json'])
+          if actual!=expected or actual['voice_component']!=previous_voice():
+              raise SystemExit('Incorrect production signed bundle for v0.9.4')
+          PY
+      - name: Publish immutable app release 0.9.4
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.9.4 out/release-094/AI-Race-Engineer.bundle.zip out/release-094/are-release.json out/release-094/AI-Race-Engineer-v0.9.4-Windows-portable.zip out/release-094/AI-Race-Engineer-v0.9.4-Windows-portable.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'AI Race Engineer v0.9.4' --notes-file docs/release-notes/v0.9.4.md --draft
+          gh release edit v0.9.4 --repo "$GITHUB_REPOSITORY" --draft=false --latest
