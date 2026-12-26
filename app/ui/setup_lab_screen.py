@@ -19,6 +19,8 @@ from setup_ab_experiment import recompute_owned
 from setup_experiment_store import ExperimentRepository
 from setup_recommendation_gate import (candidate_from_stint, GarageConfirmation, prepare, still_valid)
 from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
+from setup_qualifying_briefing import build_briefing
+from weekend_engineering import from_live_weekend
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels)
 from ui.design_system import PALETTE
@@ -334,6 +336,48 @@ class SetupLabHost:
             raise ValueError("Experiment unavailable")
         return self.experiments.delete(self.profile,key)
 
+    def briefing_inputs(self):
+        """Fresh real context + two verified bounded sources; no new scan."""
+        if self.closed or not callable(self.live_provider):
+            return None,(),None
+        try:
+            live=self.live_provider()
+            if live is None:
+                return None,(),None
+            source,snapshot,at,simulation=live
+            elapsed=time.monotonic()-at
+            if simulation or not 0<=elapsed<=.5 or self.profile is None:
+                return None,(),None
+            active=self.store.active()
+            if active is None or active.profile_id!=self.profile:
+                return None,(),None
+            view=from_live_weekend(snapshot,profile_id=self.profile)
+            if view is None:
+                return None,(),None
+            sources=self.verified_experiment_sources()
+            reports=tuple(report for _,report in sources.values())
+            ctx=view.context
+            meta=view.setup_metadata or {}
+            token=(id(source),view.profile_id,view.session_uid,view.player_index,view.generation,
+                   view.key,view.stage,view.next_session,view.parc_status,ctx.get("schedule"),
+                   ctx.get("session_link"),ctx.get("weather"),ctx.get("steering_assist"),
+                   ctx.get("braking_assist"),tuple(sorted((view.setup or {}).items())),
+                   meta.get("engine_braking_percent"),meta.get("ballast"),
+                   tuple((rid,id(report)) for rid,(_,report) in sources.items()))
+            return view,reports,token
+        except (RuntimeError,OSError,ValueError,TypeError,AttributeError):
+            return None,(),None
+
+    def qualifying_briefing(self,recipe=None,*,revision_confirmed=False):
+        view,reports,token=self.briefing_inputs()
+        result=None
+        if recipe is not None:
+            result=self.recompute_experiment(recipe)
+        brief=build_briefing(view,reports,experiment=result,revision_confirmed=revision_confirmed)
+        if token!=self.briefing_inputs()[2]:
+            raise ValueError("Briefing sources or live context changed")
+        return brief,token
+
     def collect(self):
         if self.future is None or not self.future.done():
             return False
@@ -473,6 +517,7 @@ class SetupLabScreen(tk.Frame):
         else:
             self.weekend_text=label(self.body,"",wraplength=640,size=11)
             self.weekend_text.pack(fill="x",padx=4,pady=8)
+            self._build_briefing()
         self.render()
 
     def _build_current(self):
@@ -547,6 +592,8 @@ class SetupLabScreen(tk.Frame):
                 child.destroy()
             self._live_history_signature=None
             self._clear_intelligence()
+        elif self.tab=="weekend" and hasattr(self,"briefing_box"):
+            self._refresh_briefing_options()
 
     def _refresh_records(self):
         self._clear_intelligence()
@@ -968,6 +1015,73 @@ class SetupLabScreen(tk.Frame):
             text.append("Есть граница очищенной хронологии")
         self.compare.configure(text="\n".join(text))
 
+    def _build_briefing(self):
+        card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
+        card.pack(fill="x",pady=(4,12))
+        label(card,"Предквалификационный брифинг",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        label(card,"Сначала проанализируйте записи практики во вкладке «История». Для A/B сохраните проверенный эксперимент.",
+              bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x",pady=4)
+        self.briefing_box=ttk.Combobox(card,state="readonly")
+        self.briefing_box.pack(fill="x",pady=3)
+        self.briefing_box.bind("<<ComboboxSelected>>",lambda e:self._briefing_selection())
+        self.briefing_revision=tk.BooleanVar(value=False)
+        self.briefing_check=tk.Checkbutton(card,variable=self.briefing_revision,
+            text="Подтверждаю актуальность ревизии машины из выбранного эксперимента.",
+            command=self._clear_briefing,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
+            activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620)
+        self.briefing_check.pack(fill="x")
+        actions=tk.Frame(card,bg=SURFACE)
+        actions.pack(fill="x",pady=4)
+        button(actions,"Обновить эксперименты",self._refresh_briefing_options).pack(side="left")
+        button(actions,"Сформировать брифинг",self._generate_briefing).pack(side="left",padx=4)
+        self.briefing_text=label(card,"",bg=SURFACE,wraplength=680)
+        self.briefing_text.pack(fill="x",pady=5)
+        self.briefing_token=None
+        self._refresh_briefing_options()
+
+    def _clear_briefing(self):
+        self.briefing_token=None
+        self.briefing_text.configure(text="Сформируйте брифинг по актуальным данным.")
+
+    def _briefing_selection(self):
+        self.briefing_revision.set(False)
+        self.briefing_check.configure(state="normal" if self.briefing_box.current()>0 else "disabled")
+        self._clear_briefing()
+
+    def _refresh_briefing_options(self):
+        try:
+            self.briefing_rows=self.host.saved_experiments()
+        except Exception:
+            self.briefing_rows=()
+        names=["Только сводка практики"]
+        for i,(_,r,_) in enumerate(self.briefing_rows,1):
+            names.append(f"Эксперимент №{i} · A {r.baseline[0].lap}–{r.baseline[-1].lap} / B {r.variant[0].lap}–{r.variant[-1].lap} · {r.context.car_revision}")
+        self.briefing_box.configure(values=names)
+        self.briefing_box.current(0)
+        self._briefing_selection()
+
+    def _generate_briefing(self):
+        self._clear_briefing()
+        try:
+            i=self.briefing_box.current()
+            recipe=None if i==0 else self.briefing_rows[i-1][1]
+            if i<0:
+                return
+            # A removed or changed recipe must not remain actionable.
+            if recipe is not None and not any(r==recipe for _,r,_ in self.host.saved_experiments()):
+                raise ValueError("Experiment unavailable")
+            brief,token=self.host.qualifying_briefing(recipe,revision_confirmed=self.briefing_revision.get())
+            self.briefing_token=token
+            self.briefing_text.configure(text=brief.text)
+        except Exception:
+            self.briefing_text.configure(text="Брифинг недоступен: исходные записи или LIVE-контекст не подтверждены.")
+
+    def _validate_briefing(self):
+        if self.briefing_token is not None and self.host.briefing_inputs()[2]!=self.briefing_token:
+            self._clear_briefing()
+            self.briefing_revision.set(False)
+            self.briefing_text.configure(text="Контекст или исходная запись изменились. Сформируйте брифинг заново.")
+
     def _render_schedule(self,view):
         schedule=view.context.get("schedule",()) if view else ()
         stage=view.context.get("session_type") if view else None
@@ -995,6 +1109,8 @@ class SetupLabScreen(tk.Frame):
         v=m.view
         status,data=m.current()
         self._render_schedule(v)
+        if self.tab=="weekend":
+            self._validate_briefing()
         sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,
              status=="live" and time.monotonic()<m.highlight_until,
              v.stage if v else None,v.parc_status if v else None,

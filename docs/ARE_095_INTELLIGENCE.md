@@ -325,3 +325,30 @@ Local: 50 focused tests run (49 passed, one Tk unavailable) and 35 existing
 regression tests passed. Added synthetic cross-recording save/read/revoke
 coverage and desktop UI assertions. Real FP pair and Windows UI still
 require validation. E pre-qual briefing remains open.
+
+## E — pre-qualifying briefing and isolated candidate
+
+The Weekend tab offers an explicit read-only briefing in the last practice
+before Q/SQ or in the first qualifying stage, using at most the two already
+analyzed practice recordings. A live, local, non-spectator, non-simulated
+weekend with confirmed identifiers and current Car Setups is required.
+Historical practice must match profile, team, build/mode/formula, circuit,
+season, weekend and an actual preceding practice slot. Current 20 values,
+auxiliary setup and assists are matched, not inferred from numbers.
+Show per-series medians with fuel and track temperature, repeated observed
+symptoms and limitations; no fastest-lap optimization or predicted Q lap.
+An explicitly selected saved A/B experiment is recomputed from verified
+source ranges, then revision is re-attested. Report the measured pace,
+tradeoffs and whether current setup corresponds to A or B; do not assume
+permission, a universal winning setup or issue a new radio change command
+during qualifying. Source/generation/profile/setup/weather changes revoke the
+display; refresh explicitly. No raw data committed.
+
+D3b full active CI: five PASS, four intentionally skipped. E local: 55
+focused tests run (54 passed, one Tk skipped), 35 existing regressions pass.
+The candidate workflow builds a separate unsigned 0.9.5 frozen Windows app
+from reviewed inventory, reuses pinned published Ruslan 1.0.0 and verifies the
+native version, offline host/briefing, exact QA registry path, voice synthesis
+and asset. No deployment or signing credentials. [Physical consolidated QA](ARE_095_QA.md)
+remains required; candidate CI is not physical FP calibration or owner
+approval. No Launcher changes.
