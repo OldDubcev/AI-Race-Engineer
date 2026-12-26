@@ -111,8 +111,13 @@ class SetupIntelligence095Tests(unittest.TestCase):
         report=analyze_recording(trial()+trial(variant=True),profile_id="p",recording_id="fp")
         record=("fp","p",Path("practice.sqlite"),"uid",2026,0)
         current=[(record,report)]
+        variant_report=analyze_recording(tuple(replace(l,recording_id="fp2",session_uid="0000000000000002")
+            for l in trial(variant=True)),profile_id="p",recording_id="fp2")
+        second=("fp2","p",Path("practice2.sqlite"),"0000000000000002",2026,0)
         host=SimpleNamespace(model=SetupLabModel(),closed=False,collect=lambda:None,
-            records=lambda:(record,),verified_loaded=lambda:(),verified_analysis=lambda:current[0],
+            records=lambda:(record,second),verified_loaded=lambda:(),
+            verified_analysis=lambda *,variant=False: host.variant_analysis if variant else current[0],
+            variant_analysis=None,invalidate_setup=lambda:None,pending_mode=None,
             future=None,message="",load=lambda r:None,analyze=lambda r:None)
         panel=SetupLabScreen(root,host)
         panel.pack()
@@ -123,6 +128,22 @@ class SetupIntelligence095Tests(unittest.TestCase):
         panel.ab_confirmed.set(True)
         panel._compare_ab()
         self.assertIn("Медиана B − A",panel.ab_result.cget("text"))
+        panel.variant_box.current(1)
+        panel._variant_changed()
+        self.assertIsNone(panel.variant_report)
+        host.variant_analysis=(second,variant_report)
+        panel.render()
+        self.assertIs(panel.variant_report,variant_report)
+        panel.ab_confirmed.set(True)
+        panel.ab_revision_var.set("R1")
+        panel._compare_ab()
+        self.assertIn("Подтвердите порядок",panel.ab_result.cget("text"))
+        panel.cross_confirmed.set(True)
+        panel._compare_ab()
+        self.assertIn("Медиана B − A",panel.ab_result.cget("text"))
+        host.variant_analysis=None
+        panel.render()
+        self.assertEqual(panel.ab_result.cget("text"),"")
         current[0]=None
         panel.render()
         self.assertEqual(panel.ab_result.cget("text"),"")

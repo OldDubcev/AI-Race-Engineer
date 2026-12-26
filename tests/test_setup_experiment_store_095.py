@@ -147,6 +147,37 @@ class RecipeStorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             host.recompute_experiment(result.recipe)
 
+    def test_cross_recording_host_requires_both_verified_sources(self):
+        pid=self.owner.profile_id
+        other=self.path.with_name("fp2.sqlite")
+        recording(other,5)
+        uid="2222222222222222"
+        self.store.register_recording(pid,other,uid,2026,1)
+        sid=next(row[0] for row in self.store.session_rows(pid) if row[3]==uid)
+        a=analyze_recording(tuple(replace(l,profile_id=pid,recording_id=self.sid,session_uid=UID,player_index=1)
+            for l in trial()),profile_id=pid,recording_id=self.sid)
+        b=analyze_recording(tuple(replace(l,profile_id=pid,recording_id=sid,session_uid=uid,player_index=1)
+            for l in trial(variant=True)),profile_id=pid,recording_id=sid)
+        opts=dict(count=3,car_revision="R1",objective="pace",confirmed=True,variant_report=b)
+        self.assertEqual(compare_stints(a,0,0,**opts).reasons,("cross_recording_confirmation_required",))
+        result=compare_stints(a,0,0,cross_confirmed=True,**opts)
+        self.assertIn(result.status,("descriptive","tradeoff"))
+        host=SetupLabHost(SimpleNamespace(add_section=lambda *a,**k:None),self.store,is_recording_active=lambda _:False)
+        self.addCleanup(host.executor.shutdown,wait=True)
+        host.profile=pid
+        host.analysis=((self.sid,pid,self.path,UID,2026,1),a,_stamp(self.path))
+        with self.assertRaises(PermissionError):
+            host.save_experiment(result)
+        host.variant_analysis=((sid,pid,other,uid,2026,1),b,_stamp(other))
+        key=host.save_experiment(result)
+        self.assertEqual(host.recompute_experiment(result.recipe),result)
+        self.assertEqual(host.saved_experiments()[0][0],key)
+        other.write_bytes(other.read_bytes()+b"changed")
+        self.assertEqual(host.saved_experiments(),())
+        with self.assertRaises(PermissionError):
+            host.recompute_experiment(result.recipe)
+        self.assertIsNotNone(host.verified_analysis())
+
 
 if __name__=="__main__":
     unittest.main()

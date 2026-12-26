@@ -109,6 +109,7 @@ class SetupLabHost:
         self.pending_record=None
         self.pending_mode=None
         self.analysis=None
+        self.variant_analysis=None
         self.loaded={}
         self.profile=None
         self.message=""
@@ -128,6 +129,7 @@ class SetupLabHost:
         self.model.reset()
         self.loaded.clear()
         self.analysis=None
+        self.variant_analysis=None
         self.profile=None
         self.message=""
         if self.future is not None:
@@ -200,31 +202,39 @@ class SetupLabHost:
         self.message="Читаю очищенную историю…"
         self.future=self.executor.submit(archive_history,record,self.guard,self.cancelled)
 
-    def analyze(self,record):
+    def analyze(self,record,*,variant=False):
         if self.closed or self.future is not None:
             return
         if record[1]!=self.profile or not self.guard(record[1],record[2]):
             self.message="Запись недоступна или ещё записывается"
             return
         self.invalidate_setup()
-        self.analysis=None
+        if variant:
+            self.variant_analysis=None
+        else:
+            self.analysis=None
+            self.variant_analysis=None
         self.cancelled=Event()
         self.pending_record=record
-        self.pending_mode="analysis"
+        self.pending_mode="variant" if variant else "analysis"
         self.message="Анализирую очищенные круги в фоне…"
         self.future=self.executor.submit(archive_intelligence,record,self.guard,self.cancelled)
 
-    def verified_analysis(self):
-        if self.analysis is None:
+    def verified_analysis(self,*,variant=False):
+        data=self.variant_analysis if variant else self.analysis
+        if data is None:
             return None
-        record,report,stamp=self.analysis
+        record,report,stamp=data
         try:
             valid=(not self.closed and record[1]==self.profile and
                    self.guard(record[1],record[2]) and _stamp(record[2])==stamp)
         except OSError:
             valid=False
         if not valid:
-            self.analysis=None
+            if variant:
+                self.variant_analysis=None
+            else:
+                self.analysis=None
             return None
         return record,report
 
@@ -278,28 +288,36 @@ class SetupLabHost:
         except (ValueError,TypeError,RuntimeError,OSError,AttributeError):
             return None
 
+    def verified_experiment_sources(self):
+        primary=self.verified_analysis()
+        if primary is None:
+            return {}
+        sources={primary[0][0]:primary}
+        variant=self.verified_analysis(variant=True)
+        if variant is not None and variant[0][0]!=primary[0][0]:
+            sources[variant[0][0]]=variant
+        return sources
+
     def saved_experiments(self):
-        """Current verified recording only; cross-recording UI follows separately."""
-        current=self.verified_analysis()
-        if current is None:
+        sources=self.verified_experiment_sources()
+        if not sources:
             return ()
-        record,_=current
-        return tuple((key,recipe,created) for key,recipe,created in self.experiments.list(record[1])
-                     if all(r.recording_id==record[0] for r in recipe.baseline+recipe.variant))
+        return tuple((key,recipe,created) for key,recipe,created in self.experiments.list(self.profile)
+                     if all(r.recording_id in sources for r in recipe.baseline+recipe.variant))
 
     def recompute_experiment(self,recipe):
-        current=self.verified_analysis()
-        if current is None:
+        sources=self.verified_experiment_sources()
+        if not sources:
             raise ValueError("No verified analysis")
-        record,report=current
         def authorize(owner,rid):
-            checked=self.verified_analysis()
-            return (owner==record[1] and rid==record[0] and checked is not None
-                    and checked[0]==record and checked[1] is report)
+            checked=self.verified_experiment_sources().get(rid)
+            initial=sources.get(rid)
+            return (checked is not None and initial is not None and owner==initial[0][1]
+                    and checked[0]==initial[0] and checked[1] is initial[1])
         def read_laps(owner,rid):
             if not authorize(owner,rid):
                 raise PermissionError("Recording revoked")
-            return tuple(l for stint in report.stints for l in stint.laps)
+            return tuple(l for stint in sources[rid][1].stints for l in stint.laps)
         return recompute_owned(recipe,authorize=authorize,read_laps=read_laps)
 
     def save_experiment(self,result):
@@ -307,7 +325,7 @@ class SetupLabHost:
         current=self.recompute_experiment(result.recipe)
         if current!=result or current.status not in ("descriptive","tradeoff"):
             raise ValueError("Experiment result not verified")
-        if self.verified_analysis() is None:
+        if not all(r.recording_id in self.verified_experiment_sources() for r in current.recipe.baseline+current.recipe.variant):
             raise ValueError("Recording revoked")
         return self.experiments.save(current.recipe.context.profile_id,current.recipe)
 
@@ -323,10 +341,13 @@ class SetupLabHost:
         self.future=self.pending_record=self.pending_mode=None
         try:
             result,stamp=future.result()
-            if record is None or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]) or _stamp(record[2])!=stamp:
+            if record is None or (self.cancelled and self.cancelled.is_set()) or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]) or _stamp(record[2])!=stamp:
                 return True
-            if mode=="analysis":
-                self.analysis=(record,result,stamp)
+            if mode in ("analysis","variant"):
+                if mode=="variant":
+                    self.variant_analysis=(record,result,stamp)
+                else:
+                    self.analysis=(record,result,stamp)
                 self.message="Анализ завершён"
                 return True
             if record[0] not in self.loaded and len(self.loaded)>=MAX_LOADED:
@@ -336,7 +357,7 @@ class SetupLabHost:
                           if result.versions else "В записи нет подтверждённых Car Setups")
         except Exception:
             if record is not None:
-                self.message=("Анализ недоступен" if mode=="analysis" else "История недоступна") + ": источник или хронология не подтверждены"
+                self.message=("Анализ недоступен" if mode in ("analysis","variant") else "История недоступна") + ": источник или хронология не подтверждены"
         return True
 
     def verified_loaded(self):
@@ -528,6 +549,7 @@ class SetupLabScreen(tk.Frame):
             self._clear_intelligence()
 
     def _refresh_records(self):
+        self._clear_intelligence()
         try:
             self.record_rows=self.host.records()
             self.records_box.configure(values=[r[2].name for r in self.record_rows])
@@ -562,6 +584,23 @@ class SetupLabScreen(tk.Frame):
         self._build_garage()
         label(self.analysis_details,"Контролируемое сравнение A/B",bg=SURFACE,bold=True,size=11).pack(fill="x",pady=(8,2))
         label(self.analysis_details,"В обеих сериях берутся первые N чистых кругов, не лучшие по времени.",bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x")
+        label(self.analysis_details,"Запись для серии B",bg=SURFACE).pack(fill="x",pady=(4,0))
+        self.variant_box=ttk.Combobox(self.analysis_details,state="readonly")
+        self.variant_box.pack(fill="x",pady=2)
+        self.variant_box.bind("<<ComboboxSelected>>",lambda e:self._variant_changed())
+        self.variant_button=button(self.analysis_details,"Анализ записи B",self._analyze_variant)
+        self.variant_button.pack(anchor="w",pady=2)
+        self.variant_status=label(self.analysis_details,"",bg=SURFACE,color=MUTED,wraplength=640)
+        self.variant_status.pack(fill="x")
+        self.cross_confirmed=tk.BooleanVar(value=False)
+        self.cross_checkbox=tk.Checkbutton(self.analysis_details,variable=self.cross_confirmed,
+            text="Подтверждаю: запись A была раньше B, это один уик-энд и сопоставимые условия.",
+            command=self._clear_ab_result,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
+            activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620)
+        self.cross_checkbox.pack(fill="x")
+        self.variant_rows=()
+        self.variant_signature=None
+        self.variant_report=None
         self.ab_left=ttk.Combobox(self.analysis_details,state="readonly")
         self.ab_right=ttk.Combobox(self.analysis_details,state="readonly")
         for name,combo in (("A · базовая серия",self.ab_left),("B · тестовая серия",self.ab_right)):
@@ -695,12 +734,13 @@ class SetupLabScreen(tk.Frame):
             labels=[]
             for i,(_,r,_) in enumerate(self.saved_rows,1):
                 labels.append(f"№{i} · A: {r.baseline[0].lap}–{r.baseline[-1].lap} · "
-                              f"B: {r.variant[0].lap}–{r.variant[-1].lap} · {r.context.car_revision}")
+                              f"B: {r.variant[0].lap}–{r.variant[-1].lap} · {r.context.car_revision}"
+                              + (" · 2 записи" if r.baseline[0].recording_id!=r.variant[0].recording_id else ""))
             self.saved_box.configure(values=labels)
             if labels:
                 self.saved_box.current(0)
             self.saved_status.configure(text="Выберите эксперимент для повторного расчёта." if labels
-                                        else "Нет сохранённых экспериментов этой записи.")
+                                        else "Нет экспериментов для загруженных записей.")
         except Exception:
             self.saved_status.configure(text="Сохранённые эксперименты недоступны.")
 
@@ -722,7 +762,7 @@ class SetupLabScreen(tk.Frame):
         try:
             result=self.host.recompute_experiment(self.saved_rows[i][1])
             self.ab_result.configure(text=result_text(result))
-            self.saved_status.configure(text="Результат пересчитан по проверенной записи.")
+            self.saved_status.configure(text="Результат пересчитан по проверенным записям.")
         except Exception:
             self.saved_status.configure(text="Исходные круги или запись недоступны.")
 
@@ -739,8 +779,17 @@ class SetupLabScreen(tk.Frame):
 
 
     def _clear_intelligence(self):
+        self.host.variant_analysis=None
+        if getattr(self.host,"pending_mode",None)=="variant" and self.host.cancelled:
+            self.host.cancelled.set()
         self.analysis_report=None
         self.analysis_signature=None
+        self.variant_report=None
+        self.variant_signature=None
+        self.variant_rows=()
+        self.variant_box.configure(values=())
+        self.variant_box.set("")
+        self.cross_confirmed.set(False)
         self.analysis_details.pack_forget()
         self._reset_garage_confirmation()
         self.garage.pack_forget()
@@ -770,6 +819,8 @@ class SetupLabScreen(tk.Frame):
         _,report=loaded
         sig=(selected,id(report))
         if self.analysis_signature==sig:
+            if report.stints:
+                self._render_variant()
             return
         self._clear_intelligence()
         self.analysis_signature=sig
@@ -797,6 +848,51 @@ class SetupLabScreen(tk.Frame):
         self.ab_left.current(0)
         self.ab_right.current(1 if len(names)>1 else 0)
         self._render_diagnosis()
+        self.variant_rows=(selected,)+tuple(r for r in self.record_rows if r!=selected)
+        self.variant_box.configure(values=["Та же запись"]+[r[2].name for r in self.variant_rows[1:]])
+        self.variant_box.current(0)
+        self._render_variant()
+
+    def _variant_changed(self):
+        self.host.variant_analysis=None
+        self.host.invalidate_setup()
+        if self.host.pending_mode=="variant" and self.host.cancelled:
+            self.host.cancelled.set()
+        self.variant_signature=None
+        self._render_variant()
+
+    def _analyze_variant(self):
+        i=self.variant_box.current()
+        if 0<i<len(self.variant_rows):
+            self.host.analyze(self.variant_rows[i],variant=True)
+            self.variant_signature=None
+            self._render_variant()
+
+    def _render_variant(self):
+        i=self.variant_box.current()
+        checked=self.host.verified_analysis(variant=True) if 0<i<len(self.variant_rows) else None
+        report=self.analysis_report if i==0 else (
+            checked[1] if checked and 0<i<len(self.variant_rows) and checked[0]==self.variant_rows[i] else None)
+        busy=self.host.future is not None
+        self.variant_button.configure(state="normal" if i>0 and not busy else "disabled")
+        self.cross_checkbox.configure(state="normal" if i>0 else "disabled")
+        sig=(i,id(report))
+        if sig==self.variant_signature:
+            return
+        self.variant_signature=sig
+        self.variant_report=report
+        self.cross_confirmed.set(False)
+        self.ab_confirmed.set(False)
+        self._clear_ab_result()
+        names=[v.title for v in report.stints] if report else []
+        self.ab_right.configure(values=names)
+        if names:
+            self.ab_right.current(1 if i==0 and len(names)>1 else 0)
+        else:
+            self.ab_right.set("")
+        self.variant_status.configure(text=("Серия B из той же записи." if i==0 else
+            f"Запись B: {report.clean_laps} чистых кругов, {len(names)} серий." if report else
+            "Запустите анализ записи B; до его завершения сравнение недоступно."))
         self._refresh_saved()
 
     def _render_diagnosis(self):
@@ -810,13 +906,14 @@ class SetupLabScreen(tk.Frame):
         self._render_analysis()
         self._clear_ab_result()
         report=self.analysis_report
-        if report is None:
+        if report is None or self.variant_report is None:
             return
         goals=("balanced","pace","consistency","tyre_life")
         try:
             result=compare_stints(report,self.ab_left.current(),self.ab_right.current(),
                 count=int(self.ab_count.get()),car_revision=self.ab_revision_var.get(),
-                objective=goals[self.ab_goal.current()],confirmed=self.ab_confirmed.get())
+                objective=goals[self.ab_goal.current()],confirmed=self.ab_confirmed.get(),
+                variant_report=self.variant_report,cross_confirmed=self.cross_confirmed.get())
             self.ab_result.configure(text=result_text(result))
             if result.status in ("descriptive","tradeoff"):
                 self.ab_current=result

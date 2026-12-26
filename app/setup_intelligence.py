@@ -92,16 +92,20 @@ def analyze_recording(laps, *, profile_id, recording_id):
 
 
 def compare_stints(report, baseline, variant, *, count, car_revision, objective,
-                   confirmed=False):
+                   confirmed=False, variant_report=None, cross_confirmed=False):
     """Explicit selection of the first N consecutive laps of both shown blocks."""
     if type(count) is not int or not 3<=count<=MAX_TRIAL_LAPS:
         raise ValueError("Необходимо от 3 до 8 кругов")
+    other=report if variant_report is None else variant_report
+    if other.profile_id!=report.profile_id:
+        raise ValueError("Experiment owner mismatch")
+    cross=other.recording_id!=report.recording_id
     if (type(baseline) is not int or type(variant) is not int
-            or not 0<=baseline<len(report.stints) or not 0<=variant<len(report.stints)
-            or baseline==variant):
+            or not 0<=baseline<len(report.stints) or not 0<=variant<len(other.stints)
+            or (not cross and baseline==variant)):
         raise ValueError("Выберите две разные серии")
-    a,b=report.stints[baseline],report.stints[variant]
-    context=ExperimentContext(report.profile_id,car_revision,objective,confirmed)
+    a,b=report.stints[baseline],other.stints[variant]
+    context=ExperimentContext(report.profile_id,car_revision,objective,confirmed,cross and cross_confirmed)
     if len(a.laps)<count or len(b.laps)<count:
         return ExperimentResult(ExperimentRecipe(context,tuple(map(reference,a.laps[:count])),
             tuple(map(reference,b.laps[:count]))),"insufficient",("equal_3_to_8_consecutive_laps_required",))
@@ -144,6 +148,8 @@ REASONS={
     "temperature_mismatch":"Температуры трассы или воздуха различаются более чем на 2 °C.",
     "fuel_mismatch":"Разница топлива в начале парных кругов превышает 1 кг.",
     "tyre_age_or_wear_mismatch":"Различаются возраст или износ шин.",
+    "cross_recording_confirmation_required":"Подтвердите порядок и сопоставимость двух записей.",
+    "weekend_not_verified":"Общий уик-энд не подтверждён.",
     "unknown_objective":"Цель сравнения не выбрана.",
 }
 
@@ -184,3 +190,4 @@ def result_text(result):
     lines.append(f"Цель ({objective[result.recipe.context.objective]}): {outcome[result.objective_status]}.")
     lines.append("Наблюдаемая разница, не доказательство причинного эффекта или универсального преимущества.")
     return "\n\n".join(lines)
+

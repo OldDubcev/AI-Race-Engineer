@@ -260,55 +260,68 @@ CI passed (scope, Linux, Windows and G4 frozen QA). No positive FP A/B proof.
 
 
 
-## D2 — durable recipe store, portability and garage permission gate
+## D3a — confirmed garage proposals and guarded radio
 
-D1 Windows isolated-test CI initially failed because the newly added test
-did not put app/ on sys.path before importing its own dependencies. This
-has been corrected without weakening the test; Ubuntu and the frozen Windows
-EXE and G4 smoke passed D1. D2 CI must be rerun.
+D2 full CI identified a protected historical signed 0.8.4 baseline conflict
+(profiles.py and profile_portability.py hashes). Restored those files byte for
+byte from D1; expected hashes fea16a216202af8601bcd90695392d5b81439688966a32e0af39d373720e7063
+and fc447a205b5711b1d3ab512f07ca6dfc0cb3d800ee02ee2308b49586d834cdfa.
+No signature, version manifest, historical test or launcher changes.
+ExperimentRepository creates the additive non-cascading registry extension
+in the existing database transaction, active-profile save/delete, profile
+existence and exact source ledger recheck on retrieval. Soft deletion uses
+the original tombstone lifecycle; original UUID recipes are inaccessible
+until restored. Versioned transfer adapter reuses original signed backup,
+integrity and progress primitives; actual 0.9 onboarding now selects the
+new transfer route. Legacy v1–v3 archives remain readable. No version 0.9.5
+release was made from the failing development commit.
 
-Additive registry table setup_experiments (existing registry user_version 1):
-max 32 canonical versioned experiment recipes per profile, deduplicated by
-content digest; exact registered recording UUID, owner, game session/player
-and retained lap sequences. Explicit user revision/conditions/goal only.
-No cached performance values or invented evidence. Store checks ledger
-ownership atomically, UI active profile and source stamp/authorization;
-recompute from the selected verified analysis through recompute_owned. Save
-only descriptive/tradeoff evaluations, not rejected comparisons. Explicit
-delete removes recipe only. Same-recording selection, save, reload, recalculate
-and delete integrated in History; cross-recording domain persistence supports
-future UI. A loaded recipe is not proof source data still matches.
+SETUP LAB History now offers directional hypotheses only for repeated
+measured evidence. Choose one symptom/parameter; driver explicitly enters
+the actual menu min/max/step and revision, confirms editability and comparable
+conditions, requests a one-step test. Host obtains a fresh real receiver
+snapshot; source owner, stamp, matched setup, current local practice,
+stationary garage, temperature/assist/context, generation and one-step
+bounds are rechecked. No qualifying/race setup command, speculative
+slider values, game writes or advice from an inspection-only hypothesis.
+The permission is one-shot (15 s), request is explicit, and view selection,
+profile/source change, loss/rewind/motion and changed setup invalidate it.
 
-Soft profile deletion includes recipes in snapshot v3 if present; existing
-snapshots v1/v2 and registry remain readable. Profile portable ZIP v4 is
-written only if recipes exist; v1/v2/v3 remain readable, v4 includes bookmark
-metadata and validated recipe entries in manifest. Preserve/merge map original
-session IDs, copy remaps all referenced records to new UUIDs and profile;
-invalid/missing/foreign references fail before mutation. Merge deduplicates
-identical recipes, over-cap or invalid import aborts transaction and cleans
-staged files. Recipes reference measurements, not protected telemetry copies.
-Older releases cannot read v4 archives; v2/v3 still used without saved recipes.
-A downgrade before exporting recipes is not a supported preservation workflow.
+The existing LiveScreens090 routes the accepted proposal through
+EngineerConversation's owned chronological stream (SETUP_TRIAL, <= one
+entry per 30 s), existing recording radio journal and LocalRadioVoice.
+Source range and parameter are included in evidence. No new UDP receiver,
+TTS process type, voice model or launcher version. Voice accepts this
+code only with a revocable predicate; checks at queue acceptance, before
+synthesis, before playback, and while active on LIVE refresh. Callback
+uses the receiver snapshot and read-only native-record guard, not Tk.
+Stale/withdrawn advice is discarded or active playback cancelled; a
+historical text entry does not guarantee audio playback. Current numeric
+directions remain engineering hypotheses, not assured improvements.
 
-Separate setup_recommendation_gate prepares only a directional candidate
-from repeated measured diagnosis, known same weekend/team/car-setup/assists/
-dry conditions and current auxiliary setup. Driver must explicitly confirm
-same car revision/conditions and actual parameter availability, min/max/step
-in the current menu. No imitation of game slider limits. Only local practice,
-fresh live snapshot (received within 0.5s), stationary and driver status
-garage; no simulation, racing, unknown Parc Fermé, stale source, changed
-configuration/generation, or revoked archive. A confirmation is bound to
-profile/session/player/generation/setup/parameter and expires after 15s.
-One exact decimal step inside confirmed limits; only tiny wire precision
-tolerance, no extrapolation. Inspection-only diagnosis cannot become a numeric
-command. still_valid re-evaluates all gates at delivery; the module is pure
-and not yet connected to live host, garage dialog, or radio dispatcher.
-D3 must integrate prompt, user attestation, live generation and source-bound
-candidate revalidation immediately before dispatch; no actual permission or
-audio claim yet. Real FP calibration remains pending.
+Local targeted regression: 49 tests run (48 passed, 1 Tk unavailable on
+headless host) plus 35 existing profile/Weekend/setup tests passed.
+New synthetic tests cover owned live garage host dispatch, menu refusal,
+motion and UI revocation, radio generation/cooldown and stale queued/active
+speech. No actual audio or controlled FP validation on target PC this turn.
+Full CI pending. Cross-recording A/B selection UI and pre-qual briefing
+remain open; cross-recording recipes already supported in domain/storage.
 
-Local isolated regression: 80 tests run (79 passed, 1 Tk test skipped on
-headless dev host), including 26 original profile portability tests, saved
-recipe preservation/copy/merge/delete/restore, malicious archive refusal,
-source modification revocation and synthetic one-step/expiry/motion gates.
-No new runtime dependency, voice/launcher unchanged.
+## D3b — two recorded practice sessions
+
+A/B comparison keeps the primary recording A and an explicitly selected B
+from the active profile catalogue. B is read by the same cancellable
+single background worker; only two analyzed reports are held for A/B.
+Switching B or revoking a source clears the displayed result and attestation.
+For distinct recordings the driver additionally confirms chronology and
+same weekend; the domain independently verifies weekend identifiers,
+context and matched conditions. No fastest-lap sampling or auto-shortening.
+The saved recipe is recomputed against both exact owned reports; modifying
+either file or switching profiles revokes access. To reopen a two-source
+recipe, analyze both source recordings again. No cached result or audio
+recommendation follows from an A/B comparison alone.
+
+Local: 50 focused tests run (49 passed, one Tk unavailable) and 35 existing
+regression tests passed. Added synthetic cross-recording save/read/revoke
+coverage and desktop UI assertions. Real FP pair and Windows UI still
+require validation. E pre-qual briefing remains open.
