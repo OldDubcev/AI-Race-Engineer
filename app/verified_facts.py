@@ -101,10 +101,12 @@ def from_live_snapshot(snapshot, *, session_key: str, profile_key: str,
 
 
 def _observed_facts(data, *, data_ages, age, now, max_age_seconds, ers_unit,
-                    source, session_key, profile_key, provenance):
+                    source, session_key, profile_key, provenance, channels=None):
     """One scalar validation/normalization policy for observed LIVE and RAW."""
     facts = []
-    for channel, unit in SCALAR_UNITS.items():
+    selected = SCALAR_UNITS.items() if channels is None else (
+        (channel, SCALAR_UNITS[channel]) for channel in channels if channel in SCALAR_UNITS)
+    for channel, unit in selected:
         if channel == "tyre_wear_max":
             wheel_wear = data.get("wear")
             value = (max(wheel_wear)
@@ -178,7 +180,7 @@ def _observed_facts(data, *, data_ages, age, now, max_age_seconds, ers_unit,
 
 
 def from_replay_observation(data, *, session_key, profile_key, game_seconds,
-                            recording_id, sequence):
+                            recording_id, sequence, channels=None):
     """For verified retained packets from the owned clean Replay reader.
 
     All values come from this packet, not an interpolated multi-packet state.
@@ -195,4 +197,5 @@ def from_replay_observation(data, *, session_key, profile_key, game_seconds,
         data, data_ages={k: 0.0 for k in data}, age=0.0,
         now=game_seconds, max_age_seconds=1.0, ers_unit="percent",
         source="REPLAY", session_key=session_key, profile_key=profile_key,
-        provenance=f"clean-raw:{recording_id}:{sequence}"))
+        provenance=f"clean-raw:{recording_id}:{sequence}", channels=channels))
+

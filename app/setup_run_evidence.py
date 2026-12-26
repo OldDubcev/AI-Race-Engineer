@@ -13,8 +13,18 @@ BIN_METRES = 50
 MAX_LAPS = 256
 # Game-clock age, not wall clock. Slow session/setup packets have their own
 # cadence. These limits are conservative engineering hypotheses, not physics.
-TTL = {1: 2.0, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
+TTL = {0: .25, 1: 2.0, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
 MIN_COVERAGE = .85
+RUN_CHANNELS = {
+    0: ("g_lateral","g_longitudinal"),
+    1: ("weather","safety_car"),
+    2: ("lap","lap_distance","lastlap","lap_invalid","pit_status","driver_status",
+        "gap_ahead","gap_behind"),
+    6: ("speed","throttle","brake","steer"),
+    7: ("compound","fuel","age"),
+    10: ("damage_max","tyre_wear_max"),
+    13: ("wheel_slip_ratio_rl","wheel_slip_ratio_rr"),
+}
 
 
 @dataclass(frozen=True)
@@ -26,6 +36,13 @@ class DistanceSample:
     brake: float
     steer: float
     rear_slip_wire: tuple | None
+    distance_m: float | None = None
+    game_seconds: float | None = None
+    control_sequence: int | None = None
+    lateral_g: float | None = None
+    longitudinal_g: float | None = None
+    g_sequence: int | None = None
+    motion_sequence: int | None = None
 
 
 @dataclass(frozen=True)
@@ -147,12 +164,12 @@ class RunEvidenceCollector:
                 facts[f.channel] = f.value
             kind = row.packet_id
             if kind in TTL:
-                self.cache[kind] = (now, facts)
+                self.cache[kind] = (now, facts, row.sequence)
             if kind == 1:
                 if (self.context != row.session_context or self.length != row.track_length_m):
                     # Same UID can be reused across session stages.
                     self._reset()
-                    self.cache[1] = (now, facts)
+                    self.cache[1] = (now, facts, row.sequence)
                 self.context, self.length = row.session_context, row.track_length_m
             if kind == 5:
                 s = row.setup
@@ -195,6 +212,7 @@ class RunEvidenceCollector:
             damage = self._get(10, now)
             control = self._get(6, now)
             motion = self._get(13, now)
+            g_force = self._get(0, now)
             setup = self.setup_id if 5 in self.cache and 0 <= now-self.cache[5][0] <= TTL[5] else None
             if not c["bins"] and c["setup"] is None:
                 c["setup"], c["weather"] = setup, context.get("weather")
@@ -236,7 +254,11 @@ class RunEvidenceCollector:
                 slip = tuple(motion.get("wheel_slip_ratio_"+w) for w in ("rl","rr"))
                 c["bins"][i] = DistanceSample(i, row.sequence, control["speed"],
                     control["throttle"], control["brake"], control["steer"],
-                    slip if None not in slip else None)
+                    slip if None not in slip else None, distance, now,
+                    self.cache[6][2], g_force.get("g_lateral"),
+                    g_force.get("g_longitudinal"),
+                    self.cache[0][2] if g_force else None,
+                    self.cache[13][2] if motion else None)
         return tuple(self.laps)
 
     def finish(self):
@@ -258,7 +280,7 @@ def pace_observation(laps):
                 evidence=tuple((x.start_sequence,x.end_sequence) for x in clean))
 
 
-def read_run_evidence(cursor, index, *, recording_id, session_uid, player_index):
+def read_run_evidence(cursor, index, *, recording_id, session_uid, player_index, progress=None):
     """Worker-only entry: stream existing authorized clean references in batches.
 
     The owner must already authorize the recording and validate the index.
@@ -276,6 +298,9 @@ def read_run_evidence(cursor, index, *, recording_id, session_uid, player_index)
         recording_id=recording_id, session_uid=session_uid, player_index=player_index)
     for start in range(0,len(index.references),MAX_BATCH):
         collector.feed(read_clean_measurements(cursor,index,recording_id=recording_id,
-            session_uid=session_uid,player_index=player_index,start=start))
+            session_uid=session_uid,player_index=player_index,start=start,
+            fact_channels_by_packet=RUN_CHANNELS))
+        if progress is not None:
+            progress(start,min(start+MAX_BATCH,len(index.references)))
     cursor._authorized()
     return collector.finish()

@@ -35,11 +35,14 @@ class CleanMeasurement:
 
 
 def read_clean_measurements(cursor, index, *, recording_id, session_uid,
-                            player_index, start, count=MAX_BATCH):
+                            player_index, start, count=MAX_BATCH,
+                            fact_channels_by_packet=None):
     """Read at most 256 contiguous retained refs on the existing worker.
 
     Expected owner/session/player required. Unknown packets return empty facts.
     Source provenance, consent and training eligibility are separate gates.
+    Optional worker-selected channel projection preserves reference validation,
+    row order/seams and setup/session metadata; no other facts are emitted.
     """
     if (not isinstance(recording_id, str) or not recording_id.strip()
             or not isinstance(session_uid, str) or len(session_uid) != 16
@@ -76,12 +79,14 @@ def read_clean_measurements(cursor, index, *, recording_id, session_uid,
                 or not math.isfinite(r.game_seconds) or r.game_seconds < 0
                 or struct.unpack_from("<f", p, 15)[0] != r.game_seconds):
             raise ReplayTimelineError090("Measurement owner or source mismatch")
-        decoded = decode_packet(p)
+        channels = (None if fact_channels_by_packet is None else
+                    fact_channels_by_packet.get(r.packet_id, ()))
+        decoded = decode_packet(p) if channels is None or channels or r.packet_id in (1,5) else None
         values = decoded[3] if decoded is not None else {}
         facts = from_replay_observation(
             values, session_key=session_uid, profile_key=cursor.profile_id,
             game_seconds=r.game_seconds, recording_id=recording_id,
-            sequence=r.sequence)
+            sequence=r.sequence, channels=channels)
         setup = decode_setup(p) if r.packet_id == 5 else None
         # Session identity and track length must come from this exact retained
         # packet; absence is not inherited across a chronology seam.

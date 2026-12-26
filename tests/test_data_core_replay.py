@@ -78,6 +78,19 @@ class DataCoreReplayTests(unittest.TestCase):
                 f = next(f for f in rows[1].facts if f.channel=="front_wheels_angle")
                 self.assertEqual((f.value, f.unit, f.source), (.25,"rad","REPLAY"))
                 self.assertEqual(f.provenance, "clean-raw:practice:4")
+                projected = read_clean_measurements(cursor, index, start=0, count=3,
+                    fact_channels_by_packet={13: ("front_wheels_angle",)}, **kwargs)
+                full = rows + tail
+                self.assertEqual([(r.sequence,r.break_before,r.setup,r.session_context,
+                                   r.track_length_m) for r in projected],
+                                 [(r.sequence,r.break_before,r.setup,r.session_context,
+                                   r.track_length_m) for r in full])
+                self.assertEqual(projected[1].facts,(f,))
+                self.assertEqual(projected[0].facts,())
+                with self.assertRaises(ReplayTimelineError090):
+                    read_clean_measurements(cursor,index,start=0,
+                        fact_channels_by_packet={},**dict(kwargs,player_index=0))
+
                 live = LiveAccumulator090()
                 live.ingest(packets[3], 10)
                 facts = from_live_snapshot(live.snapshot(10.1), session_key=UID.hex(),
@@ -133,3 +146,4 @@ class DataCoreReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
