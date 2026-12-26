@@ -2,13 +2,13 @@
 
 Гоночный инженер для EA Sports F1 25 (включая сезонный пакет 2026), Windows 11 и PS5/PS5 Pro. Проект в разработке до целевой v1.0.
 
-**Стабильная поставка:** [ARE v0.9.3](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.9.3) · [AI Race Launcher 2.0.1](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v2.0.1) · Voice Engine Руслан 1.0.0.
-[Подписанное обновление и откат — PASS](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51106019219) · [Публикация — PASS](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51108718245). Дополнительная оценка радиосвязи в реальной гонке после релиза.
+**Стабильная поставка:** [ARE v0.9.4](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.9.4) · [AI Race Launcher 2.0.1](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v2.0.1) · Voice Engine Руслан 1.0.0.
+[Подписанное обновление, откат и публикация — PASS](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51950340356). Дополнительная оценка радиосвязи в реальной гонке после релиза.
 
 ## Установка и первое подключение
 
-1. Скачайте полный `AI-Race-Launcher-v2.0.1-Windows.zip` из [релиза Launcher](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v2.0.1), распакуйте целиком и запустите EXE. Если Launcher уже установлен, используйте его для обновления ARE до 0.9.3.
-2. Альтернатива — полный `AI-Race-Engineer-v0.9.3-Windows-portable.zip` из [релиза ARE](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.9.3); не извлекайте только EXE без остальных файлов.
+1. Скачайте полный `AI-Race-Launcher-v2.0.1-Windows.zip` из [релиза Launcher](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/launcher-v2.0.1), распакуйте целиком и запустите EXE. Если Launcher уже установлен, используйте его для обновления ARE до 0.9.4.
+2. Альтернатива — полный `AI-Race-Engineer-v0.9.4-Windows-portable.zip` из [релиза ARE](https://github.com/OldDubcev/AI-Race-Engineer/releases/tag/v0.9.4); не извлекайте только EXE без остальных файлов.
 3. Выберите/создайте профиль в ARE. На PS5 **в настройках телеметрии самой игры F1 25** включите отправку UDP, укажите локальный IP-адрес Windows-ПК с ARE и порт `20777`. В приложении ARE отдельно настраивать UDP не требуется: оно автоматически принимает телеметрию на порту `20777`. Не запускайте второй приёмник того же потока. При отсутствии данных LIVE честно показывает ожидание/потерю связи.
 4. Ruslan 1.0.0 в Launcher-поставке загружается ARE один раз (~157 МБ), затем работает офлайн; portable содержит голос. Во время подготовки явно обозначен мужской Windows fallback. Аудио воспроизводит ПК, не сама PS5.
 
@@ -21,7 +21,9 @@
 - **REPLAY STUDIO:** библиотека записей профиля, единственное Flashback-clean воспроизведение, графики/события и журнал последних 500 сформированных реплик радио завершённой сессии. Журнал — текст, не аудиозапись и не гарантия фактической озвучки.
 - **Профили и данные:** локальные профили, владение записями, переносимость. Обратная связь: локальная очередь; приватная сетевая отправка ещё в [#102](https://github.com/OldDubcev/AI-Race-Engineer/issues/102).
 
-**Следующий релиз 0.9.4:** [SETUP LAB Foundation (#172)](https://github.com/OldDubcev/AI-Race-Engineer/issues/172) — Data Core, контекст уик-энда, закрытый парк, история и интерфейс. Уникальные конфигурации получают номера SETUP №1, №2 и т. д. в рамках текущего заезда; архивы не влияют на эту нумерацию. Время изменений отображается в минутах и секундах. Рекомендации и A/B — 0.9.5 Intelligence. Имя инженера задаётся в профиле; Руслан — название голосовой модели. Foundation принята владельцем, подписанная поставка готовится: [Data Core](docs/ARE_094_DATA_CORE.md), [Weekend Engineering](docs/ARE_094_WEEKEND_ENGINEERING.md), [SETUP LAB UI](docs/ARE_094_SETUP_LAB_UI.md). В стабильной 0.9.3 SETUP LAB отсутствует. [Утверждённый план релизов](ROADMAP.md).
+- **SETUP LAB (0.9.4):** текущий сетап (20 параметров), контекст стандартного и спринтерского уик-энда, консервативный статус Parc Fermé, история изменений и сравнение значений. Уникальные конфигурации получают номера SETUP №1, №2 и т. д. в рамках текущего заезда; архивы не влияют на нумерацию. Время — минуты:секунды. [Data Core](docs/ARE_094_DATA_CORE.md) · [Weekend Engineering](docs/ARE_094_WEEKEND_ENGINEERING.md) · [SETUP LAB UI](docs/ARE_094_SETUP_LAB_UI.md).
+
+**Следующий релиз 0.9.5 — SETUP LAB Intelligence:** диагностика, рекомендации инженера и A/B. Имя инженера задаётся в профиле; Руслан — название голосовой модели. [Утверждённый план релизов](ROADMAP.md).
 
 RACE ANALYTICS (послегоночный брифинг, текстовый Q&A, доказательные переходы) — цель 0.9.6, не готовая функция. Двусторонний голосовой диалог не реализован.
 
@@ -35,5 +37,4 @@ RACE ANALYTICS (послегоночный брифинг, текстовый Q&
 
 Исторические срезы разработки, прежние команды QA, архитектурные решения и старые статусы из [README до ревизии](https://github.com/OldDubcev/AI-Race-Engineer/blob/1522235b507da39407058645ec8b9a43fd8a6450/README.md) сохранены в Git и в тематических документах. Не использовать их как инструкции для установки текущей версии.
 
-
-0.9.4: [Candidate QA](docs/ARE_094_QA.md) — isolated unsigned build accepted by owner (QA-01–10 PASS), signed publication pending; stable release unchanged until publication.
+0.9.4: [QA-01–10 PASS, приёмка владельцем](docs/ARE_094_QA.md) · [Полные примечания к релизу](docs/release-notes/v0.9.4.md).

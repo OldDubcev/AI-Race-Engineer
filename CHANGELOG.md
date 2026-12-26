@@ -1,5 +1,10 @@
 # Changelog — published releases
 
+## ARE 0.9.4 — published 26.12.2026
+
+- SETUP LAB Foundation: 20 settings, setup identity and session-local numbering, standard/sprint weekend context, Parc Fermé, history and value comparison. Smooth rendering and minutes:seconds display; no internal IDs or observation counts in the comparison picker. [Full notes](docs/release-notes/v0.9.4.md).
+- Owner QA-01–10 PASS; signed install/rollback and publication [PASS](https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51950340356). Launcher 2.0.1 and approved Ruslan Voice Engine 1.0.0 unchanged. Recommendations and A/B are planned for 0.9.5.
+
 ## ARE 0.9.3 — published 22.12.2026
 
 - Intelligent LIVE radio, Ruslan 1.0.0 offline TTS component, contextual ERS tactics, rewind detection and stale-message expiry, completed-session radio journal. [Full notes](docs/release-notes/v0.9.3.md).
