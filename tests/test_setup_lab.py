@@ -11,7 +11,8 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from live_protocol_090 import LiveAccumulator090
-from setup_lab_model import SetupLabModel, GROUPS, changes, format_value, stage_labels
+from setup_lab_model import (SetupLabModel, SetupDisplayNumbers, GROUPS, changes,
+                             format_value, format_session_time, stage_labels)
 from setup_telemetry import FIELDS, configuration_id
 from test_weekend_engineering import session, team, setup, UID
 from profiles import ProfileStore
@@ -71,6 +72,20 @@ class SetupLabModelTests(unittest.TestCase):
         self.assertNotEqual(first.configuration_id,second.configuration_id)
         self.assertNotEqual(first.game_seconds,third.game_seconds)
         self.assertEqual(configuration_id(first.as_dict()),configuration_id(dict(reversed(list(first.as_dict().items())))))
+
+    def test_display_numbers_and_session_time(self):
+        numbers=SetupDisplayNumbers()
+        self.assertEqual([numbers.label_for(x) for x in ('A','B','A')],
+                         ['SETUP №1','SETUP №2','SETUP №1'])
+        self.assertEqual(numbers.label_for('A',simulation=True),'SETUP №3')
+        self.assertEqual(numbers.label_for('A'),'SETUP №1')
+        numbers.clear()
+        self.assertEqual(numbers.label_for('B'),'SETUP №1')
+        for value,expected in ((0,'00:00'),(59.99,'00:59'),(60,'01:00'),
+                               (1331.6,'22:11'),(1451.2,'24:11'),(1492.6,'24:52'),
+                               (3600,'60:00'),(None,'—'),(-1,'—'),(float('nan'),'—')):
+            with self.subTest(value=value):
+                self.assertEqual(format_session_time(value),expected)
 
     def test_schedule_labels(self):
         self.assertEqual(stage_labels((1,13,16,8,15)),("FP1","SQ","SPRINT","Q","RACE"))
@@ -139,22 +154,34 @@ class SetupLabTkTests(unittest.TestCase):
                 host.setup_lab.sync(a.snapshot(10.1),profile_id=pilot.profile_id,source="qa",simulation=True)
                 panel.render()
                 self.assertEqual(panel.values["on_throttle_diff"].cget("text"),"60%")
+                self.assertTrue(panel.current_title.cget("text").startswith("SETUP №1 ·"))
                 self.assertIn("СИМУЛЯЦИЯ",panel.subtitle.cget("text"))
-                a.ingest(setup(2,55),10.2)
+                a.ingest(setup(62,55),10.2)
                 host.setup_lab.sync(a.snapshot(10.3),profile_id=pilot.profile_id,source="qa",simulation=True)
                 panel.show("history")
                 self.assertEqual(len(panel.options),2)
                 self.assertEqual(len(panel.diff_rows.winfo_children()),1)
                 self.assertIn("1 / 20",panel.compare.cget("text"))
-                a.ingest(setup(3,60),10.4)
+                a.ingest(setup(123,60),10.4)
                 host.setup_lab.sync(a.snapshot(10.5),profile_id=pilot.profile_id,source="qa",simulation=True)
                 panel.render()
                 self.assertEqual(len(panel.options),2)
                 self.assertEqual(len(host.setup_lab.model.versions),3)
                 self.assertIn("наблюдений: 2",panel.options[0][0])
+                self.assertEqual([o[0].split(" · ")[0] for o in panel.options],
+                                 ["SETUP №1","SETUP №2"])
+                self.assertEqual([card.winfo_children()[0].cget("text") for card in panel.live_history.winfo_children()],
+                                 ["SETUP №1  ·  Практика 1  ·  02:03",
+                                  "SETUP №2  ·  Практика 1  ·  01:02",
+                                  "SETUP №1  ·  Практика 1  ·  00:01"])
                 panel.show("weekend")
                 self.assertIn("Практика 1",panel.weekend_text.cget("text"))
                 panel.show("current")
+                self.assertTrue(panel.current_title.cget("text").startswith("SETUP №1 ·"))
+                host.setup_lab.offline()
+                panel.render()
+                self.assertTrue(panel.current_title.cget("text").startswith("SETUP №1 ·"))
+                self.assertIn("не LIVE",panel.current_title.cget("text"))
                 panel._layout_groups(900)
                 self.assertEqual(panel._columns,2)
                 panel._layout_groups(600)
@@ -162,6 +189,7 @@ class SetupLabTkTests(unittest.TestCase):
                 host.setup_lab.before_profile_change()
                 self.assertEqual(host.shell.current_section,"live_race")
                 self.assertEqual(host.setup_lab.model.versions,[])
+                self.assertEqual(host.setup_lab.setup_numbers.label_for("new-profile"),"SETUP №1")
                 self.assertIsNone(panel.timer)
             finally:
                 host.close()

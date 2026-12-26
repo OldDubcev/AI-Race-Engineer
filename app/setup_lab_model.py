@@ -24,6 +24,36 @@ def format_value(key, value):
             f"{value:.1f}" if unit==" psi" else f"{value:g}")+unit
 
 
+def format_session_time(seconds):
+    """Elapsed game time in minutes:seconds, without rounding into the future."""
+    if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds<0:
+        return "—"
+    minutes,seconds=divmod(int(seconds),60)
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+class SetupDisplayNumbers:
+    """Profile-runtime aliases, independent of observation order in the UI.
+
+    Full content IDs remain the comparison keys. Only distinct configurations
+    get an alias, and simulated observations never share a real alias.
+    """
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._numbers={}
+
+    def number_for(self, identity, *, simulation=False):
+        key=(bool(simulation),identity)
+        if key not in self._numbers:
+            self._numbers[key]=len(self._numbers)+1
+        return self._numbers[key]
+
+    def label_for(self, identity, *, simulation=False):
+        return f"SETUP №{self.number_for(identity,simulation=simulation)}"
+
+
 def changes(before, after):
     if not before or not after:
         return ()

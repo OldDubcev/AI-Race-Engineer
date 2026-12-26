@@ -23,3 +23,5 @@ car revision remain unconfirmed. CI and target PC visual/PS5 acceptance
 remain required. Icon is a reused bundled tyre PNG, not a new generated asset.
 
 The schedule strip is responsive and uses observed stage codes only. The ledger catalogue is not a certificate of completion for imported or historical QA files; full authorization is checked before any read. Cached results carry source file stat identity and are revoked on file/owner change. Archive worker is covered by a real temporary ProfileStore/SQLite test with cancellation and byte immutability. Live observations are sampled at 500 ms, not all intermediate garage actions.
+
+Display aliases: SETUP №1, №2, … are assigned in first-seen order to distinct content IDs in the active profile runtime (including authorized loaded archives). Returning to the same configuration retains its number in current/history/comparison; simulated and real observations remain separate. Aliases reset on profile reset/switch or application restart; underlying content IDs and recorded timestamps remain unchanged. The history displays elapsed game time as minutes:seconds (e.g. 24:52).
