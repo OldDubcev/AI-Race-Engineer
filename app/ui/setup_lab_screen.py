@@ -16,6 +16,8 @@ from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
 from setup_run_evidence import read_run_evidence
 from setup_ab_experiment import recompute_owned
+from setup_experiment_store import ExperimentRepository
+from setup_recommendation_gate import (candidate_from_stint, GarageConfirmation, prepare, still_valid)
 from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels)
@@ -91,8 +93,12 @@ def archive_intelligence(record, guard, cancelled):
 
 
 class SetupLabHost:
-    def __init__(self,shell,store,*,is_recording_active):
+    def __init__(self,shell,store,*,is_recording_active,live_provider=None,send_setup=None):
         self.shell,self.store=shell,store
+        self.experiments=ExperimentRepository(store)
+        self.live_provider=live_provider
+        self.send_setup=send_setup
+        self.proposal_epoch=0
         self.guard=ReplayAccessGuard(store,is_recording_active=is_recording_active)
         self.model=SetupLabModel()
         self.closed=False
@@ -112,7 +118,11 @@ class SetupLabHost:
         self.panel=SetupLabScreen(parent,self)
         return self.panel
 
+    def invalidate_setup(self):
+        self.proposal_epoch+=1
+
     def reset(self):
+        self.invalidate_setup()
         if self.cancelled:
             self.cancelled.set()
         self.model.reset()
@@ -148,6 +158,7 @@ class SetupLabHost:
                           now=time.monotonic(),simulation=simulation)
 
     def offline(self):
+        self.invalidate_setup()
         self.model.offline()
 
     def records(self):
@@ -195,6 +206,7 @@ class SetupLabHost:
         if record[1]!=self.profile or not self.guard(record[1],record[2]):
             self.message="Запись недоступна или ещё записывается"
             return
+        self.invalidate_setup()
         self.analysis=None
         self.cancelled=Event()
         self.pending_record=record
@@ -216,13 +228,63 @@ class SetupLabHost:
             return None
         return record,report
 
+    def recommend_setup(self,report,stint_index,diagnosis_index,parameter,*,minimum,maximum,
+                        step,revision,menu_available,comparable):
+        """Explicit garage confirmation. The worker guard never touches Tk."""
+        current=self.verified_analysis()
+        if (current is None or current[1] is not report or
+                not callable(self.live_provider) or not callable(self.send_setup)
+                or not 0<=stint_index<len(report.stints)):
+            return None
+        record,_,stamp=self.analysis
+        candidate=candidate_from_stint(report.stints[stint_index],diagnosis_index,parameter)
+        if candidate is None:
+            return None
+        try:
+            live=self.live_provider()
+            if live is None:
+                return None
+            source,snapshot,received_at,simulation=live
+            now=time.monotonic()
+            confirmation=GarageConfirmation(record[1],snapshot.session_uid,snapshot.player_car_index,
+                snapshot.generation,candidate.setup_id,parameter,minimum,maximum,step,
+                revision,menu_available,comparable,now)
+            self.invalidate_setup()
+            epoch=self.proposal_epoch
+            def source_verified(c):
+                # No widgets or mutating cache calls on the voice worker.
+                active_analysis=self.analysis
+                return (not self.closed and self.proposal_epoch==epoch and
+                    self.profile==c.profile_id and c.recording_id==record[0]
+                    and active_analysis is not None and active_analysis[1] is report
+                    and self.guard(record[1],record[2]) is True and _stamp(record[2])==stamp)
+            proposal=prepare(candidate,confirmation,snapshot,profile_id=record[1],
+                received_at=received_at,now=now,simulation=simulation,source_verified=source_verified)
+            if proposal is None:
+                return None
+            def validator():
+                try:
+                    if not source_verified(candidate):
+                        return False
+                    live=self.live_provider()
+                    if live is None or live[0] is not source:
+                        return False
+                    _,latest,at,sim=live
+                    return still_valid(proposal,latest,profile_id=record[1],received_at=at,
+                        now=time.monotonic(),simulation=sim,source_verified=lambda c:c==candidate and self.proposal_epoch==epoch)
+                except Exception:
+                    return False
+            return proposal if validator() and self.send_setup(proposal,validator) else None
+        except (ValueError,TypeError,RuntimeError,OSError,AttributeError):
+            return None
+
     def saved_experiments(self):
         """Current verified recording only; cross-recording UI follows separately."""
         current=self.verified_analysis()
         if current is None:
             return ()
         record,_=current
-        return tuple((key,recipe,created) for key,recipe,created in self.store.setup_experiments(record[1])
+        return tuple((key,recipe,created) for key,recipe,created in self.experiments.list(record[1])
                      if all(r.recording_id==record[0] for r in recipe.baseline+recipe.variant))
 
     def recompute_experiment(self,recipe):
@@ -247,12 +309,12 @@ class SetupLabHost:
             raise ValueError("Experiment result not verified")
         if self.verified_analysis() is None:
             raise ValueError("Recording revoked")
-        return self.store.save_setup_experiment(current.recipe.context.profile_id,current.recipe)
+        return self.experiments.save(current.recipe.context.profile_id,current.recipe)
 
     def delete_experiment(self,key):
         if self.verified_analysis() is None or key not in {k for k,_,_ in self.saved_experiments()}:
             raise ValueError("Experiment unavailable")
-        return self.store.delete_setup_experiment(self.profile,key)
+        return self.experiments.delete(self.profile,key)
 
     def collect(self):
         if self.future is None or not self.future.done():
@@ -497,6 +559,7 @@ class SetupLabScreen(tk.Frame):
         self.stint_box.bind("<<ComboboxSelected>>",lambda e:self._render_diagnosis())
         self.diagnosis=label(self.analysis_details,"",bg=SURFACE,wraplength=680)
         self.diagnosis.pack(fill="x",pady=5)
+        self._build_garage()
         label(self.analysis_details,"Контролируемое сравнение A/B",bg=SURFACE,bold=True,size=11).pack(fill="x",pady=(8,2))
         label(self.analysis_details,"В обеих сериях берутся первые N чистых кругов, не лучшие по времени.",bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x")
         self.ab_left=ttk.Combobox(self.analysis_details,state="readonly")
@@ -547,6 +610,74 @@ class SetupLabScreen(tk.Frame):
         self.ab_current=None
         self.analysis_signature=None
         self.analysis_report=None
+
+    def _build_garage(self):
+        self.garage=tk.Frame(self.analysis_details,bg=SURFACE)
+        label(self.garage,"Проверка настройки в игровом гараже",bg=SURFACE,bold=True).pack(fill="x")
+        self.garage_choice=ttk.Combobox(self.garage,state="readonly")
+        self.garage_choice.pack(fill="x",pady=3)
+        self.garage_choice.bind("<<ComboboxSelected>>",lambda e:self._reset_garage_confirmation())
+        self.garage_options=()
+        label(self.garage,"Укажите фактические доступные значения из меню игры.",bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x")
+        fields=tk.Frame(self.garage,bg=SURFACE)
+        fields.pack(fill="x",pady=3)
+        self.garage_vars=[]
+        for name in ("Мин.","Макс.","Шаг","Ревизия машины"):
+            label(fields,name,bg=SURFACE).pack(side="left",padx=(0,3))
+            var=tk.StringVar()
+            var.trace_add("write",lambda *_:self._reset_garage_confirmation())
+            ttk.Entry(fields,textvariable=var,width=7 if name!="Ревизия машины" else 14).pack(side="left",padx=(0,6))
+            self.garage_vars.append(var)
+        self.garage_confirm=tk.BooleanVar(value=False)
+        tk.Checkbutton(self.garage,variable=self.garage_confirm,text="Подтверждаю: параметр доступен сейчас в меню, машина и условия сопоставимы.",
+            bg=SURFACE,fg=TEXT,activebackground=SURFACE,activeforeground=TEXT,selectcolor=BG,
+            anchor="w",justify="left",wraplength=620).pack(fill="x")
+        button(self.garage,"Проверить и передать инженеру",self._send_garage).pack(anchor="w",pady=3)
+        self.garage_status=label(self.garage,"",bg=SURFACE,color=MUTED,wraplength=640)
+        self.garage_status.pack(fill="x",pady=3)
+
+    def _reset_garage_confirmation(self):
+        if hasattr(self.host,"invalidate_setup"):
+            self.host.invalidate_setup()
+        if hasattr(self,"garage_confirm"):
+            self.garage_confirm.set(False)
+        if hasattr(self,"garage_status") and self.garage_status.winfo_exists():
+            self.garage_status.configure(text="")
+
+    def _render_garage(self,stint):
+        self._reset_garage_confirmation()
+        self.garage_options=tuple((i,h.parameter) for i,d in enumerate(stint.report.diagnoses)
+            for h in d.possible_tests if candidate_from_stint(stint,i,h.parameter) is not None)
+        self.garage_choice.configure(values=[f"{stint.report.diagnoses[i].title} · {PARAMETERS[p][0]}"
+                                             for i,p in self.garage_options])
+        if self.garage_options:
+            self.garage_choice.current(0)
+            self.garage.pack(fill="x",after=self.diagnosis,pady=5)
+        else:
+            self.garage.pack_forget()
+        for var in self.garage_vars:
+            var.set("")
+
+    def _send_garage(self):
+        report=self.analysis_report
+        index=self.garage_choice.current()
+        if report is None or not 0<=index<len(self.garage_options):
+            return
+        d,p=self.garage_options[index]
+        lo,hi,step,revision=(v.get().strip().replace(",",".") for v in self.garage_vars)
+        confirmed=self.garage_confirm.get()
+        self.garage_confirm.set(False)
+        try:
+            proposal=self.host.recommend_setup(report,self.stint_box.current(),d,p,minimum=lo,
+                maximum=hi,step=step,revision=revision,menu_available=confirmed,comparable=confirmed)
+        except (ValueError,TypeError,RuntimeError):
+            proposal=None
+        if proposal is None:
+            self.garage_status.configure(text="Не передано: проверьте актуальный сетап, практику, подтверждение меню, пределы и шаг. Нужна свежая телеметрия неподвижной машины.")
+        else:
+            self.garage_status.configure(text=f"Передано в LIVE ANALYTICS на момент проверки: "
+                f"{PARAMETERS[p][0]} {format_value(p,proposal.before)} → {format_value(p,proposal.after)}. "
+                "Гипотеза для следующей серии, не автоматическое изменение.")
 
     def _clear_ab_result(self):
         self.ab_current=None
@@ -611,6 +742,8 @@ class SetupLabScreen(tk.Frame):
         self.analysis_report=None
         self.analysis_signature=None
         self.analysis_details.pack_forget()
+        self._reset_garage_confirmation()
+        self.garage.pack_forget()
         self.analysis_summary.configure(text="Выберите запись и запустите анализ.")
         self.ab_confirmed.set(False)
         self.ab_revision_var.set("")
@@ -671,6 +804,7 @@ class SetupLabScreen(tk.Frame):
         i=self.stint_box.current()
         if report is not None and 0<=i<len(report.stints):
             self.diagnosis.configure(text=diagnosis_text(report.stints[i]))
+            self._render_garage(report.stints[i])
 
     def _compare_ab(self):
         self._render_analysis()

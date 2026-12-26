@@ -147,3 +147,67 @@ def read(db,owner):
         sources_match(recipe,sources)
         result.append((key,recipe,created))
     return tuple(result)
+
+
+class ExperimentRepository:
+    """Additive extension over the existing registry; no baseline mutation.
+
+    A soft-deleted identity retains its recipes, inaccessible until the same
+    UUID is restored by the original profile lifecycle. No foreign-key cascade
+    may discard recipes when the original store archives the identity.
+    """
+    def __init__(self,store):
+        self.store=store
+        with store._db() as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS setup_experiments ("
+                       "profile_id TEXT NOT NULL, recipe_id TEXT NOT NULL, "
+                       "payload TEXT NOT NULL, created_at TEXT NOT NULL, "
+                       "PRIMARY KEY(profile_id,recipe_id))")
+            # Recover the unpublished D2 draft table if a developer has run it.
+            if db.execute("PRAGMA foreign_key_list(setup_experiments)").fetchall():
+                db.execute("ALTER TABLE setup_experiments RENAME TO setup_experiments_draft")
+                db.execute("CREATE TABLE setup_experiments (profile_id TEXT NOT NULL,"
+                           "recipe_id TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL,"
+                           "PRIMARY KEY(profile_id,recipe_id))")
+                db.execute("INSERT INTO setup_experiments SELECT * FROM setup_experiments_draft")
+                db.execute("DROP TABLE setup_experiments_draft")
+
+    @staticmethod
+    def _active(db,owner):
+        from profiles import ProfileError
+        if db.execute("SELECT value FROM preferences WHERE key='active_profile'").fetchone()!=(owner,):
+            raise ProfileError("Профиль эксперимента не активен")
+
+    def save(self,owner,recipe):
+        from profiles import ProfileError,_utc
+        try:
+            _uuid(owner)
+            with self.store._db() as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                self._active(db,owner)
+                return insert(db,owner,recipe,_utc())
+        except (ValueError,TypeError) as exc:
+            raise ProfileError("Эксперимент не сохранён: проверьте условия и записи") from exc
+
+    def list(self,owner):
+        from profiles import ProfileError
+        try:
+            _uuid(owner)
+            with self.store._db() as db:
+                if db.execute("SELECT 1 FROM profiles WHERE profile_id=?",(owner,)).fetchone() is None:
+                    raise ProfileError("Профиль не найден")
+                return read(db,owner)
+        except (ValueError,TypeError) as exc:
+            raise ProfileError("Сохранённые эксперименты не подтверждены") from exc
+
+    def delete(self,owner,key):
+        from profiles import ProfileError
+        _uuid(owner)
+        if not isinstance(key,str) or not re.fullmatch("[0-9a-f]{64}",key):
+            raise ProfileError("Некорректный идентификатор эксперимента")
+        with self.store._db() as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            self._active(db,owner)
+            return bool(db.execute("DELETE FROM setup_experiments WHERE profile_id=? AND recipe_id=?",
+                                   (owner,key)).rowcount)

@@ -142,10 +142,6 @@ class ProfileStore:
                 db.execute('CREATE TABLE IF NOT EXISTS profile_titles ('
                            'profile_id TEXT PRIMARY KEY REFERENCES profiles(profile_id) '
                            'ON DELETE CASCADE, title TEXT NOT NULL)')
-                db.execute('CREATE TABLE IF NOT EXISTS setup_experiments ('
-                           'profile_id TEXT NOT NULL REFERENCES profiles(profile_id) ON DELETE CASCADE, '
-                           'recipe_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, '
-                           'PRIMARY KEY(profile_id,recipe_id))')
                 if version == 0:
                     db.execute('PRAGMA user_version=1')
 
@@ -342,15 +338,10 @@ class ProfileStore:
                     'SELECT imported_at,updated_at,source_created_at '
                     'FROM profile_metadata WHERE profile_id=?', (profile_id,)
                 ).fetchone(),
-                'setup_experiments': [list(row) for row in db.execute(
-                    'SELECT payload,created_at FROM setup_experiments WHERE profile_id=?',
-                    (profile_id,))],
                 'legacy_assignments': [list(row) for row in db.execute(
                     'SELECT recording_name,profile_id,sha256,assigned_at '
                     'FROM legacy_assignments WHERE profile_id=?', (profile_id,))],
             }
-            if snapshot['setup_experiments']:
-                snapshot['snapshot_format']=3
             deleted_at = _utc()
             db.execute('INSERT INTO deleted_profiles VALUES(?,?,?)',
                        (profile_id, json.dumps(snapshot, ensure_ascii=False), deleted_at))
@@ -404,7 +395,7 @@ class ProfileStore:
                 if row is None:
                     raise ProfileError('Удалённый профиль не найден')
                 payload = json.loads(row[0])
-                if payload['snapshot_format'] not in (1, 2, 3):
+                if payload['snapshot_format'] not in (1, 2):
                     raise ProfileError('Формат архивного профиля не поддерживается')
                 if payload['snapshot_format'] == 1 and payload.get('legacy_assignments'):
                     raise ProfileError('Несовместимый снимок Legacy-записей')
@@ -449,14 +440,6 @@ class ProfileStore:
                     if not full_path.is_file() or full_path.is_symlink():
                         raise ProfileError('Не найдена исходная запись: '+relative)
                     db.execute('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)', session)
-                from setup_experiment_store import decode, insert, MAX_EXPERIMENTS
-                experiments=payload.get('setup_experiments', [])
-                if not isinstance(experiments,list) or len(experiments)>MAX_EXPERIMENTS:
-                    raise ProfileError('Некорректный архив экспериментов')
-                for entry in experiments:
-                    if not isinstance(entry,list) or len(entry)!=2 or not isinstance(entry[1],str):
-                        raise ProfileError('Некорректный архив экспериментов')
-                    insert(db,profile_id,decode(entry[0],profile_id),entry[1])
                 for assignment in payload.get('legacy_assignments', []):
                     if (not isinstance(assignment, list) or len(assignment) != 4 or
                         assignment[1] != profile_id):
@@ -651,44 +634,6 @@ class ProfileStore:
                 'WHERE profile_id=? ORDER BY started_at,rowid', (profile_id,)
             ).fetchall()
 
-    def save_setup_experiment(self, profile_id, recipe):
-        """Deduplicated recipe, not a cached result. Active profile only."""
-        from setup_experiment_store import insert
-        _uuid(profile_id)
-        try:
-            with self._db() as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                active=db.execute("SELECT value FROM preferences WHERE key='active_profile'").fetchone()
-                if active!=(profile_id,):
-                    raise ProfileError('Профиль эксперимента не активен')
-                return insert(db,profile_id,recipe,_utc())
-        except (ValueError,TypeError) as exc:
-            raise ProfileError('Эксперимент не сохранён: проверьте условия и записи') from exc
-
-    def setup_experiments(self, profile_id):
-        from setup_experiment_store import read
-        _uuid(profile_id)
-        try:
-            with self._db() as db:
-                if db.execute("SELECT 1 FROM profiles WHERE profile_id=?",(profile_id,)).fetchone() is None:
-                    raise ProfileError('Профиль не найден')
-                return read(db,profile_id)
-        except (ValueError,TypeError) as exc:
-            raise ProfileError('Сохранённые эксперименты не подтверждены') from exc
-
-    def delete_setup_experiment(self, profile_id, recipe_id):
-        _uuid(profile_id)
-        if not isinstance(recipe_id,str) or not re.fullmatch('[0-9a-f]{64}',recipe_id):
-            raise ProfileError('Некорректный идентификатор эксперимента')
-        with self._db() as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            active=db.execute("SELECT value FROM preferences WHERE key='active_profile'").fetchone()
-            if active!=(profile_id,):
-                raise ProfileError('Профиль эксперимента не активен')
-            return bool(db.execute("DELETE FROM setup_experiments WHERE profile_id=? AND recipe_id=?",
-                                   (profile_id,recipe_id)).rowcount)
-
     def legacy_count(self):
         """The old common archive is deliberately UNASSIGNED in v0.6.0."""
         return len(list((self.data_root / 'recordings').glob('*.sqlite')))
-

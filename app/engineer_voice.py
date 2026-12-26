@@ -192,6 +192,7 @@ class LocalRadioVoice:
         self._values = None
         self._active_entry = None
         self._queue = deque()
+        self._setup_validators = {}
         self._condition = threading.Condition()
         self._thread = None
         self._closed = False
@@ -260,7 +261,7 @@ class LocalRadioVoice:
             self._thread = threading.Thread(target=self._work, name="ARE-Radio-TTS", daemon=True)
             self._thread.start()
 
-    def submit(self, entry):
+    def submit(self, entry, *, validator=None):
         """Never blocks UI on speech; one unique sequence per session."""
         identity = (entry.profile_key, entry.session_key, entry.sequence)
         with self._condition:
@@ -268,7 +269,15 @@ class LocalRadioVoice:
                 return False
             now = self._clock()
             self._queue = deque(e for e in self._queue if self._valid(e, now))
+            # Only one short-lived setup instruction may wait or speak.
+            # No ungated SETUP_TRIAL can pass through generic voice submission.
+            if entry.code == "SETUP_TRIAL":
+                if not callable(validator) or any(e.code=="SETUP_TRIAL" for e in self._queue) or (
+                        self._active_entry is not None and self._active_entry.code=="SETUP_TRIAL"):
+                    return False
+                self._setup_validators={identity:validator}
             if not self._valid(entry, now):
+                self._setup_validators.pop(identity,None)
                 return False
             if len(self._queue) >= self.capacity:
                 worst = max(self._queue, key=lambda e: (e.priority, -e.created_at))
@@ -297,6 +306,13 @@ class LocalRadioVoice:
     def _valid(self, entry, now, *, active=False):
         if entry.code == "VOICE_TEST":
             return True
+        if entry.code == "SETUP_TRIAL":
+            guard=self._setup_validators.get((entry.profile_key,entry.session_key,entry.sequence))
+            try:
+                if not callable(guard) or guard() is not True:
+                    return False
+            except Exception:
+                return False
         if now - entry.created_at > (5 if entry.priority == 1 else 3):
             return False
         if self._values is None:
@@ -401,6 +417,10 @@ class LocalRadioVoice:
         self._speak_sapi(text)
 
     def _speak_sapi(self, text):
+        with self._condition:
+            if (self._active_entry is not None and self._active_entry.code=="SETUP_TRIAL"
+                    and not self._valid(self._active_entry,self._clock())):
+                return
         env = dict(os.environ, ARE_RADIO_TEXT=text)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         # No shell=True, no network, no voice files, bounded child lifetime.
@@ -478,6 +498,7 @@ class LocalRadioVoice:
                 self.error = type(exc).__name__
             finally:
                 with self._condition:
+                    self._setup_validators.pop((entry.profile_key,entry.session_key,entry.sequence),None)
                     self._active_priority = None
                     self._active_entry = None
                     self._active_cancel = None
@@ -486,6 +507,7 @@ class LocalRadioVoice:
         """Invalidate queued/active speech on race/profile boundaries."""
         with self._condition:
             self._queue.clear()
+            self._setup_validators.clear()
             self._cancel_active_locked()
             self._active_entry = None
 
@@ -499,12 +521,14 @@ class LocalRadioVoice:
                     self._start_worker_locked()
             else:
                 self._queue.clear()
+                self._setup_validators.clear()
                 self._cancel_active_locked()
 
     def close(self):
         with self._condition:
             self._closed = True
             self._queue.clear()
+            self._setup_validators.clear()
             self._warming.set()
             self._component_cancel.set()
             self._cancel_active_locked()
@@ -513,3 +537,4 @@ class LocalRadioVoice:
             if piper is not None:
                 piper.stop()
             self._condition.notify_all()
+

@@ -9,10 +9,10 @@ import zipfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from profiles import ProfileStore, ProfileError
-from profile_portability import (export_profile_archive,import_profile_archive,
+from profile_portability_095 import (export_profile_archive,import_profile_archive,
                                  inspect_profile_archive,PortabilityError)
 from setup_ab_experiment import ExperimentContext,ExperimentRecipe,LapRef
-from setup_experiment_store import decode,encode,MAX_EXPERIMENTS
+from setup_experiment_store import decode,encode,MAX_EXPERIMENTS,ExperimentRepository
 from test_profile_portability import recording
 from test_setup_ab_experiment_095 import trial
 from setup_intelligence import analyze_recording,compare_stints
@@ -45,23 +45,23 @@ class RecipeStorageTests(unittest.TestCase):
 
     def test_dedup_reopen_and_soft_delete_restore(self):
         pid=self.owner.profile_id
-        key=self.store.save_setup_experiment(pid,self.recipe)
-        self.assertEqual(self.store.save_setup_experiment(pid,self.recipe),key)
-        self.assertEqual(ProfileStore(self.store.data_root).setup_experiments(pid)[0][:2],(key,self.recipe))
+        key=ExperimentRepository(self.store).save(pid,self.recipe)
+        self.assertEqual(ExperimentRepository(self.store).save(pid,self.recipe),key)
+        self.assertEqual(ExperimentRepository(ProfileStore(self.store.data_root)).list(pid)[0][:2],(key,self.recipe))
         self.store.delete_profile(pid,"Pilot")
         with self.assertRaises(ProfileError):
-            self.store.setup_experiments(pid)
+            ExperimentRepository(self.store).list(pid)
         self.store.restore_profile(pid)
-        self.assertEqual(self.store.setup_experiments(pid)[0][:2],(key,self.recipe))
-        self.assertTrue(self.store.delete_setup_experiment(pid,key))
-        self.assertFalse(self.store.delete_setup_experiment(pid,key))
+        self.assertEqual(ExperimentRepository(self.store).list(pid)[0][:2],(key,self.recipe))
+        self.assertTrue(ExperimentRepository(self.store).delete(pid,key))
+        self.assertFalse(ExperimentRepository(self.store).delete(pid,key))
 
     def test_reject_wrong_owner_uid_unconfirmed_and_overlapping_ranges(self):
         pid=self.owner.profile_id
         other=self.store.create("Other","Engineer")
         self.store.choose(other.profile_id)
         with self.assertRaises(ProfileError):
-            self.store.save_setup_experiment(pid,self.recipe)
+            ExperimentRepository(self.store).save(pid,self.recipe)
         self.store.choose(pid)
         bad=(replace(self.recipe,context=replace(self.recipe.context,conditions_confirmed=False)),
              replace(self.recipe,context=replace(self.recipe.context,profile_id=other.profile_id)),
@@ -70,19 +70,19 @@ class RecipeStorageTests(unittest.TestCase):
              replace(self.recipe,baseline=self.recipe.baseline[:2]))
         for recipe in bad:
             with self.subTest(recipe=recipe),self.assertRaises(ProfileError):
-                self.store.save_setup_experiment(pid,recipe)
-        self.assertEqual(self.store.setup_experiments(pid),())
+                ExperimentRepository(self.store).save(pid,recipe)
+        self.assertEqual(ExperimentRepository(self.store).list(pid),())
 
     def test_v4_export_preserve_copy_merge(self):
         pid=self.owner.profile_id
-        key=self.store.save_setup_experiment(pid,self.recipe)
+        key=ExperimentRepository(self.store).save(pid,self.recipe)
         # Explicit cross-recording recipe also survives copy mapping.
         other_path=self.path.with_name("fp2.sqlite")
         recording(other_path,5)
         self.store.register_recording(pid,other_path,UID,2026,1)
         other_sid=self.store.session_rows(pid)[1][0]
         cross=make_recipe(pid,self.sid,other_sid)
-        self.store.save_setup_experiment(pid,cross)
+        ExperimentRepository(self.store).save(pid,cross)
         archive=self.base/"profile.zip"
         export_profile_archive(self.store,pid,archive)
         with zipfile.ZipFile(archive) as z:
@@ -93,12 +93,12 @@ class RecipeStorageTests(unittest.TestCase):
         target=ProfileStore(self.base/"Restore")
         self.assertEqual(inspect_profile_archive(archive)[0].profile_id,pid)
         import_profile_archive(target,archive)
-        self.assertEqual({r for _,r,_ in target.setup_experiments(pid)},{self.recipe,cross})
+        self.assertEqual({r for _,r,_ in ExperimentRepository(target).list(pid)},{self.recipe,cross})
         import_profile_archive(target,archive,mode="merge",target_profile_id=pid)
-        self.assertEqual(len(target.setup_experiments(pid)),2)
+        self.assertEqual(len(ExperimentRepository(target).list(pid)),2)
         copy_id=import_profile_archive(target,archive,mode="copy")["profile_id"]
         new_ids={row[0] for row in target.session_rows(copy_id)}
-        recipes=target.setup_experiments(copy_id)
+        recipes=ExperimentRepository(target).list(copy_id)
         self.assertEqual(len(recipes),2)
         self.assertTrue(all(r.context.profile_id==copy_id for _,r,_ in recipes))
         self.assertTrue(all(ref.recording_id in new_ids for _,r,_ in recipes for ref in r.baseline+r.variant))
@@ -106,7 +106,7 @@ class RecipeStorageTests(unittest.TestCase):
 
     def test_malicious_archive_recipe_rejected_before_import(self):
         pid=self.owner.profile_id
-        self.store.save_setup_experiment(pid,self.recipe)
+        ExperimentRepository(self.store).save(pid,self.recipe)
         archive=self.base/"original.zip"
         export_profile_archive(self.store,pid,archive)
         bad=self.base/"bad.zip"

@@ -26,9 +26,6 @@ from bookmarks import read as read_bookmarks, BookmarkError, MAX_BYTES as MAX_BO
 ARCHIVE_FORMAT = 'are-profile-v2'
 BOOKMARK_ARCHIVE_FORMAT = 'are-profile-v3'
 LEGACY_ARCHIVE_FORMAT = 'are-profile-v1'
-EXPERIMENT_ARCHIVE_FORMAT = 'are-profile-v4'
-from setup_experiment_store import (encode as encode_recipe, decode as decode_recipe,
-    remap as remap_recipe, sources_match, insert as insert_recipe, MAX_EXPERIMENTS)
 MAX_FILES = 400
 MAX_RECORDING = 1024 * 1024 * 1024  # 1 GiB per SQLite recording
 MAX_TOTAL = 5 * 1024 * 1024 * 1024  # 5 GiB expanded
@@ -132,7 +129,6 @@ def export_profile_archive(store, profile_id, target, progress=None):
         raise PortabilityError('Профиль для экспорта не найден')
     root = store.recording_dir(profile_id)
     sessions = store.session_rows(profile_id)
-    experiments = store.setup_experiments(profile_id)
     native = {r[2]: list(r) for r in sessions}
     original = list(root.glob('*.sqlite')) if root.is_dir() else []
     native_files={p.relative_to(store.data_root).as_posix() for p in original}
@@ -227,21 +223,9 @@ def export_profile_archive(store, profile_id, target, progress=None):
                 if extras:
                     manifest['format'] = BOOKMARK_ARCHIVE_FORMAT
                     manifest['bookmarks'] = extras
-                if experiments:
-                    manifest['format'] = EXPERIMENT_ARCHIVE_FORMAT
-                    manifest['bookmarks'] = extras
-                    manifest['experiments'] = [
-                        {'payload':encode_recipe(recipe,profile_id),'created_at':created}
-                        for _,recipe,created in experiments]
-                    # Match the exact session ledger embedded in the archive.
-                    for _,recipe,_ in experiments:
-                        sources_match(recipe,[r['session'] for r in manifest['records']
-                                              if r['session'] is not None])
                 _report(progress, 'Сохранение манифеста профиля…')
-                document=json.dumps(manifest,ensure_ascii=False,sort_keys=True,indent=2).encode('utf-8')
-                if len(document)>256*1024:
-                    raise PortabilityError('Манифест слишком большой')
-                z.writestr('manifest.json',document)
+                z.writestr('manifest.json', json.dumps(
+                    manifest, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8'))
         _report(progress, 'Завершение экспорта…')
         os.replace(temp_output, target)
     finally:
@@ -274,12 +258,10 @@ def _inspect_archive(source):
             data = json.loads(z.read('manifest.json'))
             if not isinstance(data, dict) or not isinstance(data.get('records'), list):
                 raise PortabilityError('Неподдерживаемый формат архива')
-            if data.get('format') in (ARCHIVE_FORMAT, BOOKMARK_ARCHIVE_FORMAT, EXPERIMENT_ARCHIVE_FORMAT):
+            if data.get('format') in (ARCHIVE_FORMAT, BOOKMARK_ARCHIVE_FORMAT):
                 required = {'format', 'profile', 'profile_title', 'exported_at', 'records'}
-                if data['format'] in (BOOKMARK_ARCHIVE_FORMAT, EXPERIMENT_ARCHIVE_FORMAT):
+                if data['format'] == BOOKMARK_ARCHIVE_FORMAT:
                     required.add('bookmarks')
-                if data['format'] == EXPERIMENT_ARCHIVE_FORMAT:
-                    required.add('experiments')
                 if set(data) != required:
                     raise PortabilityError('Неверные поля архива профиля')
                 title = _label(data['profile_title'], 'Название профиля')
@@ -332,26 +314,7 @@ def _inspect_archive(source):
                     not 0 < entry['size'] <= MAX_BOOKMARK_BYTES or
                     z.getinfo(entry['path']).file_size != entry['size']):
                     raise PortabilityError('Некорректное вложение закладок')
-            experiment_entries=data.get('experiments',[])
-            if not isinstance(experiment_entries,list) or len(experiment_entries)>MAX_EXPERIMENTS:
-                raise PortabilityError('Некорректный список экспериментов')
-            sessions=[r['session'] for r in records if r['session'] is not None]
-            if experiment_entries and len({r[0] for r in sessions})!=len(sessions):
-                raise PortabilityError('Повторяющиеся UUID сессий')
-            experiments=[]
-            seen=set()
-            for entry in experiment_entries:
-                if (not isinstance(entry,dict) or set(entry)!={'payload','created_at'}
-                        or not isinstance(entry['created_at'],str) or not 1<=len(entry['created_at'])<=40):
-                    raise PortabilityError('Некорректный эксперимент')
-                recipe=decode_recipe(entry['payload'],person.profile_id)
-                sources_match(recipe,sessions)
-                raw=encode_recipe(recipe,person.profile_id)
-                if raw in seen:
-                    raise PortabilityError('Повторяющийся эксперимент')
-                seen.add(raw)
-                experiments.append((recipe,entry['created_at']))
-            return person, records, (title or person.pilot_name), extras, experiments
+            return person, records, (title or person.pilot_name), extras
     except (OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError,
             UnicodeDecodeError, sqlite3.Error) as exc:
         if isinstance(exc, PortabilityError):
@@ -361,7 +324,7 @@ def _inspect_archive(source):
 
 def inspect_profile_archive(source):
     """Display identity and count before making a user-controlled import choice."""
-    person, records, _title, _extras, _experiments = _inspect_archive(source)
+    person, records, _title, _extras = _inspect_archive(source)
     return person, len(records)
 
 
@@ -375,7 +338,7 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
     if mode not in ('preserve', 'copy', 'merge'):
         raise PortabilityError('Неизвестный режим импорта')
     _report(progress, 'Проверка структуры архива…')
-    original, records, archive_title, bookmarks_meta, experiments = _inspect_archive(source)
+    original, records, archive_title, bookmarks_meta = _inspect_archive(source)
     source = pathlib.Path(source)
     if not source.is_file() or source.is_symlink():
         raise PortabilityError('Файл ZIP не найден')
@@ -489,7 +452,6 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                     _backup(p, snapshot)
                     existing.setdefault(_digest(snapshot),set()).add(None)
                     snapshot.unlink()
-                recording_map={}
                 for index, item in enumerate(records):
                     _report(progress, f'Регистрация гонки {index+1} из {len(records)}…')
                     digest = item['sha256']
@@ -498,7 +460,6 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                     if mode != 'copy' and source_session in existing_ids:
                         if existing_ids[source_session] != digest:
                             raise PortabilityError('UUID сессии занят другими данными')
-                        recording_map[source_session]=source_session
                         continue
                     # For same-content data without a stable session UUID,
                     # duplicates are safe to skip. Distinct session UUIDs
@@ -526,16 +487,9 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
                         (sid, profile_id, relative, metadata[0], metadata[1],
                          metadata[2], metadata[3], metadata[4], metadata[5],
                          metadata[6] or _utc()))
-                    if source_session is not None:
-                        recording_map[source_session]=sid
                     existing_ids[sid] = digest
                     existing.setdefault(digest,set()).add(sid)
                     inserted += 1
-                try:
-                    for recipe,created in experiments:
-                        insert_recipe(db,profile_id,remap_recipe(recipe,profile_id,recording_map),created)
-                except (ValueError,TypeError) as exc:
-                    raise PortabilityError('Эксперименты не соответствуют импортируемым записям') from exc
                 active = db.execute(
                     "SELECT value FROM preferences WHERE key='active_profile'").fetchone()
                 if not active:
@@ -549,4 +503,3 @@ def import_profile_archive(store, source, mode='preserve', target_profile_id=Non
     _report(progress, 'Импорт завершён. Проверка итогов…')
     return {'profile_id': profile_id, 'imported': inserted,
             'duplicates': len(records)-inserted, 'mode': mode}
-

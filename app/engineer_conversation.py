@@ -161,6 +161,27 @@ class EngineerConversation:
         self._last_spoke = now
         return entry
 
+    def setup_trial(self, *, profile_id, session_uid, player_index, generation,
+                    now, text, evidence, validator):
+        """Explicit garage experiment, same owned chronological transcript.
+
+        Producer must have a fresh verified generation and a revocable gate.
+        No automatic setup advice from ordinary race observations.
+        """
+        if (self._owner!=(profile_id,f"{session_uid}:{player_index}")
+                or self._generation!=f"{session_uid}:{player_index}:{generation}"
+                or not callable(validator) or not isinstance(text,str)
+                or type(now) not in (int,float) or not math.isfinite(now)
+                or not 1<=len(text)<=400 or not 0<=now-self._last.get("SETUP_TRIAL",-math.inf)
+                or now-self._last.get("SETUP_TRIAL",-math.inf)<30):
+            return None
+        try:
+            if validator() is not True:
+                return None
+        except Exception:
+            return None
+        return self._entry(now,None,False,"SETUP_TRIAL",3,text,evidence)
+
     def update(self, facts, *, now, context_state=None, simulation=False):
         if type(now) not in (int, float) or not math.isfinite(now):
             return ()
@@ -384,3 +405,4 @@ class EngineerConversation:
         # Re-arm damage/wear for a newly repaired car or fresh set.
         return (self._entry(now, lap, simulation, code, priority, body, evidence,
                             ((k, v[k]) for k in evidence if k in v)),)
+
