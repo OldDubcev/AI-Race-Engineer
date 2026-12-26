@@ -14,8 +14,7 @@ from replay_index_cache_090 import load_clean_index_cached_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
-from setup_telemetry import configuration_id
-from setup_lab_model import (SetupLabModel, SetupDisplayNumbers, GROUPS, PARAMETERS,
+from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels)
 from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
@@ -77,7 +76,6 @@ class SetupLabHost:
         self.shell,self.store=shell,store
         self.guard=ReplayAccessGuard(store,is_recording_active=is_recording_active)
         self.model=SetupLabModel()
-        self.setup_numbers=SetupDisplayNumbers()
         self.closed=False
         self.panel=None
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ARE-setup-history")
@@ -97,7 +95,6 @@ class SetupLabHost:
         if self.cancelled:
             self.cancelled.set()
         self.model.reset()
-        self.setup_numbers.clear()
         self.loaded.clear()
         self.profile=None
         self.message=""
@@ -124,12 +121,8 @@ class SetupLabHost:
         if self.profile!=profile_id:
             self.reset()
             self.profile=profile_id
-        before=(self.model.owner,self.model.counter)
         self.model.update(snapshot,profile_id=profile_id,source=source,
                           now=time.monotonic(),simulation=simulation)
-        if self.model.versions and before!=(self.model.owner,self.model.counter):
-            self.setup_numbers.number_for(self.model.versions[-1].configuration_id,
-                                          simulation=self.model.simulation)
 
     def offline(self):
         self.model.offline()
@@ -184,9 +177,7 @@ class SetupLabHost:
             if record[0] not in self.loaded and len(self.loaded)>=MAX_LOADED:
                 self.loaded.pop(next(iter(self.loaded)))
             self.loaded[record[0]]=(record,result,stamp)
-            for version in result.versions:
-                self.setup_numbers.number_for(version.setup.configuration_id)
-            self.message=(f"{record[2].name} · конфигураций: {len({v.setup.configuration_id for v in result.versions})} · наблюдений: {len(result.versions)}"
+            self.message=(f"{record[2].name} · уникальных сетапов: {len({v.setup.configuration_id for v in result.versions})}"
                           if result.versions else "В записи нет подтверждённых Car Setups")
         except Exception:
             if record is not None:
@@ -335,7 +326,7 @@ class SetupLabScreen(tk.Frame):
         self.last_change.pack(fill="x",pady=8)
 
     def _build_history(self):
-        label(self.body,"Изменения текущего заезда · временные наблюдения",bold=True,size=12).pack(fill="x")
+        label(self.body,"История изменений текущего заезда",bold=True,size=12).pack(fill="x")
         self.live_history=tk.Frame(self.body,bg=BG)
         self._live_history_signature=None
         self.live_history.pack(fill="x",pady=(5,12))
@@ -349,7 +340,7 @@ class SetupLabScreen(tk.Frame):
         self.load_button.pack(side="left")
         self.history_status=label(self.body,"",color=MUTED,wraplength=640)
         self.history_status.pack(fill="x",pady=5)
-        label(self.body,"Сравнение двух наблюдений · не оценка эффективности",size=11,bold=True).pack(fill="x",pady=(7,4))
+        label(self.body,"Сравнение сетапов · только значения",size=11,bold=True).pack(fill="x",pady=(7,4))
         self.left=ttk.Combobox(self.body,state="readonly")
         self.right=ttk.Combobox(self.body,state="readonly")
         for combo in (self.left,self.right):
@@ -404,32 +395,10 @@ class SetupLabScreen(tk.Frame):
         for combo in (self.left,self.right):
             index=combo.current()
             previous.append(self.options[index][4] if 0<=index<len(self.options) else None)
-        groups={}
-        def add(values,key,seam,source):
-            identity=configuration_id(values)
-            group=(source,identity)
-            if group not in groups:
-                groups[group]=[values,key,seam,0]
-            row=groups[group]
-            if row[1]!=key:
-                row[1]=None
-            row[2]=row[2] or seam
-            row[3]+=1
-        for record,history in (self.host.verified_loaded() if loaded is None else loaded):
-            for v in history.versions:
-                add(v.setup.as_dict(),v.weekend_key,v.break_before,"Наблюдения")
         m=self.host.model
-        for v in m.versions:
-            add(v.as_dict(),None,False,"СИМУЛЯЦИЯ" if m.simulation else "Наблюдения")
-        choices=[]
-        def display_number(entry):
-            source,identity=entry[0]
-            return self.host.setup_numbers.number_for(identity,simulation=source=="СИМУЛЯЦИЯ")
-        for group,(values,key,seam,count) in sorted(groups.items(),key=display_number):
-            name=self.host.setup_numbers.label_for(group[1],simulation=group[0]=="СИМУЛЯЦИЯ")
-            title=f"{name} · {group[0]} · наблюдений: {count}"
-            choices.append((title,values,key,seam,group))
-        self.options=tuple(choices)
+        histories=(history for _,history in (self.host.verified_loaded() if loaded is None else loaded))
+        choices=comparison_options(m.versions,histories,simulation=m.simulation)
+        self.options=choices
         names=[c[0] for c in choices]
         keys=[c[4] for c in choices]
         for i,combo in enumerate((self.left,self.right)):
@@ -506,9 +475,9 @@ class SetupLabScreen(tk.Frame):
             "Нет свежего контекста · последние данные не являются текущими"))
         self.parc.configure(text="PARC FERMÉ  /  "+PARC.get(v.parc_status if v else "unknown",PARC["unknown"]))
         if self.tab=="current":
-            name=self.host.setup_numbers.label_for(configuration_id(data),simulation=m.simulation) if data else ""
+            name=f"SETUP №{m.versions[-1].number}" if data else ""
             self.current_title.configure(text=(f"{name} · {len(data)} / 20 · "+
-                ("Текущие данные" if status=="live" else "Последнее наблюдение · не LIVE")
+                ("Текущие данные" if status=="live" else "Последний сетап · не LIVE")
                 if data else "20 параметров · ожидание Car Setups"))
             highlight={k for k,_,_ in m.last_changes} if status=="live" and time.monotonic()<m.highlight_until else set()
             for k,w in self.values.items():
@@ -524,13 +493,13 @@ class SetupLabScreen(tk.Frame):
                 for child in self.live_history.winfo_children():
                     child.destroy()
                 if not m.versions:
-                    label(self.live_history,"Нет наблюдений",color=MUTED).pack(fill="x")
+                    label(self.live_history,"Нет данных о сетапах",color=MUTED).pack(fill="x")
                 for x in reversed(m.versions[-5:]):
                     card=tk.Frame(self.live_history,bg=SURFACE,padx=10,pady=7)
                     card.pack(fill="x",pady=(0,4))
-                    name=self.host.setup_numbers.label_for(x.configuration_id,simulation=m.simulation)
+                    name=f"SETUP №{x.number}"
                     label(card,f"{name}  ·  {x.stage}  ·  {format_session_time(x.game_seconds)}",bg=SURFACE,color=ACCENT,bold=True).pack(fill="x")
-                    desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходное наблюдение"
+                    desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходный сетап"
                     label(card,desc,bg=SURFACE,wraplength=600).pack(fill="x",pady=(3,0))
             self.history_status.configure(text=self.host.message)
             self.load_button.configure(state="disabled" if self.host.future is not None or not self.record_rows else "normal")

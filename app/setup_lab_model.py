@@ -32,28 +32,6 @@ def format_session_time(seconds):
     return f"{minutes:02d}:{seconds:02d}"
 
 
-class SetupDisplayNumbers:
-    """Profile-runtime aliases, independent of observation order in the UI.
-
-    Full content IDs remain the comparison keys. Only distinct configurations
-    get an alias, and simulated observations never share a real alias.
-    """
-    def __init__(self):
-        self.clear()
-
-    def clear(self):
-        self._numbers={}
-
-    def number_for(self, identity, *, simulation=False):
-        key=(bool(simulation),identity)
-        if key not in self._numbers:
-            self._numbers[key]=len(self._numbers)+1
-        return self._numbers[key]
-
-    def label_for(self, identity, *, simulation=False):
-        return f"SETUP №{self.number_for(identity,simulation=simulation)}"
-
-
 def changes(before, after):
     if not before or not after:
         return ()
@@ -63,7 +41,7 @@ def changes(before, after):
 
 @dataclass(frozen=True)
 class ObservedSetup:
-    number: int
+    number: int  # unique configuration number in this live timeline, not occurrence count
     game_seconds: float
     values: tuple
     changed: tuple
@@ -85,6 +63,7 @@ class SetupLabModel:
         self.owner=None
         self.view=None
         self.versions=[]
+        self._configuration_numbers={}
         self.counter=0
         self.highlight_until=0.0
         self.last_changes=()
@@ -118,7 +97,9 @@ class SetupLabModel:
         before=self.versions[-1].as_dict() if self.versions else None
         diff=changes(before,data)
         self.counter+=1
-        self.versions.append(ObservedSetup(self.counter,
+        identity=configuration_id(data)
+        number=self._configuration_numbers.setdefault(identity,len(self._configuration_numbers)+1)
+        self.versions.append(ObservedSetup(number,
             self.view.setup_metadata["session_time"],signature,diff,self.view.stage))
         if len(self.versions)>MAX_LIVE_VERSIONS:
             del self.versions[:-MAX_LIVE_VERSIONS]
@@ -131,6 +112,45 @@ class SetupLabModel:
         if self.versions:
             return "historical",self.versions[-1].as_dict()
         return "unknown",{}
+
+def comparison_options(versions, histories, *, simulation=False):
+    """Deduplicate by full values, keeping LIVE numbers local to its timeline.
+
+    Archive-only entries have a separate, contiguous numbering for the
+    currently loaded archives. Real matching archive/live values use the
+    live number; simulated values must never be merged with real ones.
+    No display operation assigns or changes a live number.
+    """
+    groups={}
+    def add(values,key,seam,source,number=None):
+        group=(source,configuration_id(values))
+        if group not in groups:
+            groups[group]=[values,key,seam,number]
+            return
+        row=groups[group]
+        if row[1]!=key:
+            row[1]=None
+        row[2]=row[2] or seam
+        if number is not None:
+            row[3]=number
+    for v in versions:
+        add(v.as_dict(),None,False,"simulation" if simulation else "real",v.number)
+    for history in histories:
+        for v in history.versions:
+            add(v.setup.as_dict(),v.weekend_key,v.break_before,"real")
+    archive,live=[],[]
+    for group,(values,key,seam,number) in groups.items():
+        if number is None:
+            title=f"Архив · SETUP №{len(archive)+1}"
+            archive.append((title,values,key,seam,group))
+        else:
+            source="СИМУЛЯЦИЯ" if group[0]=="simulation" else "Текущий заезд"
+            title=f"SETUP №{number} · {source}"
+            live.append((number,(title,values,key,seam,group)))
+    # Keep the existing default selection of the last two entries useful:
+    # current configurations appear after archives and in numeric order.
+    return tuple(archive+[option for _,option in sorted(live,key=lambda x:x[0])])
+
 
 def stage_labels(schedule):
     """Sprint name only for a distinct race bracketed by the qualifying stages."""
