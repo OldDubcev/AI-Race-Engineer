@@ -2,6 +2,8 @@
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from threading import Event
 import sqlite3
 import tempfile
@@ -131,3 +133,4 @@ class SetupIntelligence095Tests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

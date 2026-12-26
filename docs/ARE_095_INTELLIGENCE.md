@@ -257,3 +257,58 @@ C final negative-control replay (prior commit): 1,216,952 retained packets,
 15 Flashbacks, 28 observations, 0 clean practice and 0 A/B-qualified laps,
 0 hypotheses, source stat unchanged; 135.89 s on dev host. Full active C
 CI passed (scope, Linux, Windows and G4 frozen QA). No positive FP A/B proof.
+
+
+
+## D2 — durable recipe store, portability and garage permission gate
+
+D1 Windows isolated-test CI initially failed because the newly added test
+did not put app/ on sys.path before importing its own dependencies. This
+has been corrected without weakening the test; Ubuntu and the frozen Windows
+EXE and G4 smoke passed D1. D2 CI must be rerun.
+
+Additive registry table setup_experiments (existing registry user_version 1):
+max 32 canonical versioned experiment recipes per profile, deduplicated by
+content digest; exact registered recording UUID, owner, game session/player
+and retained lap sequences. Explicit user revision/conditions/goal only.
+No cached performance values or invented evidence. Store checks ledger
+ownership atomically, UI active profile and source stamp/authorization;
+recompute from the selected verified analysis through recompute_owned. Save
+only descriptive/tradeoff evaluations, not rejected comparisons. Explicit
+delete removes recipe only. Same-recording selection, save, reload, recalculate
+and delete integrated in History; cross-recording domain persistence supports
+future UI. A loaded recipe is not proof source data still matches.
+
+Soft profile deletion includes recipes in snapshot v3 if present; existing
+snapshots v1/v2 and registry remain readable. Profile portable ZIP v4 is
+written only if recipes exist; v1/v2/v3 remain readable, v4 includes bookmark
+metadata and validated recipe entries in manifest. Preserve/merge map original
+session IDs, copy remaps all referenced records to new UUIDs and profile;
+invalid/missing/foreign references fail before mutation. Merge deduplicates
+identical recipes, over-cap or invalid import aborts transaction and cleans
+staged files. Recipes reference measurements, not protected telemetry copies.
+Older releases cannot read v4 archives; v2/v3 still used without saved recipes.
+A downgrade before exporting recipes is not a supported preservation workflow.
+
+Separate setup_recommendation_gate prepares only a directional candidate
+from repeated measured diagnosis, known same weekend/team/car-setup/assists/
+dry conditions and current auxiliary setup. Driver must explicitly confirm
+same car revision/conditions and actual parameter availability, min/max/step
+in the current menu. No imitation of game slider limits. Only local practice,
+fresh live snapshot (received within 0.5s), stationary and driver status
+garage; no simulation, racing, unknown Parc Fermé, stale source, changed
+configuration/generation, or revoked archive. A confirmation is bound to
+profile/session/player/generation/setup/parameter and expires after 15s.
+One exact decimal step inside confirmed limits; only tiny wire precision
+tolerance, no extrapolation. Inspection-only diagnosis cannot become a numeric
+command. still_valid re-evaluates all gates at delivery; the module is pure
+and not yet connected to live host, garage dialog, or radio dispatcher.
+D3 must integrate prompt, user attestation, live generation and source-bound
+candidate revalidation immediately before dispatch; no actual permission or
+audio claim yet. Real FP calibration remains pending.
+
+Local isolated regression: 80 tests run (79 passed, 1 Tk test skipped on
+headless dev host), including 26 original profile portability tests, saved
+recipe preservation/copy/merge/delete/restore, malicious archive refusal,
+source modification revocation and synthetic one-step/expiry/motion gates.
+No new runtime dependency, voice/launcher unchanged.

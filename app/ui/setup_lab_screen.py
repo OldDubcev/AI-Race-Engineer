@@ -15,6 +15,7 @@ from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
 from setup_run_evidence import read_run_evidence
+from setup_ab_experiment import recompute_owned
 from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels)
@@ -214,6 +215,44 @@ class SetupLabHost:
             self.analysis=None
             return None
         return record,report
+
+    def saved_experiments(self):
+        """Current verified recording only; cross-recording UI follows separately."""
+        current=self.verified_analysis()
+        if current is None:
+            return ()
+        record,_=current
+        return tuple((key,recipe,created) for key,recipe,created in self.store.setup_experiments(record[1])
+                     if all(r.recording_id==record[0] for r in recipe.baseline+recipe.variant))
+
+    def recompute_experiment(self,recipe):
+        current=self.verified_analysis()
+        if current is None:
+            raise ValueError("No verified analysis")
+        record,report=current
+        def authorize(owner,rid):
+            checked=self.verified_analysis()
+            return (owner==record[1] and rid==record[0] and checked is not None
+                    and checked[0]==record and checked[1] is report)
+        def read_laps(owner,rid):
+            if not authorize(owner,rid):
+                raise PermissionError("Recording revoked")
+            return tuple(l for stint in report.stints for l in stint.laps)
+        return recompute_owned(recipe,authorize=authorize,read_laps=read_laps)
+
+    def save_experiment(self,result):
+        # Never persist an unchecked UI result or stale source.
+        current=self.recompute_experiment(result.recipe)
+        if current!=result or current.status not in ("descriptive","tradeoff"):
+            raise ValueError("Experiment result not verified")
+        if self.verified_analysis() is None:
+            raise ValueError("Recording revoked")
+        return self.store.save_setup_experiment(current.recipe.context.profile_id,current.recipe)
+
+    def delete_experiment(self,key):
+        if self.verified_analysis() is None or key not in {k for k,_,_ in self.saved_experiments()}:
+            raise ValueError("Experiment unavailable")
+        return self.store.delete_setup_experiment(self.profile,key)
 
     def collect(self):
         if self.future is None or not self.future.done():
@@ -487,15 +526,86 @@ class SetupLabScreen(tk.Frame):
             text="Подтверждаю одинаковую машину/улучшения, физику, сцепление, режимы ERS/DRS, помощники и отсутствие слипстрима/помех.",
             command=self._clear_ab_result,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
             activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620).pack(fill="x")
-        button(self.analysis_details,"Сравнить серии",self._compare_ab).pack(anchor="w",pady=5)
+        actions=tk.Frame(self.analysis_details,bg=SURFACE)
+        actions.pack(fill="x",pady=5)
+        button(actions,"Сравнить серии",self._compare_ab).pack(side="left")
+        self.ab_save=button(actions,"Сохранить эксперимент",self._save_ab)
+        self.ab_save.pack(side="left",padx=4)
+        self.ab_save.configure(state="disabled")
         self.ab_result=label(self.analysis_details,"",bg=SURFACE,wraplength=680)
         self.ab_result.pack(fill="x",pady=5)
+        label(self.analysis_details,"Сохранённые эксперименты",bg=SURFACE,bold=True).pack(fill="x",pady=(8,2))
+        self.saved_box=ttk.Combobox(self.analysis_details,state="readonly")
+        self.saved_box.pack(fill="x",pady=3)
+        saved_actions=tk.Frame(self.analysis_details,bg=SURFACE)
+        saved_actions.pack(fill="x",pady=3)
+        button(saved_actions,"Пересчитать",self._recompute_ab).pack(side="left")
+        button(saved_actions,"Удалить",self._delete_ab).pack(side="left",padx=4)
+        self.saved_status=label(self.analysis_details,"",bg=SURFACE,color=MUTED,wraplength=640)
+        self.saved_status.pack(fill="x",pady=3)
+        self.saved_rows=()
+        self.ab_current=None
         self.analysis_signature=None
         self.analysis_report=None
 
     def _clear_ab_result(self):
+        self.ab_current=None
         if hasattr(self,"ab_result") and self.ab_result.winfo_exists():
             self.ab_result.configure(text="")
+        if hasattr(self,"ab_save") and self.ab_save.winfo_exists():
+            self.ab_save.configure(state="disabled")
+
+    def _refresh_saved(self):
+        self.saved_rows=()
+        self.saved_box.configure(values=())
+        self.saved_box.set("")
+        try:
+            self.saved_rows=self.host.saved_experiments()
+            labels=[]
+            for i,(_,r,_) in enumerate(self.saved_rows,1):
+                labels.append(f"№{i} · A: {r.baseline[0].lap}–{r.baseline[-1].lap} · "
+                              f"B: {r.variant[0].lap}–{r.variant[-1].lap} · {r.context.car_revision}")
+            self.saved_box.configure(values=labels)
+            if labels:
+                self.saved_box.current(0)
+            self.saved_status.configure(text="Выберите эксперимент для повторного расчёта." if labels
+                                        else "Нет сохранённых экспериментов этой записи.")
+        except Exception:
+            self.saved_status.configure(text="Сохранённые эксперименты недоступны.")
+
+    def _save_ab(self):
+        if self.ab_current is None:
+            return
+        try:
+            self.host.save_experiment(self.ab_current)
+            self._refresh_saved()
+            self.saved_status.configure(text="Эксперимент сохранён в профиле.")
+        except Exception:
+            self.saved_status.configure(text="Не удалось сохранить: запись или условия не подтверждены.")
+
+    def _recompute_ab(self):
+        i=self.saved_box.current()
+        self._clear_ab_result()
+        if not 0<=i<len(self.saved_rows):
+            return
+        try:
+            result=self.host.recompute_experiment(self.saved_rows[i][1])
+            self.ab_result.configure(text=result_text(result))
+            self.saved_status.configure(text="Результат пересчитан по проверенной записи.")
+        except Exception:
+            self.saved_status.configure(text="Исходные круги или запись недоступны.")
+
+    def _delete_ab(self):
+        i=self.saved_box.current()
+        if not 0<=i<len(self.saved_rows):
+            return
+        try:
+            self.host.delete_experiment(self.saved_rows[i][0])
+            self._clear_ab_result()
+            self._refresh_saved()
+        except Exception:
+            self.saved_status.configure(text="Не удалось удалить эксперимент.")
+
 
     def _clear_intelligence(self):
         self.analysis_report=None
@@ -505,6 +615,10 @@ class SetupLabScreen(tk.Frame):
         self.ab_confirmed.set(False)
         self.ab_revision_var.set("")
         self._clear_ab_result()
+        self.saved_rows=()
+        self.saved_box.configure(values=())
+        self.saved_box.set("")
+        self.saved_status.configure(text="")
 
     def _analyze_selected(self):
         i=self.records_box.current()
@@ -550,6 +664,7 @@ class SetupLabScreen(tk.Frame):
         self.ab_left.current(0)
         self.ab_right.current(1 if len(names)>1 else 0)
         self._render_diagnosis()
+        self._refresh_saved()
 
     def _render_diagnosis(self):
         report=self.analysis_report
@@ -559,6 +674,7 @@ class SetupLabScreen(tk.Frame):
 
     def _compare_ab(self):
         self._render_analysis()
+        self._clear_ab_result()
         report=self.analysis_report
         if report is None:
             return
@@ -568,6 +684,9 @@ class SetupLabScreen(tk.Frame):
                 count=int(self.ab_count.get()),car_revision=self.ab_revision_var.get(),
                 objective=goals[self.ab_goal.current()],confirmed=self.ab_confirmed.get())
             self.ab_result.configure(text=result_text(result))
+            if result.status in ("descriptive","tradeoff"):
+                self.ab_current=result
+                self.ab_save.configure(state="normal")
         except (ValueError,IndexError):
             self.ab_result.configure(text="Выберите две разные серии и число кругов от 3 до 8.")
 
@@ -724,4 +843,5 @@ class SetupLabScreen(tk.Frame):
         self.host.collect()
         self.render()
         self.timer=self.after(500,self._tick)
+
 
