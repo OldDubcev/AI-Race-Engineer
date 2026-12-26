@@ -5,6 +5,7 @@ No socket, storage, or UI dependencies. Unknown/blank setup returns None.
 """
 from dataclasses import dataclass
 import math
+import hashlib
 import struct
 
 _LAYOUTS = {2025: (22, 1133), 2026: (24, 1233)}
@@ -18,6 +19,20 @@ FIELDS = (
     "rear_left_pressure", "rear_right_pressure",
     "front_left_pressure", "front_right_pressure",
 )
+
+
+def configuration_id(values):
+    """Stable content identity of the twenty observed setup values, v1.
+
+    Time, session, fuel, profile and source are observation metadata, not
+    configuration. Equal ID never establishes equal car or conditions.
+    Preserve decoded numeric precision and normalize signed zero only.
+    """
+    vals=tuple(values[k] for k in FIELDS)
+    if any(type(v) not in (int,float) or not math.isfinite(v) for v in vals):
+        raise ValueError("Invalid setup configuration")
+    return hashlib.sha256(b"ARE-setup-v1:" + struct.pack(
+        "<20d", *(0.0 if v==0 else v for v in vals))).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -34,6 +49,10 @@ class SetupSnapshot:
 
     def as_dict(self):
         return dict(zip(FIELDS, self.values))
+
+    @property
+    def configuration_id(self):
+        return configuration_id(self.as_dict())
 
     def as_metadata(self):
         return {

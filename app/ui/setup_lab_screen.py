@@ -14,7 +14,8 @@ from replay_index_cache_090 import load_clean_index_cached_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
-from setup_lab_model import SetupLabModel, GROUPS, PARAMETERS, format_value, changes, stage_labels
+from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
+                             format_value, format_session_time, changes, stage_labels)
 from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
 from ui.section_registry_090 import Section090
@@ -176,7 +177,7 @@ class SetupLabHost:
             if record[0] not in self.loaded and len(self.loaded)>=MAX_LOADED:
                 self.loaded.pop(next(iter(self.loaded)))
             self.loaded[record[0]]=(record,result,stamp)
-            self.message=(f"{record[2].name} · конфигураций: {len(result.versions)}"
+            self.message=(f"{record[2].name} · уникальных сетапов: {len({v.setup.configuration_id for v in result.versions})}"
                           if result.versions else "В записи нет подтверждённых Car Setups")
         except Exception:
             if record is not None:
@@ -241,7 +242,7 @@ class SetupLabScreen(tk.Frame):
         bar.pack(side="right",fill="y")
         self.canvas.pack(side="left",fill="both",expand=True)
         self.body=tk.Frame(self.canvas,bg=BG)
-        self.window=self.canvas.create_window((0,0),anchor="nw",window=self.body)
+        self.window=self.canvas.create_window((0,0),anchor="nw",window=self.body,state="hidden")
         self.body.bind("<Configure>",lambda e:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>",self._resize)
         self.canvas.bind("<MouseWheel>",self._wheel)
@@ -254,10 +255,13 @@ class SetupLabScreen(tk.Frame):
         self.canvas.yview_scroll(-int(event.delta/120),"units")
 
     def _resize(self,event):
+        if event.width<=1:
+            return
         self.canvas.itemconfigure(self.window,width=event.width)
         self.parc.configure(wraplength=max(180,event.width-28))
         if self.tab=="current":
             self._layout_groups(event.width)
+        self.canvas.itemconfigure(self.window,state="normal")
 
     def _layout_groups(self,width):
         cols=2 if width>=820 else 1
@@ -314,12 +318,15 @@ class SetupLabScreen(tk.Frame):
                 v.pack(side="right")
                 self.values[key]=v
             self.groups.append(card)
-        self._layout_groups(max(1,self.canvas.winfo_width()))
+        width=self.canvas.winfo_width()
+        if width>1:
+            self._layout_groups(width)
+        # No provisional one-column layout when mounting into an unmeasured viewport.
         self.last_change=label(self.body,"Изменений пока не обнаружено",color=MUTED,wraplength=640)
         self.last_change.pack(fill="x",pady=8)
 
     def _build_history(self):
-        label(self.body,"Изменения текущего заезда · временные наблюдения",bold=True,size=12).pack(fill="x")
+        label(self.body,"История изменений текущего заезда",bold=True,size=12).pack(fill="x")
         self.live_history=tk.Frame(self.body,bg=BG)
         self._live_history_signature=None
         self.live_history.pack(fill="x",pady=(5,12))
@@ -333,7 +340,7 @@ class SetupLabScreen(tk.Frame):
         self.load_button.pack(side="left")
         self.history_status=label(self.body,"",color=MUTED,wraplength=640)
         self.history_status.pack(fill="x",pady=5)
-        label(self.body,"Сравнение двух наблюдений · не оценка эффективности",size=11,bold=True).pack(fill="x",pady=(7,4))
+        label(self.body,"Сравнение сетапов · только значения",size=11,bold=True).pack(fill="x",pady=(7,4))
         self.left=ttk.Combobox(self.body,state="readonly")
         self.right=ttk.Combobox(self.body,state="readonly")
         for combo in (self.left,self.right):
@@ -381,21 +388,23 @@ class SetupLabScreen(tk.Frame):
             self.host.load(self.record_rows[i])
 
     def _refresh_options(self,loaded=None):
-        previous=(self.left.get(),self.right.get())
-        choices=[]
-        for record,history in (self.host.verified_loaded() if loaded is None else loaded):
-            for n,v in enumerate(history.versions,1):
-                stage=SESSION_TYPES.get(v.session_type,"Неизвестно")
-                title=f"{record[2].name} · {stage} · {n:02d} · {v.game_seconds:.1f} с"
-                choices.append((title,v.setup.as_dict(),v.weekend_key,v.break_before))
-        for v in self.host.model.versions:
-            choices.append((f"{'СИМУЛЯЦИЯ' if self.host.model.simulation else 'Наблюдение UDP'} · {v.stage} · {v.number:02d} · {v.game_seconds:.1f} с",v.as_dict(),None,False))
-        self.options=tuple(choices)
+        # Distinct value sets, not distinct observation times. Keep the
+        # source occurrences in the original model/archive; only collapse
+        # the comparison picker. Do not group synthetic LIVE with archives.
+        previous=[]
+        for combo in (self.left,self.right):
+            index=combo.current()
+            previous.append(self.options[index][4] if 0<=index<len(self.options) else None)
+        m=self.host.model
+        histories=(history for _,history in (self.host.verified_loaded() if loaded is None else loaded))
+        choices=comparison_options(m.versions,histories,simulation=m.simulation)
+        self.options=choices
         names=[c[0] for c in choices]
+        keys=[c[4] for c in choices]
         for i,combo in enumerate((self.left,self.right)):
             combo.configure(values=names)
-            if previous[i] in names:
-                combo.set(previous[i])
+            if previous[i] in keys:
+                combo.current(keys.index(previous[i]))
             elif names:
                 combo.current(max(0,len(names)-2+i))
             else:
@@ -466,8 +475,9 @@ class SetupLabScreen(tk.Frame):
             "Нет свежего контекста · последние данные не являются текущими"))
         self.parc.configure(text="PARC FERMÉ  /  "+PARC.get(v.parc_status if v else "unknown",PARC["unknown"]))
         if self.tab=="current":
-            self.current_title.configure(text=(f"SETUP {m.counter:02d} · {len(data)} / 20 · "+
-                ("Текущие данные" if status=="live" else "Последнее наблюдение · не LIVE")
+            name=f"SETUP №{m.versions[-1].number}" if data else ""
+            self.current_title.configure(text=(f"{name} · {len(data)} / 20 · "+
+                ("Текущие данные" if status=="live" else "Последний сетап · не LIVE")
                 if data else "20 параметров · ожидание Car Setups"))
             highlight={k for k,_,_ in m.last_changes} if status=="live" and time.monotonic()<m.highlight_until else set()
             for k,w in self.values.items():
@@ -483,12 +493,13 @@ class SetupLabScreen(tk.Frame):
                 for child in self.live_history.winfo_children():
                     child.destroy()
                 if not m.versions:
-                    label(self.live_history,"Нет наблюдений",color=MUTED).pack(fill="x")
+                    label(self.live_history,"Нет данных о сетапах",color=MUTED).pack(fill="x")
                 for x in reversed(m.versions[-5:]):
                     card=tk.Frame(self.live_history,bg=SURFACE,padx=10,pady=7)
                     card.pack(fill="x",pady=(0,4))
-                    label(card,f"SETUP {x.number:02d}  ·  {x.stage}  ·  {x.game_seconds:.1f} с",bg=SURFACE,color=ACCENT,bold=True).pack(fill="x")
-                    desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходное наблюдение"
+                    name=f"SETUP №{x.number}"
+                    label(card,f"{name}  ·  {x.stage}  ·  {format_session_time(x.game_seconds)}",bg=SURFACE,color=ACCENT,bold=True).pack(fill="x")
+                    desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходный сетап"
                     label(card,desc,bg=SURFACE,wraplength=600).pack(fill="x",pady=(3,0))
             self.history_status.configure(text=self.host.message)
             self.load_button.configure(state="disabled" if self.host.future is not None or not self.record_rows else "normal")

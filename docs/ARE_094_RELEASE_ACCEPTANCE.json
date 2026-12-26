@@ -1,0 +1,28 @@
+{
+  "version": "0.9.4",
+  "scope_contract": "SETUP LAB Foundation",
+  "candidate_commit": "a44b6ec598789820bb8ac54f8f09b15322a7d7f5",
+  "owner_release_approved": true,
+  "approval_reference": "https://github.com/OldDubcev/AI-Race-Engineer/issues/179#issuecomment-8093291839",
+  "approval_text": "26.12.2026: Всё корректно теперь! Можно в релиз",
+  "qa": {
+    "QA-01": "PASS",
+    "QA-02": "PASS",
+    "QA-03": "PASS",
+    "QA-04": "PASS",
+    "QA-05": "PASS",
+    "QA-06": "PASS",
+    "QA-07": "PASS",
+    "QA-08": "PASS",
+    "QA-09": "PASS",
+    "QA-10": "PASS"
+  },
+  "candidate_windows_run": "https://github.com/OldDubcev/AI-Race-Engineer/actions/runs/51948319175",
+  "reviewed_source_trees": {
+    "app": "089c0b947639090c22ea3c20937c70cc00e87a32",
+    "assets": "4d91d7d0e80cb2d2f97b16e26e2490beff28f89c",
+    "client": "c45f18594cf78a9221c53cf6120fe92acc436ee9",
+    "keys": "dcde06cd304102cfa9a8d9c9cb3d29373270d256",
+    "release": "7ffd74a5087f6c4a183675d03e9c372a60ec2924"
+  }
+}

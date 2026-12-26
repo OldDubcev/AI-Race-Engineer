@@ -3,6 +3,7 @@ from pathlib import Path
 from contextlib import closing
 import sqlite3
 from threading import Event
+from types import SimpleNamespace
 import zlib
 import sys
 import tempfile
@@ -11,8 +12,9 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from live_protocol_090 import LiveAccumulator090
-from setup_lab_model import SetupLabModel, GROUPS, changes, format_value, stage_labels
-from setup_telemetry import FIELDS
+from setup_lab_model import (SetupLabModel, comparison_options, GROUPS, changes,
+                             format_value, format_session_time, stage_labels)
+from setup_telemetry import FIELDS, configuration_id, decode_setup
 from test_weekend_engineering import session, team, setup, UID
 from profiles import ProfileStore
 from g1_integrated_host_090 import G1IntegratedHost090
@@ -55,6 +57,74 @@ class SetupLabModelTests(unittest.TestCase):
         self.assertEqual(m.counter,0)
         m.reset()
         self.assertEqual(m.versions,[])
+
+    def test_configuration_identity_return_to_original_and_time(self):
+        a=LiveAccumulator090()
+        m=SetupLabModel()
+        for p in (session(),team(),setup(1,60)):
+            a.ingest(p,10)
+        m.update(a.snapshot(10.1),profile_id="p",source="qa",now=10.1)
+        for t,diff in ((10.2,55),(10.4,60)):
+            a.ingest(setup(t,diff),t)
+            m.update(a.snapshot(t+.01),profile_id="p",source="qa",now=t+.01)
+        self.assertEqual(len(m.versions),3)
+        self.assertEqual(m.counter,3)
+        self.assertEqual([v.number for v in m.versions],[1,2,1])
+        first,second,third=m.versions
+        self.assertEqual(first.configuration_id,third.configuration_id)
+        self.assertNotEqual(first.configuration_id,second.configuration_id)
+        self.assertNotEqual(first.game_seconds,third.game_seconds)
+        self.assertEqual(configuration_id(first.as_dict()),configuration_id(dict(reversed(list(first.as_dict().items())))))
+
+    def test_new_session_numbering_and_archive_comparison(self):
+        a=LiveAccumulator090()
+        m=SetupLabModel()
+        def update(t,simulation=False):
+            m.update(a.snapshot(t),profile_id="p",source="qa",now=t,simulation=simulation)
+        # FP1 A -> B. FP2 starts with A; its first change to C must be #2,
+        # not #3, even if FP1 is loaded for comparison.
+        for p in (session(),team(),setup(1,60)):
+            a.ingest(p,10)
+        update(10.1)
+        a.ingest(setup(2,55),10.2)
+        update(10.3)
+        self.assertEqual([v.number for v in m.versions],[1,2])
+        archive=SimpleNamespace(versions=tuple(
+            SimpleNamespace(setup=decode_setup(setup(1,diff)),weekend_key=None,break_before=False)
+            for diff in (60,55,60)))
+        for p in (session(stage=2,link=22),team(),setup(173,60)):
+            a.ingest(p,11)
+        update(11.1)
+        self.assertEqual([v.number for v in m.versions],[1])
+        self.assertEqual(m.versions[0].stage,"Практика 2")
+        a.ingest(setup(444,65),11.2)
+        update(11.3)
+        self.assertEqual([v.number for v in m.versions],[1,2])
+        self.assertEqual(m.counter,2)
+        options=comparison_options(m.versions,(archive,))
+        self.assertEqual([o[0] for o in options],
+                         ["Архив · SETUP №1","SETUP №1 · Текущий заезд","SETUP №2 · Текущий заезд"])
+        self.assertEqual([o[1]["on_throttle_diff"] for o in options],[55,60,65])
+        a.ingest(setup(449,60),11.4)
+        update(11.5)
+        self.assertEqual([v.number for v in m.versions],[1,2,1])
+        self.assertEqual(comparison_options(m.versions,(archive,)),options)
+        # Simulation starts a new timeline and does not merge with a real archive.
+        update(11.6,simulation=True)
+        self.assertEqual([v.number for v in m.versions],[1])
+        options=comparison_options(m.versions,(archive,),simulation=True)
+        self.assertEqual([o[0] for o in options],
+                         ["Архив · SETUP №1","Архив · SETUP №2","SETUP №1 · СИМУЛЯЦИЯ"])
+        self.assertEqual([o[1]["on_throttle_diff"] for o in options],[60,55,60])
+        m.reset()
+        self.assertEqual(m.versions,[])
+
+    def test_session_time(self):
+        for value,expected in ((0,'00:00'),(59.99,'00:59'),(60,'01:00'),
+                               (1331.6,'22:11'),(1451.2,'24:11'),(1492.6,'24:52'),
+                               (3600,'60:00'),(None,'—'),(-1,'—'),(float('nan'),'—')):
+            with self.subTest(value=value):
+                self.assertEqual(format_session_time(value),expected)
 
     def test_schedule_labels(self):
         self.assertEqual(stage_labels((1,13,16,8,15)),("FP1","SQ","SPRINT","Q","RACE"))
@@ -123,16 +193,35 @@ class SetupLabTkTests(unittest.TestCase):
                 host.setup_lab.sync(a.snapshot(10.1),profile_id=pilot.profile_id,source="qa",simulation=True)
                 panel.render()
                 self.assertEqual(panel.values["on_throttle_diff"].cget("text"),"60%")
+                self.assertTrue(panel.current_title.cget("text").startswith("SETUP №1 ·"))
                 self.assertIn("СИМУЛЯЦИЯ",panel.subtitle.cget("text"))
-                a.ingest(setup(2,55),10.2)
+                a.ingest(setup(62,55),10.2)
                 host.setup_lab.sync(a.snapshot(10.3),profile_id=pilot.profile_id,source="qa",simulation=True)
                 panel.show("history")
                 self.assertEqual(len(panel.options),2)
                 self.assertEqual(len(panel.diff_rows.winfo_children()),1)
                 self.assertIn("1 / 20",panel.compare.cget("text"))
+                a.ingest(setup(123,60),10.4)
+                host.setup_lab.sync(a.snapshot(10.5),profile_id=pilot.profile_id,source="qa",simulation=True)
+                panel.render()
+                self.assertEqual(len(panel.options),2)
+                self.assertEqual(len(host.setup_lab.model.versions),3)
+                self.assertEqual([o[0] for o in panel.options],
+                                 ["SETUP №1 · СИМУЛЯЦИЯ","SETUP №2 · СИМУЛЯЦИЯ"])
+                self.assertEqual([o[0].split(" · ")[0] for o in panel.options],
+                                 ["SETUP №1","SETUP №2"])
+                self.assertEqual([card.winfo_children()[0].cget("text") for card in panel.live_history.winfo_children()],
+                                 ["SETUP №1  ·  Практика 1  ·  02:03",
+                                  "SETUP №2  ·  Практика 1  ·  01:02",
+                                  "SETUP №1  ·  Практика 1  ·  00:01"])
                 panel.show("weekend")
                 self.assertIn("Практика 1",panel.weekend_text.cget("text"))
                 panel.show("current")
+                self.assertTrue(panel.current_title.cget("text").startswith("SETUP №1 ·"))
+                host.setup_lab.offline()
+                panel.render()
+                self.assertTrue(panel.current_title.cget("text").startswith("SETUP №1 ·"))
+                self.assertIn("не LIVE",panel.current_title.cget("text"))
                 panel._layout_groups(900)
                 self.assertEqual(panel._columns,2)
                 panel._layout_groups(600)
