@@ -14,6 +14,8 @@ from replay_index_cache_090 import load_clean_index_cached_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from session_metadata import SESSION_TYPES, TRACKS
 from setup_history import read_setup_history
+from setup_run_evidence import read_run_evidence
+from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels)
 from ui.design_system import PALETTE
@@ -71,6 +73,22 @@ def archive_history(record, guard, cancelled):
     return result,before
 
 
+def archive_intelligence(record, guard, cancelled):
+    sid,pid,path,uid,fmt,player=record
+    def authorize(owner,candidate):
+        return not cancelled.is_set() and guard(owner,candidate) is True
+    if fmt!=2026:
+        raise ReplayTimelineError090("Unsupported archive format")
+    before=_stamp(path)
+    with ReplayPacketCursor090(path,profile_id=pid,authorize=authorize) as cursor:
+        index,_=load_clean_index_cached_090(path,profile_id=pid,authorize=authorize,cursor=cursor)
+        laps=read_run_evidence(cursor,index,recording_id=sid,session_uid=uid,player_index=player)
+        result=analyze_recording(laps,profile_id=pid,recording_id=sid)
+    if not authorize(pid,path) or _stamp(path)!=before:
+        raise ReplayTimelineError090("Archive ownership or identity changed")
+    return result,before
+
+
 class SetupLabHost:
     def __init__(self,shell,store,*,is_recording_active):
         self.shell,self.store=shell,store
@@ -82,6 +100,8 @@ class SetupLabHost:
         self.future=None
         self.cancelled=None
         self.pending_record=None
+        self.pending_mode=None
+        self.analysis=None
         self.loaded={}
         self.profile=None
         self.message=""
@@ -96,6 +116,7 @@ class SetupLabHost:
             self.cancelled.set()
         self.model.reset()
         self.loaded.clear()
+        self.analysis=None
         self.profile=None
         self.message=""
         if self.future is not None:
@@ -103,6 +124,7 @@ class SetupLabHost:
             # can become visible after a profile change.
             self.future.cancel()
         self.pending_record=None
+        self.pending_mode=None
         if self.panel is not None and self.panel.winfo_exists():
             self.panel.clear_history()
 
@@ -162,17 +184,49 @@ class SetupLabHost:
             return
         self.cancelled=Event()
         self.pending_record=record
+        self.pending_mode="history"
         self.message="Читаю очищенную историю…"
         self.future=self.executor.submit(archive_history,record,self.guard,self.cancelled)
+
+    def analyze(self,record):
+        if self.closed or self.future is not None:
+            return
+        if record[1]!=self.profile or not self.guard(record[1],record[2]):
+            self.message="Запись недоступна или ещё записывается"
+            return
+        self.analysis=None
+        self.cancelled=Event()
+        self.pending_record=record
+        self.pending_mode="analysis"
+        self.message="Анализирую очищенные круги в фоне…"
+        self.future=self.executor.submit(archive_intelligence,record,self.guard,self.cancelled)
+
+    def verified_analysis(self):
+        if self.analysis is None:
+            return None
+        record,report,stamp=self.analysis
+        try:
+            valid=(not self.closed and record[1]==self.profile and
+                   self.guard(record[1],record[2]) and _stamp(record[2])==stamp)
+        except OSError:
+            valid=False
+        if not valid:
+            self.analysis=None
+            return None
+        return record,report
 
     def collect(self):
         if self.future is None or not self.future.done():
             return False
-        future,record=self.future,self.pending_record
-        self.future=self.pending_record=None
+        future,record,mode=self.future,self.pending_record,self.pending_mode
+        self.future=self.pending_record=self.pending_mode=None
         try:
             result,stamp=future.result()
             if record is None or self.closed or record[1]!=self.profile or not self.guard(record[1],record[2]) or _stamp(record[2])!=stamp:
+                return True
+            if mode=="analysis":
+                self.analysis=(record,result,stamp)
+                self.message="Анализ завершён"
                 return True
             if record[0] not in self.loaded and len(self.loaded)>=MAX_LOADED:
                 self.loaded.pop(next(iter(self.loaded)))
@@ -181,7 +235,7 @@ class SetupLabHost:
                           if result.versions else "В записи нет подтверждённых Car Setups")
         except Exception:
             if record is not None:
-                self.message="История недоступна: источник или хронология не подтверждены"
+                self.message=("Анализ недоступен" if mode=="analysis" else "История недоступна") + ": источник или хронология не подтверждены"
         return True
 
     def verified_loaded(self):
@@ -338,8 +392,12 @@ class SetupLabScreen(tk.Frame):
         button(tools,"Обновить",self._refresh_records).pack(side="left",padx=4)
         self.load_button=button(tools,"Прочитать",self._load_selected)
         self.load_button.pack(side="left")
+        self.analyze_button=button(tools,"Анализ инженера",self._analyze_selected)
+        self.analyze_button.pack(side="left",padx=(4,0))
+        self.records_box.bind("<<ComboboxSelected>>",lambda e:self._render_analysis())
         self.history_status=label(self.body,"",color=MUTED,wraplength=640)
         self.history_status.pack(fill="x",pady=5)
+        self._build_intelligence()
         label(self.body,"Сравнение сетапов · только значения",size=11,bold=True).pack(fill="x",pady=(7,4))
         self.left=ttk.Combobox(self.body,state="readonly")
         self.right=ttk.Combobox(self.body,state="readonly")
@@ -366,6 +424,7 @@ class SetupLabScreen(tk.Frame):
             for child in self.live_history.winfo_children():
                 child.destroy()
             self._live_history_signature=None
+            self._clear_intelligence()
 
     def _refresh_records(self):
         try:
@@ -386,6 +445,131 @@ class SetupLabScreen(tk.Frame):
         i=self.records_box.current()
         if 0<=i<len(self.record_rows):
             self.host.load(self.record_rows[i])
+
+    def _build_intelligence(self):
+        card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
+        card.pack(fill="x",pady=(4,12))
+        label(card,"Диагностика инженера",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        self.analysis_summary=label(card,"Выберите запись и запустите анализ.",bg=SURFACE,color=MUTED,wraplength=640)
+        self.analysis_summary.pack(fill="x",pady=5)
+        self.analysis_details=tk.Frame(card,bg=SURFACE)
+        self.stint_box=ttk.Combobox(self.analysis_details,state="readonly")
+        self.stint_box.pack(fill="x",pady=3)
+        self.stint_box.bind("<<ComboboxSelected>>",lambda e:self._render_diagnosis())
+        self.diagnosis=label(self.analysis_details,"",bg=SURFACE,wraplength=680)
+        self.diagnosis.pack(fill="x",pady=5)
+        label(self.analysis_details,"Контролируемое сравнение A/B",bg=SURFACE,bold=True,size=11).pack(fill="x",pady=(8,2))
+        label(self.analysis_details,"В обеих сериях берутся первые N чистых кругов, не лучшие по времени.",bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x")
+        self.ab_left=ttk.Combobox(self.analysis_details,state="readonly")
+        self.ab_right=ttk.Combobox(self.analysis_details,state="readonly")
+        for name,combo in (("A · базовая серия",self.ab_left),("B · тестовая серия",self.ab_right)):
+            label(self.analysis_details,name,bg=SURFACE).pack(fill="x",pady=(4,0))
+            combo.pack(fill="x",pady=2)
+            combo.bind("<<ComboboxSelected>>",lambda e:self._clear_ab_result())
+        fields=tk.Frame(self.analysis_details,bg=SURFACE)
+        fields.pack(fill="x",pady=4)
+        label(fields,"Кругов",bg=SURFACE).pack(side="left")
+        self.ab_count=ttk.Combobox(fields,state="readonly",values=tuple(range(3,9)),width=3)
+        self.ab_count.set("3")
+        self.ab_count.pack(side="left",padx=(4,12))
+        self.ab_count.bind("<<ComboboxSelected>>",lambda e:self._clear_ab_result())
+        label(fields,"Цель",bg=SURFACE).pack(side="left")
+        self.ab_goal=ttk.Combobox(fields,state="readonly",values=("Баланс","Темп","Стабильность","Износ"),width=15)
+        self.ab_goal.current(0)
+        self.ab_goal.pack(side="left",padx=4)
+        self.ab_goal.bind("<<ComboboxSelected>>",lambda e:self._clear_ab_result())
+        label(self.analysis_details,"Ревизия машины (ваше обозначение)",bg=SURFACE).pack(fill="x")
+        self.ab_revision_var=tk.StringVar()
+        self.ab_revision_var.trace_add("write",lambda *_:self._clear_ab_result())
+        ttk.Entry(self.analysis_details,textvariable=self.ab_revision_var).pack(fill="x",pady=3)
+        self.ab_confirmed=tk.BooleanVar(value=False)
+        tk.Checkbutton(self.analysis_details,variable=self.ab_confirmed,
+            text="Подтверждаю одинаковую машину/улучшения, физику, сцепление, режимы ERS/DRS, помощники и отсутствие слипстрима/помех.",
+            command=self._clear_ab_result,bg=SURFACE,fg=TEXT,activebackground=SURFACE,
+            activeforeground=TEXT,selectcolor=BG,anchor="w",justify="left",wraplength=620).pack(fill="x")
+        button(self.analysis_details,"Сравнить серии",self._compare_ab).pack(anchor="w",pady=5)
+        self.ab_result=label(self.analysis_details,"",bg=SURFACE,wraplength=680)
+        self.ab_result.pack(fill="x",pady=5)
+        self.analysis_signature=None
+        self.analysis_report=None
+
+    def _clear_ab_result(self):
+        if hasattr(self,"ab_result") and self.ab_result.winfo_exists():
+            self.ab_result.configure(text="")
+
+    def _clear_intelligence(self):
+        self.analysis_report=None
+        self.analysis_signature=None
+        self.analysis_details.pack_forget()
+        self.analysis_summary.configure(text="Выберите запись и запустите анализ.")
+        self.ab_confirmed.set(False)
+        self.ab_revision_var.set("")
+        self._clear_ab_result()
+
+    def _analyze_selected(self):
+        i=self.records_box.current()
+        if 0<=i<len(self.record_rows):
+            self._clear_intelligence()
+            self.host.analyze(self.record_rows[i])
+
+    def _render_analysis(self):
+        i=self.records_box.current()
+        selected=self.record_rows[i] if 0<=i<len(self.record_rows) else None
+        loaded=self.host.verified_analysis()
+        if loaded is None or selected is None or loaded[0]!=selected:
+            if self.analysis_report is not None:
+                self._clear_intelligence()
+            return
+        _,report=loaded
+        sig=(selected,id(report))
+        if self.analysis_signature==sig:
+            return
+        self._clear_intelligence()
+        self.analysis_signature=sig
+        self.analysis_report=report
+        self.analysis_summary.configure(text=f"Завершённых кругов: {report.completed_laps} · "
+            f"чистых для анализа: {report.clean_laps} · серий: {len(report.stints)}."
+            + (" Недостаточно подтверждённых кругов практики." if not report.stints else "")
+            + (f" Ещё серий вне лимита: {report.omitted_stints}." if report.omitted_stints else ""))
+        if not report.stints:
+            labels={"practice_context_unknown":"не практика или неизвестный контекст",
+                "traffic_or_unknown":"трафик не подтверждён", "caution_or_unknown":"флаги/режим безопасности",
+                "partial_start":"неполный круг", "setup_changed":"изменение сетапа",
+                "tyre_or_fuel_unknown":"неполные данные шин/топлива",
+                "coverage":"недостаточное покрытие телеметрией"}
+            reasons=[f"{labels[k]}: {n}" for k,n in report.exclusions if k in labels][:4]
+            if reasons:
+                self.analysis_summary.configure(text=self.analysis_summary.cget("text")+
+                    "\nОсновные причины исключения: "+"; ".join(reasons)+".")
+            return
+        self.analysis_details.pack(fill="x")
+        names=[stint.title for stint in report.stints]
+        for combo in (self.stint_box,self.ab_left,self.ab_right):
+            combo.configure(values=names)
+        self.stint_box.current(0)
+        self.ab_left.current(0)
+        self.ab_right.current(1 if len(names)>1 else 0)
+        self._render_diagnosis()
+
+    def _render_diagnosis(self):
+        report=self.analysis_report
+        i=self.stint_box.current()
+        if report is not None and 0<=i<len(report.stints):
+            self.diagnosis.configure(text=diagnosis_text(report.stints[i]))
+
+    def _compare_ab(self):
+        self._render_analysis()
+        report=self.analysis_report
+        if report is None:
+            return
+        goals=("balanced","pace","consistency","tyre_life")
+        try:
+            result=compare_stints(report,self.ab_left.current(),self.ab_right.current(),
+                count=int(self.ab_count.get()),car_revision=self.ab_revision_var.get(),
+                objective=goals[self.ab_goal.current()],confirmed=self.ab_confirmed.get())
+            self.ab_result.configure(text=result_text(result))
+        except (ValueError,IndexError):
+            self.ab_result.configure(text="Выберите две разные серии и число кругов от 3 до 8.")
 
     def _refresh_options(self,loaded=None):
         # Distinct value sets, not distinct observation times. Keep the
@@ -502,7 +686,10 @@ class SetupLabScreen(tk.Frame):
                     desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходный сетап"
                     label(card,desc,bg=SURFACE,wraplength=600).pack(fill="x",pady=(3,0))
             self.history_status.configure(text=self.host.message)
-            self.load_button.configure(state="disabled" if self.host.future is not None or not self.record_rows else "normal")
+            state="disabled" if self.host.future is not None or not self.record_rows else "normal"
+            self.load_button.configure(state=state)
+            self.analyze_button.configure(state=state)
+            self._render_analysis()
             loaded=self.host.verified_loaded()
             sig=(tuple((r[0],id(h)) for r,h in loaded),m.owner,m.counter)
             if sig!=self.last_history_signature:
@@ -537,3 +724,4 @@ class SetupLabScreen(tk.Frame):
         self.host.collect()
         self.render()
         self.timer=self.after(500,self._tick)
+

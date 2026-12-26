@@ -1,0 +1,186 @@
+"""Read-only SETUP LAB intelligence presentation contract.
+
+All observations originate in authorized Replay lap evidence. The UI selects
+consecutive runs, never fastest laps. A hypothesis is not a garage command.
+"""
+from collections import Counter
+from dataclasses import dataclass
+
+from setup_ab_experiment import (ExperimentContext, ExperimentRecipe, ExperimentResult, evaluate, reference)
+from setup_corner_phases import matched_run
+from setup_diagnostics import diagnose_run
+from setup_knowledge import CONTROLS
+from setup_lab_model import PARAMETERS, format_value
+from setup_run_evidence import LapEvidence
+
+MAX_STINTS = 32
+MAX_TRIAL_LAPS = 8
+
+
+@dataclass(frozen=True)
+class Stint:
+    number: int
+    setup_number: int
+    laps: tuple
+    report: object
+
+    @property
+    def title(self):
+        return (f"SETUP №{self.setup_number} · круги "
+                f"{self.laps[0].lap}–{self.laps[-1].lap} · {len(self.laps)} кр.")
+
+
+@dataclass(frozen=True)
+class IntelligenceReport:
+    profile_id: str
+    recording_id: str
+    completed_laps: int
+    clean_laps: int
+    exclusions: tuple
+    stints: tuple[Stint, ...]
+    omitted_stints: int
+
+
+def analyze_recording(laps, *, profile_id, recording_id):
+    """Partition stable contiguous runs; no cross-owner or cross-seam matching.
+
+    Each offered stint is a fixed chronological block of up to eight laps.
+    For diagnosis use the first three-lap window meeting B's prefilter;
+    a longer stint must not be rejected just because fuel changes naturally.
+    Never search based on lap time or observed symptom.
+    """
+    laps=tuple(laps)
+    if len(laps)>256 or any(not isinstance(l,LapEvidence) for l in laps):
+        raise ValueError("Invalid evidence collection")
+    if any(l.profile_id!=profile_id or l.recording_id!=recording_id for l in laps):
+        raise ValueError("Evidence belongs to another recording")
+    if len({(l.session_uid,l.player_index) for l in laps})>1:
+        raise ValueError("Mixed session evidence")
+    if any(a.end_sequence>b.start_sequence for a,b in zip(laps,laps[1:])):
+        raise ValueError("Overlapping lap evidence")
+    groups=[]
+    current=[]
+    numbers={}
+    def key(l):
+        return l.setup_id,l.context,l.weather,l.compound
+    def flush():
+        if current:
+            groups.append(tuple(current))
+            current.clear()
+    for lap in laps:
+        if lap.setup_id is not None:
+            numbers.setdefault(lap.setup_id,len(numbers)+1)
+        if not lap.eligible:
+            flush()
+            continue
+        if current and (key(lap)!=key(current[-1])
+                        or lap.start_sequence!=current[-1].end_sequence
+                        or lap.lap!=current[-1].lap+1
+                        or len(current)>=MAX_TRIAL_LAPS):
+            flush()
+        current.append(lap)
+    flush()
+    stints=[]
+    for i,group in enumerate(groups[:MAX_STINTS],1):
+        selected=next((candidate for j in range(len(group)-2)
+                        if (candidate:=matched_run(group[j:j+3]))),())
+        report=diagnose_run(selected)
+        stints.append(Stint(i,numbers.get(group[0].setup_id,0),group,report))
+    return IntelligenceReport(profile_id,recording_id,len(laps),sum(l.eligible for l in laps),
+        tuple(Counter(reason for lap in laps for reason in lap.exclusions).most_common()),
+        tuple(stints),max(0,len(groups)-MAX_STINTS))
+
+
+def compare_stints(report, baseline, variant, *, count, car_revision, objective,
+                   confirmed=False):
+    """Explicit selection of the first N consecutive laps of both shown blocks."""
+    if type(count) is not int or not 3<=count<=MAX_TRIAL_LAPS:
+        raise ValueError("Необходимо от 3 до 8 кругов")
+    if (type(baseline) is not int or type(variant) is not int
+            or not 0<=baseline<len(report.stints) or not 0<=variant<len(report.stints)
+            or baseline==variant):
+        raise ValueError("Выберите две разные серии")
+    a,b=report.stints[baseline],report.stints[variant]
+    context=ExperimentContext(report.profile_id,car_revision,objective,confirmed)
+    if len(a.laps)<count or len(b.laps)<count:
+        return ExperimentResult(ExperimentRecipe(context,tuple(map(reference,a.laps[:count])),
+            tuple(map(reference,b.laps[:count]))),"insufficient",("equal_3_to_8_consecutive_laps_required",))
+    return evaluate(context,a.laps[:count],b.laps[:count])
+
+
+def diagnosis_text(stint):
+    """Bounded Russian copy with observed facts separated from hypotheses."""
+    report=stint.report
+    if not report.diagnoses:
+        if report.status=="no_repeated_symptom":
+            return "Повторяющиеся симптомы не подтверждены. Это не доказывает, что сетап оптимален."
+        return "Недостаточно сопоставимых чистых кругов для диагноза."
+    lines=[]
+    for d in report.diagnoses:
+        laps=", ".join(str(n) for n in sorted({s.lap for s in d.evidence}))
+        lines.append(f"{d.title} · круги {laps}\n"
+                     f"Зона: {d.first_bin*50}–{(d.last_bin+1)*50} м от линии старта.\n"
+                     f"{d.interpretation}\n"
+                     f"Другие причины: {'; '.join(d.alternatives)}.")
+        for test in d.possible_tests:
+            direction={"increase":"увеличение","decrease":"уменьшение","inspect":"проверка"}.get(test.direction,"проверка")
+            lines.append(f"Гипотеза для теста: {CONTROLS[test.parameter].title} — {direction}. "
+                         f"{test.rationale}\nКомпромисс: {test.tradeoff}")
+    lines.append("Изменение не предписано. Доступность в гараже, шаг, условия и эффект требуют проверки.")
+    return "\n\n".join(lines)
+
+
+REASONS={
+    "equal_3_to_8_consecutive_laps_required":"В обеих сериях должно быть выбранное число чистых кругов (3–8).",
+    "driver_conditions_confirmation_required":"Подтвердите ревизию машины и сопоставимость условий.",
+    "invalid_or_mixed_trial":"Серии не имеют полного подтверждённого контекста или содержат несопоставимые круги.",
+    "same_configuration":"Это один и тот же сетап.",
+    "overlap_or_wrong_trial_order":"Базовая серия должна предшествовать тестовой без пересечения.",
+    "overlapping_session_laps":"Круги из записей пересекаются.",
+    "different_game_or_circuit_context":"Различаются версия, режим или трасса.",
+    "one_or_two_setup_changes_required":"Для контролируемого теста измените один или два параметра.",
+    "different_car_assists_or_hidden_setup":"Различаются машина, помощники или дополнительные настройки.",
+    "different_weather_or_compound":"Различаются погода или состав шин.",
+    "temperature_mismatch":"Температуры трассы или воздуха различаются более чем на 2 °C.",
+    "fuel_mismatch":"Разница топлива в начале парных кругов превышает 1 кг.",
+    "tyre_age_or_wear_mismatch":"Различаются возраст или износ шин.",
+    "unknown_objective":"Цель сравнения не выбрана.",
+}
+
+
+def result_text(result):
+    if result.status in ("insufficient","incomparable"):
+        return "Сравнение не подтверждено. "+" ".join(REASONS.get(r,"Условия не подтверждены.") for r in result.reasons)
+    status={"observed_faster":"Тестовая серия быстрее по наблюдениям",
+            "observed_slower":"Тестовая серия медленнее по наблюдениям",
+            "inconclusive":"Разница темпа неубедительна"}
+    changes="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}"
+                     for k,a,b in result.changes)
+    lines=[f"{status[result.pace_status]}. Пар кругов: {len(result.paired_delta_ms)}.",
+           "Изменения: "+changes,
+           f"Медиана B − A: {result.median_delta_ms/1000:+.3f} с. "
+           f"Порог различимости: {result.noise_ms/1000:.3f} с."]
+    if result.consistency_status is None:
+        lines.append("Стабильность: требуется минимум 5 кругов в серии.")
+    else:
+        lines.append(f"Разброс (MAD): {result.baseline_mad_ms/1000:.3f} → {result.variant_mad_ms/1000:.3f} с.")
+    if result.baseline_wear_pp is None or result.variant_wear_pp is None:
+        lines.append("Износ: недостаточно измерений.")
+    else:
+        names=("задняя левая","задняя правая","передняя левая","передняя правая")
+        lines.append("Износ, п.п. за круг: "+"; ".join(f"{n} {a:.2f} → {b:.2f}"
+            for n,a,b in zip(names,result.baseline_wear_pp,result.variant_wear_pp)))
+    if result.baseline_fuel_kg is not None and result.variant_fuel_kg is not None:
+        lines.append(f"Топливо за круг: {result.baseline_fuel_kg:.2f} → {result.variant_fuel_kg:.2f} кг.")
+    else:
+        lines.append("Расход топлива: недостаточно измерений.")
+    if result.status=="tradeoff":
+        lines.append("Компромисс: улучшение одной метрики сопровождается ухудшением другой.")
+    objective={"pace":"темп","consistency":"стабильность","tyre_life":"износ","balanced":"баланс"}
+    outcome={"observed_faster":"зафиксировано улучшение","observed_slower":"зафиксировано ухудшение",
+             "better":"зафиксировано улучшение","worse":"зафиксировано ухудшение",
+             "tradeoff":"компромисс","mixed":"разнонаправленные изменения",
+             "inconclusive":"неубедительно","insufficient_metric":"недостаточно измерений"}
+    lines.append(f"Цель ({objective[result.recipe.context.objective]}): {outcome[result.objective_status]}.")
+    lines.append("Наблюдаемая разница, не доказательство причинного эффекта или универсального преимущества.")
+    return "\n\n".join(lines)

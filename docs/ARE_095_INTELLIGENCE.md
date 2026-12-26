@@ -216,3 +216,44 @@ control, not training or A/B proof. 54 focused/local regression tests pass,
 including actual packet metadata under channel projection, matched outcomes,
 noise, tradeoffs, incompatibility, revoked authorization and missing metrics.
 No new full-length race is needed for this development block.
+
+
+## D1 — SETUP LAB archive intelligence workflow
+
+The existing three tabs remain. History has explicit "Анализ инженера" for
+the selected registered 2026 recording. On the existing single cancellable
+feature executor, the authorized clean index and packet cursor feed the
+evidence collector. No scan on the Tk/UDP thread or on opening the screen;
+the read-only source is guarded and stat-checked before and after, and
+cached analysis is suppressed on revocation, file change, selection or
+profile change. Simulated live data is not merged into archive analysis.
+Only one analyzed archive held in memory. Existing fast history reads
+remain separate, so merely looking up setup configurations does not trigger
+full telemetry analysis.
+
+Consecutive stable clean laps are split chronologically into fixed bounded
+blocks up to 8 laps; max 32 blocks shown. Excluded laps and sequence/session/
+setup seams split blocks. Diagnosis is the first 3-lap window satisfying the
+existing B conditions within each block, never selected by pace/symptom.
+Display includes repeated evidence laps, distance zone, alternatives, and
+qualitative test hypotheses/tradeoffs. No repeated symptom != optimal setup.
+Insufficient data shows exclusions, not invented advice.
+
+A/B in the same recording: explicitly select two blocks, number of first
+consecutive laps (3–8, not automatically shortened), purpose, human car/R&D
+revision label and explicit comparable-conditions attestation. Report exact
+changed parameters, paired median delta, noise threshold, consistency,
+per-wheel wear/fuel (only observed), objective and tradeoffs. No claim of
+causation. Source guard rechecked at interaction and display; old output
+clears when source/selection/inputs change. Cross-recording selection,
+persistent profile-owned recipes/portability and menu permission/numeric
+step confirmation + guarded existing radio dispatch remain D2/D3 work.
+No modifications to voice engine, launcher or live UDP. D1 adds 4 passing
+local targeted tests + 1 Tk test skipped on headless development host; the
+54 existing focused A–C regression tests also pass. CI and actual Windows
+UI gate still required.
+
+C final negative-control replay (prior commit): 1,216,952 retained packets,
+15 Flashbacks, 28 observations, 0 clean practice and 0 A/B-qualified laps,
+0 hypotheses, source stat unchanged; 135.89 s on dev host. Full active C
+CI passed (scope, Linux, Windows and G4 frozen QA). No positive FP A/B proof.
