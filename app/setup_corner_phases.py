@@ -205,8 +205,8 @@ class RepeatedPhase:
     points: tuple[PhasePoint, ...]
 
 
-def repeated_phases(laps, *, min_laps=3):
-    """Find recurring measured phase/bin pairs within one stable setup run.
+def matched_run(laps, *, min_laps=3):
+    """Select consecutive comparable measured laps within one stable setup run.
 
     Strict prefilter and same owner/session/configuration/conditions required.
     No comparison of different setups or claim of causal repeatability. A
@@ -236,6 +236,12 @@ def repeated_phases(laps, *, min_laps=3):
         vals=[getattr(l,field) for l in clean]
         if not all(_finite(v) for v in vals) or max(vals)-min(vals)>limit:
             return ()
+    return tuple(clean)
+
+
+def repeated_phases(laps, *, min_laps=3):
+    """Find recurring measured phase/bin pairs within a matched run."""
+    clean=matched_run(laps,min_laps=min_laps)
     groups={}
     for l in clean:
         for w in classify_lap_phases(l).windows:

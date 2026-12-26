@@ -92,7 +92,81 @@ Full replay on the existing owner-provided 2026 race, local development host:
   projected A2 pass 162.92 s (53.84 s index + 109.08 s analysis on the same
   archive; concurrent workload differed, so these are measured observations
   not a controlled performance benchmark). No target PC benchmark yet.
-- 26 focused/local regression tests pass; full PR CI pending for A2.
+- 26 focused/local regression tests pass; A2 full active CI checks passed.
   Actual Phase/window accuracy, thresholds and real practice matching still
   need review on representative footage/FP data. No new full-length race
   requested. Next: B, cautious diagnosis and engineering rules.
+
+
+## B — engineering diagnosis and knowledge (development)
+
+The qualitative catalogue in `setup_knowledge.py` covers exactly the 20
+Foundation controls (not engine braking, ballast or separate fuel).
+EA's [F1 25 setup guide](https://help.ea.com/en/articles/f1/f1-25/car-setups-guide/)
+supports the broad categories and tradeoffs; individual parameter-direction
+hypotheses are engineering defaults, **not** validated 2026 game slider
+limits or guaranteed effects. No numeric adjustment/garage permission
+is issued in B.
+
+`setup_diagnostics.py` separates descriptive observations (including excluded
+race laps, for local calibration) from hypotheses. Evidence records exact
+source sequences, measured values and distance, lap and exclusion reasons.
+Repeated steering response / loaded steering reversal can raise hypotheses
+of understeer / oversteer but also trajectory, driver inputs or changes of
+direction; throttle lift on exit is not proof of traction loss; brake
+reapplication does not prove lockup; vertical load change does not prove
+kerb contact or bottoming. Temperature and wear differences are measured
+by wheel (RL/RR/FL/FR) with freshness and valid ranges; axle asymmetry
+does not prove overheating, incorrect pressure or excessive degradation.
+No universal ideal thermal target. New wheel facts extend the same fact
+boundary; no second decoder/receiver.
+
+High-rate `setup_wheel_rotation.py` observes relative wheel-speed ratios
+from actual Motion Ex, requiring normal -> sustained anomaly (at least
+3 observations and 80 ms) -> normal on a continuous timeline. Fresh
+control/lap-distance context (<=100 ms in final implementation), bounded
+events per lap, resets on gaps, setup change, lap boundaries and Flashback.
+Braking-relative wheel speed drop and rear-relative rotation excess under
+throttle are candidates for lockup/spin, **not** proof or measured slip
+percentage. Wire units remain unknown, so only ratios within the same
+wheel-speed channels are used. Unresolved/invalid episodes are dropped.
+
+A diagnosis requires the same owner/session/setup/context and at least
+three distinct consecutive prefilter-passed, comparable dry laps; same
+symptom and distance bin recurring on those laps. Race, caution, invalid,
+traffic ambiguity, stale and partial laps cannot create setup hypotheses.
+Adjacent supported bins of one symptom are one region, not multiple
+messages; at most eight returned hypothesis regions, ordered by evidence
+support, with one region per observed family before additional regions, not a fabricated severity. No exact setting, permission, speech
+or game write. Different setups within one recording are evaluated in
+separate stints; ownership mismatch fails closed. C/D will add matched
+A/B outcomes and game-menu permission/step verification before an actionable
+recommendation.
+
+Local full replay B1 (before high-rate extension): 1,216,952 retained
+references, all 15 Flashback resolved, 28 lap observations, 2,701 bins,
+257 phase windows, 1,104 classified bins. Observed 1,158 surface-temperature
+asymmetry bins, 1,313 wear-asymmetry bins, 14 vertical-load changes and one
+exit throttle lift; counts overlap and are not incident or diagnosis counts.
+No eligible practice comparison and therefore zero setup hypotheses.
+Source unchanged; 113.39 s end-to-end on this development host, not benchmark
+on target PC. This is a race record, not evidence of the accuracy of
+the provisional thresholds or of a faulty setup. Actual practice FP
+calibration, 2026 editing limits/steps and controlled A/B still required.
+
+
+Final B full replay (high-rate detector with 100 ms freshness and baseline
+before pedal application/recovery after release): same 28 lap observations,
+2,701 bins, 257 phase windows and same aggregate coarse symptoms as B1;
+zero wheel-rotation episodes passed the strict detector and zero setup
+hypotheses. A separate bounded raw signal audit across five 12,000-packet
+windows included 8,615 Motion Ex packets: all had finite non-negative
+wheel values, 8,504 had four positive values, 111 were all zero. This
+establishes signal availability only; it does **not** establish absence of
+lockup or spin or detector recall. The high-rate rules pass positive/negative
+synthetic fixtures and still need real FP examples/threshold validation.
+Final full pass 130.75 s end-to-end on development host; source stat unchanged.
+47 focused/local regression tests PASS, including original verified facts
+tests; full B PR CI pending. This completes the B implementation, not final
+user acceptance or actionable advice. Next C: controlled A/B experiments,
+profile-owned result provenance and uncertainty.

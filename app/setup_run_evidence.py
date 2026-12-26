@@ -8,22 +8,26 @@ import math
 from statistics import median
 
 from setup_telemetry import configuration_id
+from setup_wheel_rotation import RotationDetector, WheelFrame
 
 BIN_METRES = 50
 MAX_LAPS = 256
 # Game-clock age, not wall clock. Slow session/setup packets have their own
 # cadence. These limits are conservative engineering hypotheses, not physics.
-TTL = {0: .25, 1: 2.0, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
+TTL = {0: .25, 1: 2.0, 2: .25, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
 MIN_COVERAGE = .85
 RUN_CHANNELS = {
-    0: ("g_lateral","g_longitudinal"),
+    0: ("g_lateral","g_longitudinal","g_vertical"),
     1: ("weather","safety_car"),
     2: ("lap","lap_distance","lastlap","lap_invalid","pit_status","driver_status",
         "gap_ahead","gap_behind"),
-    6: ("speed","throttle","brake","steer"),
+    6: ("speed","throttle","brake","steer") +
+       tuple("tyre_"+kind+"_"+w for kind in ("surface_temp","inner_temp")
+                for w in ("rl","rr","fl","fr")),
     7: ("compound","fuel","age"),
-    10: ("damage_max","tyre_wear_max"),
-    13: ("wheel_slip_ratio_rl","wheel_slip_ratio_rr"),
+    10: ("damage_max","tyre_wear_max") + tuple("tyre_wear_"+w for w in ("rl","rr","fl","fr")),
+    13: ("wheel_slip_ratio_rl","wheel_slip_ratio_rr") +
+        tuple("wheel_speed_"+w for w in ("rl","rr","fl","fr")),
 }
 
 
@@ -43,6 +47,11 @@ class DistanceSample:
     longitudinal_g: float | None = None
     g_sequence: int | None = None
     motion_sequence: int | None = None
+    vertical_g: float | None = None
+    tyre_surface_c: tuple | None = None
+    tyre_inner_c: tuple | None = None
+    tyre_wear_pct: tuple | None = None
+    damage_sequence: int | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +74,7 @@ class LapEvidence:
     coverage: float
     samples: tuple[DistanceSample, ...]
     exclusions: tuple[str, ...]
+    rotation_episodes: tuple = ()
 
     @property
     def eligible(self):
@@ -91,9 +101,11 @@ class RunEvidenceCollector:
         self.setup_id = None
         self.current = None
         self.laps = []
+        self.rotation = RotationDetector()
 
     def _reset(self):
         self.cache.clear()
+        self.rotation.reset()
         self.context = self.length = self.setup_id = self.current = None
 
     def _get(self, kind, clock):
@@ -103,10 +115,11 @@ class RunEvidenceCollector:
         return entry[1]
 
     def _new_lap(self, lap, row, distance, *, observed_boundary):
+        self.rotation.reset()
         self.current = dict(lap=lap, start=row.sequence, distance=distance,
                             setup=None, context=self.context, length=self.length,
                             weather=None, compound=None, fuel=None, age=None,
-                            wear=None, reasons=set(), bins={})
+                            wear=None, reasons=set(), bins={}, rotations=[])
         if not observed_boundary or not -20 <= distance <= 100:
             self.current["reasons"].add("partial_start")
 
@@ -131,7 +144,8 @@ class RunEvidenceCollector:
             c["start"], row.sequence, c["lap"], int(lastlap) if lastlap else None,
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
-            tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons))))
+            tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
+            tuple(c["rotations"])))
 
     def feed(self, rows):
         for row in rows:
@@ -180,17 +194,39 @@ class RunEvidenceCollector:
                 self.setup_id = configuration_id(s.as_dict()) if s is not None else None
                 if self.current and self.current["setup"] != self.setup_id:
                     self.current["reasons"].add("setup_changed")
+                    self.rotation.reset()
             if self.current and kind == 1:
                 if facts.get("weather") != self.current["weather"]:
                     self.current["reasons"].add("weather_changed")
                 if facts.get("safety_car") != 0:
                     self.current["reasons"].add("caution")
+            if kind==13 and self.current is not None:
+                lapdata=self._get(2,now)
+                controls=self._get(6,now)
+                if (lapdata.get("lap")==self.current["lap"]
+                        and all(k in controls for k in ("speed","throttle","brake","steer"))
+                        and "lap_distance" in lapdata
+                        and now-self.cache[2][0]<=.10 and now-self.cache[6][0]<=.10):
+                    wheel=tuple(facts.get("wheel_speed_"+w) for w in ("rl","rr","fl","fr"))
+                    # Event detector uses observed high-rate Motion Ex, not
+                    # the 50 m samples. Missing fresh inputs reset it.
+                    events=self.rotation.feed(WheelFrame(now,row.sequence,self.cache[2][2],
+                        self.cache[6][2],lapdata["lap_distance"],controls["speed"],
+                        controls["throttle"],controls["brake"],controls["steer"],wheel))
+                    for event in events:
+                        if len(self.current["rotations"])<128:
+                            self.current["rotations"].append(event)
+                        else:
+                            self.current["reasons"].add("rotation_event_limit")
+                else:
+                    self.rotation.reset()
             if kind != 2:
                 continue
             lap, distance = facts.get("lap"), facts.get("lap_distance")
             if (lap is None or lap != int(lap) or not 1 <= lap <= 255
                     or distance is None or not -100 <= distance <= 30000):
                 self.current = None
+                self.rotation.reset()
                 continue
             lap = int(lap)
             if self.current is None:
@@ -252,13 +288,19 @@ class RunEvidenceCollector:
             i = int(distance // BIN_METRES)
             if i not in c["bins"]:
                 slip = tuple(motion.get("wheel_slip_ratio_"+w) for w in ("rl","rr"))
+                def wheels(data,channel):
+                    values=tuple(data.get(channel+"_"+w) for w in ("rl","rr","fl","fr"))
+                    return values if None not in values else None
                 c["bins"][i] = DistanceSample(i, row.sequence, control["speed"],
                     control["throttle"], control["brake"], control["steer"],
                     slip if None not in slip else None, distance, now,
                     self.cache[6][2], g_force.get("g_lateral"),
                     g_force.get("g_longitudinal"),
                     self.cache[0][2] if g_force else None,
-                    self.cache[13][2] if motion else None)
+                    self.cache[13][2] if motion else None,
+                    g_force.get("g_vertical"),
+                    wheels(control,"tyre_surface_temp"),wheels(control,"tyre_inner_temp"),
+                    wheels(damage,"tyre_wear"),self.cache[10][2] if damage else None)
         return tuple(self.laps)
 
     def finish(self):

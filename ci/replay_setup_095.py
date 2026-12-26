@@ -17,6 +17,7 @@ from replay_flashback_090 import build_clean_index_090
 from replay_stream_090 import ReplayPacketCursor090, ReplayTimelineError090
 from setup_run_evidence import read_run_evidence
 from setup_corner_phases import classify_lap_phases
+from setup_diagnostics import observe_lap, diagnose_recording
 
 
 def audit(path, *, progress=None):
@@ -48,6 +49,8 @@ def audit(path, *, progress=None):
     if not authorized("local-audit",path):
         raise ReplayTimelineError090("Source changed during audit")
     windows=[w for p in phases for w in p.windows]
+    observations=[s for lap in laps for s in observe_lap(lap)]
+    reports=diagnose_recording(laps)
     result={
         "retained_packets":len(index.references),
         "flashbacks":index.flashback_count,
@@ -60,6 +63,9 @@ def audit(path, *, progress=None):
         "measured_phase_bins":sum(p.measured_bins for p in phases),
         "phase_windows":len(windows),
         "classified_bins":sum(len(w.points) for w in windows),
+        "diagnostic_observations":dict(Counter(s.code for s in observations)),
+        "diagnosis_status":dict(Counter(r.status for r in reports)) or {"insufficient_comparable_laps":1},
+        "setup_hypotheses":sum(len(r.diagnoses) for r in reports),
         "phase_counts":dict(Counter(p.phase for w in windows for p in w.points)),
         "exclusions":dict(Counter(r for l in laps for r in l.exclusions)),
         "median_coverage":round(median(l.coverage for l in laps),3) if laps else None,

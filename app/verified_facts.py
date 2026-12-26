@@ -40,6 +40,12 @@ SCALAR_UNITS = {
 }
 
 SCALAR_UNITS.update(DYNAMICS_UNITS)
+# Existing decoder's four-wheel arrays, RL/RR/FL/FR; no synthesized values.
+WHEEL_FACTS = {f"tyre_{kind}_{wheel}": (source, index, unit)
+               for kind, source, unit in (("surface_temp","surface","C"),
+                   ("inner_temp","inner","C"),("wear","wear","percent"))
+               for index,wheel in enumerate(("rl","rr","fl","fr"))}
+SCALAR_UNITS.update({name: spec[2] for name,spec in WHEEL_FACTS.items()})
 
 
 @dataclass(frozen=True)
@@ -116,11 +122,18 @@ def _observed_facts(data, *, data_ages, age, now, max_age_seconds, ers_unit,
                              and math.isfinite(w) and 0 <= w <= 100
                              for w in wheel_wear) else None)
             age_key = "wear"
+        elif channel in WHEEL_FACTS:
+            age_key,index,_ = WHEEL_FACTS[channel]
+            wheels=data.get(age_key)
+            value=(wheels[index] if isinstance(wheels,(tuple,list)) and len(wheels)==4 else None)
+            if (type(value) not in (int,float) or not math.isfinite(value)
+                    or not (0 <= value <= 100 if age_key=="wear" else 0 < value <= 200)):
+                continue
         else:
             value = data.get(channel)
             age_key = channel
         # Extended channels require actual per-channel receive timestamps.
-        if channel in DYNAMICS_UNITS and data_ages is None:
+        if (channel in DYNAMICS_UNITS or channel in WHEEL_FACTS) and data_ages is None:
             continue
         channel_age = age
         if data_ages is not None:
