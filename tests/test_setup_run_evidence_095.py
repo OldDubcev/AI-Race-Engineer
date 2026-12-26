@@ -1,0 +1,137 @@
+from pathlib import Path
+import sys
+import unittest
+import struct
+from types import SimpleNamespace
+from dataclasses import replace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from data_core_replay import CleanMeasurement, read_clean_measurements
+from setup_telemetry import SetupSnapshot, FIELDS
+from setup_run_evidence import RunEvidenceCollector, pace_observation
+from verified_facts import VerifiedFact
+
+UID = "3132333435363738"
+CTX = (2026,(26,1,0),0,1,1,0,1,1,1,2,7,0,0)
+OWNER = dict(profile_id="p",recording_id="fp",session_uid=UID,player_index=0)
+
+
+def fixture(*, bad=None):
+    rows = []
+    def packet(kind, clock, data, setup=None, context=None, length=None):
+        seq = len(rows)+1
+        facts = tuple(VerifiedFact(k,float(v),"test","REPLAY",UID,"p",clock,0.,
+                                   f"clean-raw:fp:{seq}") for k,v in data.items())
+        rows.append(CleanMeasurement("fp","p",UID,0,seq,kind,seq,clock,clock,
+                                     False,facts,setup,context,length))
+    for n in range(42):
+        clock = n*.5
+        lap, distance = ((1,950) if n==0 else
+                         (2,(n-1)*50) if n<=20 else
+                         (3,(n-21)*50) if n<=40 else (4,0))
+        changed = bad == "setup" and n==10
+        setup = SetupSnapshot(2026,UID,0,n,clock,
+               tuple(40 if i!=0 or not changed else 41 for i in range(len(FIELDS))),
+               12,50,0)
+        packet(1,clock,{"weather":0,"safety_car":1 if bad=="caution" and n==10 else 0},
+               context=CTX,length=1000)
+        packet(5,clock,{},setup=setup)
+        packet(7,clock,{"fuel":12,"age":3,"compound":16})
+        packet(10,clock,{"damage_max":2 if bad=="damage" and n==10 else 0,"tyre_wear_max":8})
+        packet(6,clock,{"speed":150,"throttle":.8,"brake":0,"steer":.2})
+        packet(13,clock,{"wheel_slip_ratio_rl":.1,"wheel_slip_ratio_rr":.2})
+        facts={"lap":lap,"lap_distance":distance,"lastlap":80000,
+               "lap_invalid":int(bad=="invalid" and n==10),"pit_status":0,
+               "driver_status":1,"gap_ahead":5,"gap_behind":5}
+        if bad=="traffic" and n==10:
+            facts.pop("gap_ahead")
+        packet(2,clock,facts)
+    return rows
+
+
+class SetupRunEvidence095Tests(unittest.TestCase):
+    def test_clean_laps_distance_and_provenance(self):
+        rows=fixture()
+        c=RunEvidenceCollector(**OWNER)
+        for start in range(0,len(rows),29):
+            c.feed(rows[start:start+29])
+        laps=c.finish()
+        self.assertEqual([x.lap for x in laps],[1,2,3])
+        self.assertFalse(laps[0].eligible)
+        self.assertTrue(laps[1].eligible, laps[1].exclusions)
+        self.assertTrue(laps[2].eligible, laps[2].exclusions)
+        self.assertEqual(laps[1].coverage,1.)
+        self.assertEqual(len(laps[1].samples),20)
+        self.assertEqual(laps[1].samples[0].rear_slip_wire,(.1,.2))
+        self.assertEqual(pace_observation(laps)["laps"],2)
+        self.assertEqual(pace_observation(laps)["median_ms"],80000)
+
+    def test_exclusion_reasons(self):
+        for bad, reason in (("setup","setup_changed"),("invalid","invalid_or_unknown"),
+                            ("traffic","traffic_or_unknown"),("damage","damage_or_unknown"),("caution","caution")):
+            with self.subTest(bad=bad):
+                c=RunEvidenceCollector(**OWNER)
+                result=c.feed(fixture(bad=bad))
+                self.assertIn(reason,result[1].exclusions)
+                self.assertFalse(result[1].eligible)
+
+    def test_rewind_seam_and_gap_do_not_finish_old_lap(self):
+        for mode in ("seam","drop"):
+            rows=fixture()
+            if mode=="seam":
+                rows[70]=replace(rows[70],break_before=True)
+            else:
+                del rows[70]
+            c=RunEvidenceCollector(**OWNER)
+            result=c.feed(rows)
+            self.assertFalse(any(x.lap==2 and x.eligible for x in result))
+
+    def test_owner_and_forged_source_are_rejected(self):
+        rows=fixture()
+        for replacement in (replace(rows[0],profile_id="other"),
+              replace(rows[0],facts=(replace(rows[0].facts[0],source="LIVE"),))):
+            c=RunEvidenceCollector(**OWNER)
+            with self.assertRaises(ValueError):
+                c.feed([replacement])
+
+    def test_mixed_context_not_comparable(self):
+        c=RunEvidenceCollector(**OWNER)
+        laps=c.feed(fixture())
+        with self.assertRaises(ValueError):
+            pace_observation([laps[1],replace(laps[2],setup_id="other")])
+
+    def test_exact_session_packet_context_and_length(self):
+        p=bytearray(926)
+        p[:2]=b"\xea\x07"
+        p[2:5]=bytes((26,1,0))
+        p[5:7]=bytes((1,1))
+        p[7:15]=bytes.fromhex(UID)
+        struct.pack_into("<fI",p,15,1.,42)
+        struct.pack_into("<H",p,33,4381)
+        p[35]=2
+        p[36]=7
+        ref=SimpleNamespace(sequence=1,packet_id=1,game_seconds=1.,capture_seconds=0.)
+        frame=SimpleNamespace(sequence=1,capture_seconds=0.,packet=bytes(p))
+        cursor=SimpleNamespace(profile_id="p",_authorized=lambda:None,read_sequences=lambda seq:[frame])
+        idx=SimpleNamespace(references=(ref,),unresolved_flashback=False,unresolved_restart=False)
+        row,=read_clean_measurements(cursor,idx,recording_id="fp",session_uid=UID,player_index=0,start=0)
+        self.assertEqual(row.track_length_m,4381)
+        self.assertEqual(row.session_context[9:12],(2,7,0))
+
+    def test_context_change_drops_pending_lap(self):
+        rows=fixture()
+        r=rows[70]
+        self.assertEqual(r.packet_id,1)
+        ctx=tuple(9 if i==9 else v for i,v in enumerate(CTX))
+        rows[70]=replace(r,session_context=ctx)
+        c=RunEvidenceCollector(**OWNER)
+        self.assertFalse(any(x.lap==2 and x.eligible for x in c.feed(rows)))
+
+    def test_no_final_lap_fabricated(self):
+        c=RunEvidenceCollector(**OWNER)
+        c.feed(fixture()[:100])
+        self.assertFalse(any(x.lap==2 for x in c.finish()))
+
+
+if __name__=="__main__":
+    unittest.main()

@@ -1,0 +1,281 @@
+"""0.9.5 A: bounded, non-causal lap evidence from authorized clean Replay.
+
+Consumes Data Core measurements; no database, receiver, UI, ML or garage writes.
+Distance bins avoid bias from packet rate. Missing evidence fails closed.
+"""
+from dataclasses import dataclass
+import math
+from statistics import median
+
+from setup_telemetry import configuration_id
+
+BIN_METRES = 50
+MAX_LAPS = 256
+# Game-clock age, not wall clock. Slow session/setup packets have their own
+# cadence. These limits are conservative engineering hypotheses, not physics.
+TTL = {1: 2.0, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
+MIN_COVERAGE = .85
+
+
+@dataclass(frozen=True)
+class DistanceSample:
+    bin_index: int
+    sequence: int
+    speed_kph: float
+    throttle: float
+    brake: float
+    steer: float
+    rear_slip_wire: tuple | None
+
+
+@dataclass(frozen=True)
+class LapEvidence:
+    recording_id: str
+    profile_id: str
+    session_uid: str
+    player_index: int
+    start_sequence: int
+    end_sequence: int
+    lap: int
+    lap_time_ms: int | None
+    setup_id: str | None
+    context: tuple | None
+    weather: int | None
+    compound: int | None
+    fuel_start_kg: float | None
+    tyre_age_start: int | None
+    wear_start_percent: float | None
+    coverage: float
+    samples: tuple[DistanceSample, ...]
+    exclusions: tuple[str, ...]
+
+    @property
+    def eligible(self):
+        """Only ready for subsequent matching, NOT proof of comparable runs."""
+        return not self.exclusions
+
+
+class RunEvidenceCollector:
+    """Streaming owner-bound collector, accepts consecutive clean batches.
+
+    Construct per authorized reader. A discontinuity drops the open lap;
+    no completed lap or setup is synthesized at a seam or end of stream.
+    """
+    def __init__(self, *, profile_id, recording_id, session_uid, player_index):
+        if (not all(isinstance(x, str) and x.strip() for x in
+                    (profile_id, recording_id, session_uid))
+                or type(player_index) is not int or not 0 <= player_index < 24):
+            raise ValueError("Invalid evidence owner")
+        self.owner = (profile_id, recording_id, session_uid, player_index)
+        self.previous = None
+        self.cache = {}
+        self.context = None
+        self.length = None
+        self.setup_id = None
+        self.current = None
+        self.laps = []
+
+    def _reset(self):
+        self.cache.clear()
+        self.context = self.length = self.setup_id = self.current = None
+
+    def _get(self, kind, clock):
+        entry = self.cache.get(kind)
+        if entry is None or not 0 <= clock - entry[0] <= TTL[kind]:
+            return {}
+        return entry[1]
+
+    def _new_lap(self, lap, row, distance, *, observed_boundary):
+        self.current = dict(lap=lap, start=row.sequence, distance=distance,
+                            setup=None, context=self.context, length=self.length,
+                            weather=None, compound=None, fuel=None, age=None,
+                            wear=None, reasons=set(), bins={})
+        if not observed_boundary or not -20 <= distance <= 100:
+            self.current["reasons"].add("partial_start")
+
+    def _finish(self, row, lastlap):
+        c = self.current
+        if c is None:
+            return
+        reasons = c["reasons"]
+        if c["length"] is None or c["distance"] < c["length"] - 150:
+            reasons.add("partial_finish")
+        coverage = (min(1., len(c["bins"]) / math.ceil(c["length"] / BIN_METRES))
+                    if c["length"] else 0.)
+        if coverage < MIN_COVERAGE:
+            reasons.add("coverage")
+        if type(lastlap) not in (int, float) or not 30000 <= lastlap <= 600000:
+            lastlap = None
+            reasons.add("lap_time")
+        if len(self.laps) >= MAX_LAPS:
+            raise ValueError("Evidence lap limit exceeded")
+        self.laps.append(LapEvidence(
+            self.owner[1], self.owner[0], self.owner[2], self.owner[3],
+            c["start"], row.sequence, c["lap"], int(lastlap) if lastlap else None,
+            c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
+            c["age"], c["wear"], coverage,
+            tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons))))
+
+    def feed(self, rows):
+        for row in rows:
+            if (row.profile_id, row.recording_id, row.session_uid, row.player_index) != self.owner:
+                self._reset()
+                raise ValueError("Evidence owner mismatch")
+            if (type(row.sequence) is not int or row.sequence < 1
+                    or not math.isfinite(row.game_seconds) or row.game_seconds < 0):
+                self._reset()
+                raise ValueError("Invalid evidence chronology")
+            now = row.game_seconds
+            if self.previous:
+                seq, clock = self.previous
+                if row.sequence <= seq:
+                    self._reset()
+                    raise ValueError("Out-of-order evidence")
+                if row.sequence != seq + 1 or now < clock or now - clock > 1:
+                    self._reset()
+            if row.break_before:
+                self._reset()
+            self.previous = (row.sequence, now)
+            facts = {}
+            for f in row.facts:
+                if (f.source != "REPLAY" or f.profile_key != self.owner[0]
+                        or f.session_key != self.owner[2] or f.observed_at != now
+                        or f.provenance != f"clean-raw:{self.owner[1]}:{row.sequence}"
+                        or not math.isfinite(f.value)):
+                    self._reset()
+                    raise ValueError("Unverified evidence fact")
+                facts[f.channel] = f.value
+            kind = row.packet_id
+            if kind in TTL:
+                self.cache[kind] = (now, facts)
+            if kind == 1:
+                if (self.context != row.session_context or self.length != row.track_length_m):
+                    # Same UID can be reused across session stages.
+                    self._reset()
+                    self.cache[1] = (now, facts)
+                self.context, self.length = row.session_context, row.track_length_m
+            if kind == 5:
+                s = row.setup
+                if s is not None and (s.session_uid != self.owner[2] or
+                                      s.player_index != self.owner[3] or s.session_time != now):
+                    self._reset()
+                    raise ValueError("Setup evidence owner mismatch")
+                self.setup_id = configuration_id(s.as_dict()) if s is not None else None
+                if self.current and self.current["setup"] != self.setup_id:
+                    self.current["reasons"].add("setup_changed")
+            if self.current and kind == 1:
+                if facts.get("weather") != self.current["weather"]:
+                    self.current["reasons"].add("weather_changed")
+                if facts.get("safety_car") != 0:
+                    self.current["reasons"].add("caution")
+            if kind != 2:
+                continue
+            lap, distance = facts.get("lap"), facts.get("lap_distance")
+            if (lap is None or lap != int(lap) or not 1 <= lap <= 255
+                    or distance is None or not -100 <= distance <= 30000):
+                self.current = None
+                continue
+            lap = int(lap)
+            if self.current is None:
+                self._new_lap(lap, row, distance, observed_boundary=False)
+            elif lap != self.current["lap"]:
+                consecutive = lap == self.current["lap"] + 1
+                if consecutive and -20 <= distance <= 100:
+                    self._finish(row, facts.get("lastlap"))
+                self._new_lap(lap, row, distance, observed_boundary=consecutive)
+            c = self.current
+            r = c["reasons"]
+            if distance < c["distance"] - 20:
+                r.add("distance_regression")
+            if distance > c["distance"] + 150:
+                r.add("distance_gap")
+            c["distance"] = max(distance, c["distance"])
+            context = self._get(1, now)
+            status = self._get(7, now)
+            damage = self._get(10, now)
+            control = self._get(6, now)
+            motion = self._get(13, now)
+            setup = self.setup_id if 5 in self.cache and 0 <= now-self.cache[5][0] <= TTL[5] else None
+            if not c["bins"] and c["setup"] is None:
+                c["setup"], c["weather"] = setup, context.get("weather")
+                c["compound"], c["fuel"], c["age"], c["wear"] = (
+                    status.get("compound"), status.get("fuel"), status.get("age"),
+                    damage.get("tyre_wear_max"))
+            if setup is None or setup != c["setup"]:
+                r.add("setup_missing_or_changed")
+            if (self.context is None or len(self.context) != 13
+                    or self.context[9] not in (1,2,3,4)
+                    or self.context[11] != 0 or self.length is None):
+                r.add("practice_context_unknown")
+            if context.get("safety_car") != 0:
+                r.add("caution_or_unknown")
+            if context.get("weather") is None or context.get("weather") != c["weather"]:
+                r.add("weather_missing_or_changed")
+            if facts.get("lap_invalid") != 0:
+                r.add("invalid_or_unknown")
+            if facts.get("pit_status") != 0 or facts.get("driver_status") not in (1,4):
+                r.add("pit_or_non_flying")
+            if (status.get("compound") is None or status.get("compound") != c["compound"]
+                    or any(status.get(k) is None for k in ("fuel","age"))
+                    or c["fuel"] is None or c["age"] is None or c["wear"] is None):
+                r.add("tyre_or_fuel_unknown")
+            if damage.get("damage_max") != 0 or damage.get("tyre_wear_max") is None:
+                r.add("damage_or_unknown")
+            # An absent adjacent gap is not a clear track; even positive gaps
+            # cannot detect every lapped car. A/B must additionally verify traffic.
+            gaps = (facts.get("gap_ahead"), facts.get("gap_behind"))
+            if any(g is None or g < 3 for g in gaps):
+                r.add("traffic_or_unknown")
+            if self.length is None or not 0 <= distance < self.length:
+                continue
+            if not all(k in control for k in ("speed","throttle","brake","steer")):
+                r.add("controls_unknown")
+                continue
+            i = int(distance // BIN_METRES)
+            if i not in c["bins"]:
+                slip = tuple(motion.get("wheel_slip_ratio_"+w) for w in ("rl","rr"))
+                c["bins"][i] = DistanceSample(i, row.sequence, control["speed"],
+                    control["throttle"], control["brake"], control["steer"],
+                    slip if None not in slip else None)
+        return tuple(self.laps)
+
+    def finish(self):
+        """Discard the unfinished final lap; no file writes."""
+        self.current = None
+        return tuple(self.laps)
+
+
+def pace_observation(laps):
+    """Descriptive only; keep unqualified laps out and never rank setups."""
+    clean = [lap for lap in laps if lap.eligible]
+    if not clean:
+        return None
+    if len({(x.profile_id,x.recording_id,x.session_uid,x.player_index,x.setup_id,
+             x.context,x.weather,x.compound) for x in clean}) != 1:
+        raise ValueError("Mixed setup or context")
+    return dict(laps=len(clean), best_ms=min(x.lap_time_ms for x in clean),
+                median_ms=median(x.lap_time_ms for x in clean),
+                evidence=tuple((x.start_sequence,x.end_sequence) for x in clean))
+
+
+def read_run_evidence(cursor, index, *, recording_id, session_uid, player_index):
+    """Worker-only entry: stream existing authorized clean references in batches.
+
+    The owner must already authorize the recording and validate the index.
+    No direct SQLite access, new index, or changes to the source.
+    """
+    from data_core_replay import MAX_BATCH, read_clean_measurements
+    from replay_stream_090 import ReplayTimelineError090
+
+    if len(index.references) > 2_000_000:
+        raise ReplayTimelineError090("Run evidence scan limit")
+    if index.unresolved_flashback or index.unresolved_restart:
+        raise ReplayTimelineError090("Unresolved run evidence chronology")
+    cursor._authorized()
+    collector = RunEvidenceCollector(profile_id=cursor.profile_id,
+        recording_id=recording_id, session_uid=session_uid, player_index=player_index)
+    for start in range(0,len(index.references),MAX_BATCH):
+        collector.feed(read_clean_measurements(cursor,index,recording_id=recording_id,
+            session_uid=session_uid,player_index=player_index,start=start))
+    cursor._authorized()
+    return collector.finish()

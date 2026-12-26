@@ -30,6 +30,8 @@ class CleanMeasurement:
     break_before: bool
     facts: tuple[VerifiedFact, ...]
     setup: SetupSnapshot | None
+    session_context: tuple | None = None
+    track_length_m: int | None = None
 
 
 def read_clean_measurements(cursor, index, *, recording_id, session_uid,
@@ -81,12 +83,24 @@ def read_clean_measurements(cursor, index, *, recording_id, session_uid,
             game_seconds=r.game_seconds, recording_id=recording_id,
             sequence=r.sequence)
         setup = decode_setup(p) if r.packet_id == 5 else None
+        # Session identity and track length must come from this exact retained
+        # packet; absence is not inherited across a chronology seam.
+        context = values.get("weekend") if r.packet_id == 1 else None
+        context_key = (tuple(context.get(k) for k in (
+            "packet_format", "game_build", "formula", "game_mode", "rule_set",
+            "equal_car", "season_link", "weekend_link", "session_link",
+            "session_type", "circuit_id", "spectating", "network_game"))
+            if isinstance(context, dict) else None)
+        length = struct.unpack_from("<H", p, 33)[0] if context_key is not None else None
+        if length is not None and not 1000 <= length <= 30000:
+            length = None
         result.append(CleanMeasurement(
             recording_id, cursor.profile_id, session_uid, player_index,
             r.sequence, r.packet_id, struct.unpack_from("<I", p, 19)[0],
             r.capture_seconds, r.game_seconds,
             previous is not None and r.sequence != previous + 1,
-            facts, setup))
+            facts, setup, context_key, length))
         previous = r.sequence
     cursor._authorized()
     return tuple(result)
+
