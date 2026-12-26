@@ -1,4 +1,4 @@
-# Documentation index — 22.12.2026
+# Documentation index — 26.12.2026
 
 Source of current product status: [README](../README.md), [ROADMAP](../ROADMAP.md), [PROJECT_STATUS](PROJECT_STATUS.md), [live issues](https://github.com/OldDubcev/AI-Race-Engineer/issues).
 
@@ -17,6 +17,10 @@ Some dated contracts include historical implementation status; current roadmap a
 - [ARCHITECTURE_FOUNDATION_FREEZE_20261215.md](ARCHITECTURE_FOUNDATION_FREEZE_20261215.md)
 - [GAME_CONTEXT_AND_COMPATIBILITY.md](GAME_CONTEXT_AND_COMPATIBILITY.md)
 - [SETUP_ENGINEERING.md](SETUP_ENGINEERING.md)
+- [ARE_094_DATA_CORE.md](ARE_094_DATA_CORE.md)
+- [ARE_094_WEEKEND_ENGINEERING.md](ARE_094_WEEKEND_ENGINEERING.md)
+- [ARE_094_SETUP_LAB_UI.md](ARE_094_SETUP_LAB_UI.md)
+- [ARE_094_QA.md](ARE_094_QA.md) — owner acceptance and signed release
 - [radio-realism-093.md](radio-realism-093.md)
 - [REPLAY_STUDIO_PERFORMANCE_BASELINE.md](REPLAY_STUDIO_PERFORMANCE_BASELINE.md)
 - [ARE_090_SIMULATED_UDP.md](ARE_090_SIMULATED_UDP.md)
@@ -28,6 +32,7 @@ Some dated contracts include historical implementation status; current roadmap a
 
 These documents preserve decisions, measurements, reproducible tests and compatibility history. They are **not current release instructions**. Keep stable paths for PR/issue links. For older root-document snapshots see [README](https://github.com/OldDubcev/AI-Race-Engineer/blob/1522235b507da39407058645ec8b9a43fd8a6450/README.md) and [ROADMAP](https://github.com/OldDubcev/AI-Race-Engineer/blob/1522235b507da39407058645ec8b9a43fd8a6450/ROADMAP.md).
 
+- [ARE_094_CANDIDATE.md](ARE_094_CANDIDATE.md) — historical isolated QA artifact
 - [ACCEPTANCE_V080.md](ACCEPTANCE_V080.md)
 - [ACCEPTANCE_V081.md](ACCEPTANCE_V081.md)
 - [ACCEPTANCE_V08_QOL_IDENTITY.md](ACCEPTANCE_V08_QOL_IDENTITY.md)
