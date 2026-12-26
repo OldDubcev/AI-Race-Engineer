@@ -59,6 +59,7 @@ def audit(path, *, progress=None):
         "untimed_events":index.untimed_events,
         "completed_observations":len(laps),
         "prefilter_pass":sum(l.eligible for l in laps),
+        "ab_metadata_laps":sum(l.eligible and l.conditions is not None for l in laps),
         "distance_bins":sum(len(l.samples) for l in laps),
         "measured_phase_bins":sum(p.measured_bins for p in phases),
         "phase_windows":len(windows),

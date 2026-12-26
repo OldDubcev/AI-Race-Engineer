@@ -170,3 +170,49 @@ Final full pass 130.75 s end-to-end on development host; source stat unchanged.
 tests; full B PR CI pending. This completes the B implementation, not final
 user acceptance or actionable advice. Next C: controlled A/B experiments,
 profile-owned result provenance and uncertainty.
+
+
+## C — controlled A/B evaluation (development)
+
+`setup_ab_experiment.py` evaluates explicitly selected baseline and variant
+stints, not a search for the best laps. Equal series of 3–8 consecutive
+complete valid practice laps; ordinal pairing; 1–2 exact changed controls;
+same observed game/build/circuit/rules/team/assists and hidden setup
+(engine braking and ballast). Cross-recording comparison requires confirmed
+same car revision, same observed weekend links, non-overlapping laps within
+the same session, and a separate driver confirmation. No online comparison.
+The driver must attest equal car/R&D, physics, grip, relevant driving aids
+and modes (including ERS/DRS), no tow or unobserved traffic, and representative
+driving. UDP cannot prove these conditions. Mixed/missing context fails closed.
+
+Extra metadata is captured on authorized clean Session/Participants/Setup,
+Status and Damage packets, with exact source sequences and fresh measurements.
+No filling across Flashback seams; missing metadata does not invalidate
+existing B observations. Pair gates: dry matching weather/visual compound,
+track/air temperature range <=2 C, start fuel difference <=1 kg, tyre age
+difference <=1 lap, each wheel start wear difference <=2 percentage points.
+These are provisional conservative thresholds, not calibrated game physics.
+No guessing of omitted wheel values or garage state.
+
+Reports include signed median paired lap-time difference B-A, all paired
+deltas, MAD and a practical noise floor max(150 ms, 2*MAD of each stint
+and of paired differences), at least 75% sign agreement. Consistency
+comparison requires >=5 laps (MAD difference >100 ms); per-wheel mean
+measured wear per lap (0.2 pp provisional relevance threshold), fuel
+consumption only if measured monotonic boundary values. Missing metrics
+remain unavailable. Tradeoffs are explicit; objective-specific descriptive
+status, not a universal recommendation or causal proof. Balanced objective
+does not manufacture a winner. No statistical confidence percentage.
+
+Immutable profile-bound result includes recipe, selected lap ranges, exact
+setup changes, method version and source packet sequences. Worker-facing
+`recompute_owned` resolves explicit ranges from caller-authorized registered
+recordings and rechecks authorization before/after source read and return.
+It never selects fastest laps, opens arbitrary files or writes game values.
+No new DB/sidecar or profile migration yet: durable recipe storage, backup/
+import/export and UI integration remain open for D. Real controlled FP
+validation remains open; the existing race archive is a negative replay
+control, not training or A/B proof. 54 focused/local regression tests pass,
+including actual packet metadata under channel projection, matched outcomes,
+noise, tradeoffs, incompatibility, revoked authorization and missing metrics.
+No new full-length race is needed for this development block.

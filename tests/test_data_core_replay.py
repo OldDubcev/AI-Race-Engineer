@@ -108,6 +108,42 @@ class DataCoreReplayTests(unittest.TestCase):
                     read_clean_measurements(cursor,index,start=0,**kwargs)
             self.assertEqual(path.read_bytes(),before)
 
+    def test_ab_metadata_preserved_under_projection(self):
+        session=bytearray(926)
+        team=bytearray(1470)
+        for data,kind in ((session,1),(team,4)):
+            data[:2]=b"\xea\x07"
+            data[5:7]=bytes((1,kind))
+            data[7:15]=UID
+            data[27]=PLAYER
+            struct.pack_into("<fI",data,15,1,42)
+        session[30:32]=bytes((32,25))
+        struct.pack_into("<H",session,33,5000)
+        session[35:38]=bytes((2,7,0))
+        session[685:687]=bytes((1,2))
+        team[29]=24
+        struct.pack_into("<H",team,30+60*PLAYER+5,7)
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"practice.sqlite"
+            packets=(bytes(session),bytes(team),motion(2,.2))
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
+                db.execute("CREATE TABLE packets(t REAL,b BLOB)")
+                db.executemany("INSERT INTO packets VALUES (?,?)",
+                               [(i*.1,zlib.compress(p)) for i,p in enumerate(packets)])
+                db.commit()
+            guard=lambda pid,p: pid=="pilot" and p==path
+            index=build_clean_index_090(path,profile_id="pilot",authorize=guard)
+            with ReplayPacketCursor090(path,profile_id="pilot",authorize=guard) as cursor:
+                rows=read_clean_measurements(cursor,index,recording_id="practice",
+                    session_uid=UID.hex(),player_index=PLAYER,start=0,fact_channels_by_packet={})
+                self.assertEqual(rows[0].environment,(32,25,1,2))
+                self.assertEqual(rows[0].track_length_m,5000)
+                self.assertEqual(rows[1].team_id,7)
+                self.assertIsNone(rows[2].team_id)
+                self.assertIsNone(rows[2].environment)
+                self.assertTrue(all(not row.facts for row in rows))
+
     def test_live_metadata_and_bounded_state(self):
         a = LiveAccumulator090()
         self.assertTrue(a.ingest(setup(1), 0))

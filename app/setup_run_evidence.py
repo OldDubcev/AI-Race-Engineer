@@ -55,6 +55,22 @@ class DistanceSample:
 
 
 @dataclass(frozen=True)
+class LapConditions:
+    """Additional A/B observations; absent fields never imply equal conditions."""
+    setup_values: tuple
+    team_id: int
+    environment: tuple
+    track_length_m: int
+    wear_start: tuple
+    wear_end: tuple | None
+    fuel_end: float | None
+    start_sources: tuple
+    end_sources: tuple
+    temperature_range: tuple
+    auxiliary_setup: tuple
+
+
+@dataclass(frozen=True)
 class LapEvidence:
     recording_id: str
     profile_id: str
@@ -75,6 +91,7 @@ class LapEvidence:
     samples: tuple[DistanceSample, ...]
     exclusions: tuple[str, ...]
     rotation_episodes: tuple = ()
+    conditions: LapConditions | None = None
 
     @property
     def eligible(self):
@@ -99,6 +116,8 @@ class RunEvidenceCollector:
         self.context = None
         self.length = None
         self.setup_id = None
+        self.setup_values = self.environment = self.team_id = self.team_sequence = None
+        self.auxiliary_setup = None
         self.current = None
         self.laps = []
         self.rotation = RotationDetector()
@@ -107,6 +126,8 @@ class RunEvidenceCollector:
         self.cache.clear()
         self.rotation.reset()
         self.context = self.length = self.setup_id = self.current = None
+        self.setup_values = self.environment = self.team_id = self.team_sequence = None
+        self.auxiliary_setup = None
 
     def _get(self, kind, clock):
         entry = self.cache.get(kind)
@@ -119,9 +140,43 @@ class RunEvidenceCollector:
         self.current = dict(lap=lap, start=row.sequence, distance=distance,
                             setup=None, context=self.context, length=self.length,
                             weather=None, compound=None, fuel=None, age=None,
-                            wear=None, reasons=set(), bins={}, rotations=[])
+                            wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
+                            ab_initialized=False)
         if not observed_boundary or not -20 <= distance <= 100:
             self.current["reasons"].add("partial_start")
+
+    @staticmethod
+    def _wheels(damage):
+        values = tuple(damage.get("tyre_wear_"+w) for w in ("rl","rr","fl","fr"))
+        return values if all(v is not None and 0 <= v <= 100 for v in values) else None
+
+    def _sources(self):
+        return tuple(self.cache[k][2] for k in (1,5,7,10)) + (self.team_sequence,)
+
+    def _ab_sample(self, c, now, setup, status, damage):
+        env = self.environment if self._get(1,now) else None
+        wear = self._wheels(damage)
+        valid = (env is not None and len(env)==4 and
+                 all(v is not None for v in env) and -25 <= env[0] <= 85
+                 and -25 <= env[1] <= 65 and env[2] in (0,1) and env[3] in range(4)
+                 and self.team_id is not None and setup is not None and
+                 self.setup_values is not None and self.auxiliary_setup is not None
+                 and wear is not None and status.get("fuel") is not None)
+        if not c["ab_initialized"]:
+            c["ab_initialized"] = True
+            if valid:
+                c["ab"] = dict(values=self.setup_values, team=self.team_id, env=env,
+                               wear=wear, sources=self._sources(), aux=self.auxiliary_setup,
+                               temps=[env[0],env[0],env[1],env[1]], fuel=status["fuel"])
+        a = c["ab"]
+        if (not valid or a is None or a["team"] != self.team_id
+                or a["values"] != self.setup_values or a["aux"] != self.auxiliary_setup
+                or a["env"][2:] != env[2:] or status["fuel"] > a["fuel"]+.1
+                or any(v < w-.1 for v,w in zip(wear,a["wear"]))):
+            c["ab_invalid"] = True
+        else:
+            t=a["temps"]
+            t[:]=[min(t[0],env[0]),max(t[1],env[0]),min(t[2],env[1]),max(t[3],env[1])]
 
     def _finish(self, row, lastlap):
         c = self.current
@@ -139,13 +194,24 @@ class RunEvidenceCollector:
             reasons.add("lap_time")
         if len(self.laps) >= MAX_LAPS:
             raise ValueError("Evidence lap limit exceeded")
+        a=c["ab"]
+        conditions=None
+        if a is not None and not c["ab_invalid"]:
+            status=self._get(7,row.game_seconds)
+            damage=self._get(10,row.game_seconds)
+            self._ab_sample(c,row.game_seconds,self.setup_id if (5 in self.cache and 0 <= row.game_seconds-self.cache[5][0] <= TTL[5])
+                            else None,status,damage)
+            if not c["ab_invalid"]:
+                conditions=LapConditions(a["values"],a["team"],a["env"],c["length"],
+                    a["wear"],self._wheels(damage),status.get("fuel"),a["sources"],
+                    self._sources(),tuple(a["temps"]),a["aux"])
         self.laps.append(LapEvidence(
             self.owner[1], self.owner[0], self.owner[2], self.owner[3],
             c["start"], row.sequence, c["lap"], int(lastlap) if lastlap else None,
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"])))
+            tuple(c["rotations"]),conditions))
 
     def feed(self, rows):
         for row in rows:
@@ -185,6 +251,11 @@ class RunEvidenceCollector:
                     self._reset()
                     self.cache[1] = (now, facts, row.sequence)
                 self.context, self.length = row.session_context, row.track_length_m
+                self.environment = row.environment
+            if kind == 4:
+                if self.current and self.team_id != row.team_id:
+                    self.current["ab_invalid"] = True
+                self.team_id, self.team_sequence = row.team_id, row.sequence
             if kind == 5:
                 s = row.setup
                 if s is not None and (s.session_uid != self.owner[2] or
@@ -192,6 +263,8 @@ class RunEvidenceCollector:
                     self._reset()
                     raise ValueError("Setup evidence owner mismatch")
                 self.setup_id = configuration_id(s.as_dict()) if s is not None else None
+                self.setup_values = s.values if s is not None else None
+                self.auxiliary_setup = (s.engine_braking_percent,s.ballast) if s is not None else None
                 if self.current and self.current["setup"] != self.setup_id:
                     self.current["reasons"].add("setup_changed")
                     self.rotation.reset()
@@ -255,6 +328,7 @@ class RunEvidenceCollector:
                 c["compound"], c["fuel"], c["age"], c["wear"] = (
                     status.get("compound"), status.get("fuel"), status.get("age"),
                     damage.get("tyre_wear_max"))
+            self._ab_sample(c,now,setup,status,damage)
             if setup is None or setup != c["setup"]:
                 r.add("setup_missing_or_changed")
             if (self.context is None or len(self.context) != 13

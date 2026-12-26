@@ -32,6 +32,8 @@ class CleanMeasurement:
     setup: SetupSnapshot | None
     session_context: tuple | None = None
     track_length_m: int | None = None
+    environment: tuple | None = None
+    team_id: int | None = None
 
 
 def read_clean_measurements(cursor, index, *, recording_id, session_uid,
@@ -81,7 +83,7 @@ def read_clean_measurements(cursor, index, *, recording_id, session_uid,
             raise ReplayTimelineError090("Measurement owner or source mismatch")
         channels = (None if fact_channels_by_packet is None else
                     fact_channels_by_packet.get(r.packet_id, ()))
-        decoded = decode_packet(p) if channels is None or channels or r.packet_id in (1,5) else None
+        decoded = decode_packet(p) if channels is None or channels or r.packet_id in (1,4,5) else None
         values = decoded[3] if decoded is not None else {}
         facts = from_replay_observation(
             values, session_key=session_uid, profile_key=cursor.profile_id,
@@ -99,12 +101,15 @@ def read_clean_measurements(cursor, index, *, recording_id, session_uid,
         length = struct.unpack_from("<H", p, 33)[0] if context_key is not None else None
         if length is not None and not 1000 <= length <= 30000:
             length = None
+        environment = ((values.get("track"), values.get("air"),
+                        context.get("steering_assist"), context.get("braking_assist"))
+                       if isinstance(context, dict) else None)
         result.append(CleanMeasurement(
             recording_id, cursor.profile_id, session_uid, player_index,
             r.sequence, r.packet_id, struct.unpack_from("<I", p, 19)[0],
             r.capture_seconds, r.game_seconds,
             previous is not None and r.sequence != previous + 1,
-            facts, setup, context_key, length))
+            facts, setup, context_key, length, environment, values.get("player_team")))
         previous = r.sequence
     cursor._authorized()
     return tuple(result)
