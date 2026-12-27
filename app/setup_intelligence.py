@@ -11,7 +11,7 @@ from setup_corner_phases import matched_run
 from setup_diagnostics import diagnose_run, observe_lap
 from setup_knowledge import CONTROLS
 from setup_lab_model import PARAMETERS, format_value
-from setup_run_evidence import LapEvidence
+from setup_run_evidence import LapEvidence, LapResources
 from setup_traffic import TRAFFIC_EXCLUSIONS, CLEAR, NEAR, UNKNOWN
 
 MAX_STINTS = 32
@@ -41,6 +41,7 @@ class LapObservation:
     symptoms: tuple
     start_sequence: int
     traffic_bins: tuple = ()
+    resources: LapResources | None = None
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,7 @@ def analyze_recording(laps, *, profile_id, recording_id):
         stints.append(Stint(i,numbers.get(group[0].setup_id,0),group,report))
     observations=[]
     for lap in laps:
-        if not (lap.samples or lap.rotation_episodes):
+        if not (lap.samples or lap.rotation_episodes or lap.resources):
             continue
         # Retain at most one original witness per symptom code and lap.
         # The separate strict diagnostic retains its own detailed regions.
@@ -111,7 +112,7 @@ def analyze_recording(laps, *, profile_id, recording_id):
         for event in observe_lap(lap):
             witnesses.setdefault((event.code,event.traffic_state),event)
         observations.append(LapObservation(lap.lap,lap.lap_time_ms,lap.coverage,
-            len(lap.samples),lap.exclusions,tuple(witnesses.values()),lap.start_sequence,lap.traffic_bins))
+            len(lap.samples),lap.exclusions,tuple(witnesses.values()),lap.start_sequence,lap.traffic_bins,lap.resources))
     # Separate regional hypotheses. Never insert these laps into A/B or
     # the garage gate. A traffic-only exclusion outside an observed region
     # is not a reason to discard measured recurring behaviour in that region.
@@ -165,6 +166,25 @@ def observation_text(report):
     if traffic:
         lines.append(f"Измеренные участки по 50 м: {traffic[CLEAR]} без близких машин, "
                      f"{traffic[NEAR]} рядом с машинами, {traffic[UNKNOWN]} с неизвестным трафиком.")
+    resources=[row.resources for row in rows if row.resources is not None]
+    if resources:
+        fuel=[r.fuel_used_kg for r in resources if r.fuel_used_kg is not None]
+        wear=[r.wear_delta_pp for r in resources if r.wear_delta_pp is not None]
+        if fuel:
+            lines.append(f"Топливо: измеренное снижение {min(fuel):.2f}–{max(fuel):.2f} кг за круг "
+                         f"({len(fuel)} из {report.completed_laps} кругов).")
+        else:
+            lines.append("Топливо: расход за полный круг не подтверждён.")
+        if wear:
+            names=("ЗЛ","ЗП","ПЛ","ПП")
+            lines.append("Изменение износа, п.п. за круг "
+                         f"({len(wear)} из {report.completed_laps}): "+
+                         "; ".join(f"{name} {min(v[i] for v in wear):.2f}–{max(v[i] for v in wear):.2f}"
+                                    for i,name in enumerate(names))+".")
+        else:
+            lines.append("Износ: нет подтверждённых изменений всех четырёх шин за полный круг.")
+        if any(r.changes for r in resources):
+            lines.append("Зафиксированы изменения состояния машины, шин или топлива; такие круги не используются для строгого сравнения.")
     families={}
     states={}
     for row in rows:

@@ -374,3 +374,19 @@ Preserve original exclusions/provenance; regional results are not A/B
 stints and cannot authorize a garage or radio setup command.
 Whole-lap A/B remains strict, including unresolved coverage/traffic.
 No changes to live race gap semantics or signed launcher/voice assets.
+
+## Candidate QA: resource evidence independence
+
+Per-lap resource state binds preceding fresh status/damage packet references
+at both observed lap boundaries; no late backfill. Record separate distance
+coverage and unknown duration for fuel, tyre identity, individual/maximum
+wear and body damage. Brief interior holes are permitted only with actual
+boundary data, >=90% channel coverage and <=1s unknown span (provisional
+calibration thresholds). Detect observed refuel, changed compounds, age
+regression, wear reset and damage even if a later packet overwrites the
+state. Strict comparison/garage gates retain original exclusions and
+complete four-wheel boundary data. Descriptive fuel and tyre deltas are
+independent, only published for confirmed full laps with sufficient relevant
+coverage, distinct boundary sources, and no contradictory resource changes.
+Tyre asymmetry uses each measured axle and its own provenance, independent
+of lateral-G. No synthetic resource values or automatic garage edits.

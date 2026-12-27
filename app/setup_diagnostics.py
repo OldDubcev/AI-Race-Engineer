@@ -66,9 +66,9 @@ def _source(v, sample):
     return type(v) is int and 1<=v<=sample.sequence
 
 
-def _wheels(values, low, high):
+def _axle(values, offset, low, high):
     return isinstance(values,tuple) and len(values)==4 and all(
-        _finite(x) and low<=x<=high for x in values)
+        _finite(x) and low<=x<=high for x in values[offset:offset+2])
 
 
 def observe_lap(lap):
@@ -87,6 +87,25 @@ def observe_lap(lap):
             out.append(Symptom(code,lap.lap,s.bin_index,s.distance_m,s.speed_kph,
                 tuple(metrics),tuple(sorted(set((s.sequence,*refs)))),lap.exclusions))
     for s in lap.samples:
+        # Tyre facts need their own valid measurement and location, not
+        # lateral-G or unrelated wheels. No causal diagnosis from this alone.
+        tyre_location=(type(s.sequence) is int and lap.start_sequence<=s.sequence<lap.end_sequence
+                      and type(s.bin_index) is int and _finite(s.distance_m)
+                      and 0<=s.distance_m<30000 and s.bin_index==int(s.distance_m//BIN_METRES)
+                      and _finite(s.game_seconds) and s.game_seconds>=0
+                      and _finite(s.speed_kph) and 50<=s.speed_kph<=450)
+        if tyre_location:
+            for axle,offset in (("rear",0),("front",2)):
+                if lap.weather in (0,1,2) and _axle(s.tyre_surface_c,offset,1,200):
+                    delta=s.tyre_surface_c[offset]-s.tyre_surface_c[offset+1]
+                    if abs(delta)>=12:
+                        record("tyre_surface_"+axle+("_left" if delta>0 else "_right"),
+                               s,(("surface_delta_c",delta),),s.control_sequence)
+                if _axle(s.tyre_wear_pct,offset,0,100):
+                    delta=s.tyre_wear_pct[offset]-s.tyre_wear_pct[offset+1]
+                    if abs(delta)>=5:
+                        record("tyre_wear_"+axle+("_left" if delta>0 else "_right"),
+                               s,(("wear_delta_pp",delta),),s.damage_sequence)
         if not _valid(s,lap):
             previous=before=None
             continue
@@ -131,20 +150,6 @@ def observe_lap(lap):
                     and abs(s.vertical_g-a.vertical_g)>=1.2):
                 record("vertical_load_change",s,(("vertical_g_change",s.vertical_g-a.vertical_g),),
                     a.sequence,a.g_sequence,s.g_sequence)
-        # No universal ideal tyre temperature. Compare right/left of the same
-        # axle at the same measured zone; don't infer a pressure direction.
-        if s.speed_kph>=50 and lap.weather in (0,1,2) and _wheels(s.tyre_surface_c,1,200):
-            for axle,offset in (("rear",0),("front",2)):
-                delta=s.tyre_surface_c[offset]-s.tyre_surface_c[offset+1]
-                if abs(delta)>=12:
-                    record("tyre_surface_"+axle+("_left" if delta>0 else "_right"),
-                      s,(("surface_delta_c",delta),),s.control_sequence)
-        if s.speed_kph>=50 and _wheels(s.tyre_wear_pct,0,100):
-            for axle,offset in (("rear",0),("front",2)):
-                delta=s.tyre_wear_pct[offset]-s.tyre_wear_pct[offset+1]
-                if abs(delta)>=5:
-                    record("tyre_wear_"+axle+("_left" if delta>0 else "_right"),
-                         s,(("wear_delta_pp",delta),),s.damage_sequence)
         before,previous=a,s
     for e in lap.rotation_episodes:
         if (not isinstance(e,RotationEpisode) or e.code not in ("wheel_rotation_drop","rear_rotation_excess")

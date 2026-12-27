@@ -17,11 +17,15 @@ MAX_LAPS = 256
 # cadence. These limits are conservative engineering hypotheses, not physics.
 TTL = {0: .25, 1: 2.0, 2: .25, 5: 2.0, 6: .25, 7: .5, 10: 1.0, 13: .25}
 MIN_COVERAGE = .85
+# Missing interior resource samples are not discontinuities. Require actual
+# boundary observations, at least 90% spatial coverage and <=1 s unknown
+# stretches; no interpolation, and any observed contradiction still vetoes.
+RESOURCE_MIN_COVERAGE = .90
+RESOURCE_MAX_GAP_SECONDS = 1.0
 RUN_CHANNELS = {
     0: ("g_lateral","g_longitudinal","g_vertical"),
     1: ("weather","safety_car"),
-    2: ("lap","lap_distance","lastlap","lap_invalid","pit_status","driver_status",
-        "gap_ahead","gap_behind"),
+    2: ("lap","lap_distance","lastlap","lap_invalid","pit_status","driver_status"),
     6: ("speed","throttle","brake","steer") +
        tuple("tyre_"+kind+"_"+w for kind in ("surface_temp","inner_temp")
                 for w in ("rl","rr","fl","fr")),
@@ -72,6 +76,125 @@ class LapConditions:
 
 
 @dataclass(frozen=True)
+class ResourceBoundary:
+    fuel: float | None
+    compound: int | None
+    age: int | None
+    wear_max: float | None
+    wear_wheels: tuple | None
+    damage_max: float | None
+    status_sequence: int | None
+    damage_sequence: int | None
+
+
+@dataclass(frozen=True)
+class LapResources:
+    start: ResourceBoundary
+    end: ResourceBoundary
+    coverage: tuple  # (channel, fraction, largest unobserved gap seconds)
+    changes: tuple
+    fuel_used_kg: float | None
+    wear_delta_pp: tuple | None
+
+
+def _resource_number(value, low, high):
+    return value if type(value) in (int,float) and math.isfinite(value) and low<=value<=high else None
+
+
+class ResourceTracker:
+    """Actual bounded resource observations; never fill missing wire samples."""
+    def __init__(self):
+        self.start=None
+        self.previous={}
+        self.bins={k:set() for k in ("status","fuel","tyres","wear","wheels","damage")}
+        self.last_ok={k:None for k in self.bins}
+        self.missing={k:None for k in self.bins}
+        self.gaps={k:0. for k in self.bins}
+        self.changes=set()
+
+    @staticmethod
+    def boundary(status,damage,status_seq,damage_seq):
+        fuel=_resource_number(status.get("fuel"),0,200)
+        compound=status.get("compound")
+        age=_resource_number(status.get("age"),0,255)
+        wear=_resource_number(damage.get("tyre_wear_max"),0,100)
+        wheels=tuple(_resource_number(damage.get("tyre_wear_"+w),0,100) for w in ("rl","rr","fl","fr"))
+        return ResourceBoundary(fuel,int(compound) if compound in (7,8,16,17,18) else None,
+            int(age) if age is not None and age==int(age) else None,wear,
+            wheels if None not in wheels else None,
+            _resource_number(damage.get("damage_max"),0,100),
+            status_seq if status else None,damage_seq if damage else None)
+
+    def detect_changes(self, b):
+        # Compare only successive actually measured values, even when another
+        # channel in the same packet is missing.
+        for name,value in (("fuel",b.fuel),("compound",b.compound),("age",b.age),
+                           ("wear",b.wear_max),("wheels",b.wear_wheels)):
+            if value is None:
+                continue
+            old=self.previous.get(name)
+            if old is not None and (
+                (name=="fuel" and value>old+.1) or
+                (name=="compound" and value!=old) or
+                (name=="age" and not 0<=value-old<=1) or
+                (name=="wear" and value<old-.1) or
+                (name=="wheels" and any(v<w-.1 for v,w in zip(value,old)))):
+                self.changes.add(name)
+            if old is not None and name=="fuel":
+                value=min(old,value)
+            elif old is not None and name=="wear":
+                value=max(old,value)
+            elif old is not None and name=="wheels":
+                value=tuple(max(v,w) for v,w in zip(value,old))
+            self.previous[name]=value
+        if b.damage_max is not None and b.damage_max>0:
+            self.changes.add("damage")
+    def observe(self, boundary, now, bin_index):
+        b=boundary
+        if self.start is None:
+            self.start=b
+        self.detect_changes(b)
+        available={"status":None not in (b.fuel,b.compound,b.age),
+                   "fuel":b.fuel is not None,"tyres":None not in (b.compound,b.age),
+                   "wear":b.wear_max is not None,"wheels":b.wear_wheels is not None,
+                   "damage":b.damage_max is not None}
+        for k,valid in available.items():
+            since=self.missing[k]
+            if since is not None:
+                self.gaps[k]=max(self.gaps[k],now-since)
+            if valid:
+                self.missing[k]=None
+                self.last_ok[k]=now
+                if bin_index is not None:
+                    self.bins[k].add(bin_index)
+            elif since is None:
+                self.missing[k]=now if self.last_ok[k] is None else self.last_ok[k]
+                self.gaps[k]=max(self.gaps[k],now-self.missing[k])
+
+    def adequate(self, channel, expected):
+        return expected>0 and len(self.bins[channel])/expected>=RESOURCE_MIN_COVERAGE and self.gaps[channel]<=RESOURCE_MAX_GAP_SECONDS
+
+    def finish(self, end, expected, full_lap):
+        a=self.start
+        if a is None:
+            return None
+        coverage=tuple((k,min(1.,len(v)/expected) if expected else 0.,self.gaps[k])
+                       for k,v in self.bins.items())
+        fuel=(a.fuel-end.fuel if full_lap and "fuel" not in self.changes and self.adequate("fuel",expected)
+              and a.fuel is not None and end.fuel is not None and a.fuel>=end.fuel
+              and a.status_sequence!=end.status_sequence else None)
+        wear=(tuple(y-x for x,y in zip(a.wear_wheels,end.wear_wheels))
+              if full_lap and not self.changes.intersection(("compound","age","wear","wheels"))
+              and self.adequate("wheels",expected) and self.adequate("tyres",expected)
+              and a.compound is not None and a.compound==end.compound
+              and a.age is not None and end.age is not None
+              and a.wear_wheels is not None and end.wear_wheels is not None
+              and a.damage_sequence!=end.damage_sequence
+              and all(y>=x for x,y in zip(a.wear_wheels,end.wear_wheels)) else None)
+        return LapResources(a,end,coverage,tuple(sorted(self.changes)),fuel,wear)
+
+
+@dataclass(frozen=True)
 class LapEvidence:
     recording_id: str
     profile_id: str
@@ -94,6 +217,7 @@ class LapEvidence:
     rotation_episodes: tuple = ()
     conditions: LapConditions | None = None
     traffic_bins: tuple = ()  # ordered (distance bin, context), independent of control sampling
+    resources: LapResources | None = None
 
     @property
     def eligible(self):
@@ -145,7 +269,7 @@ class RunEvidenceCollector:
                             setup=None, context=self.context, length=self.length,
                             weather=None, compound=None, fuel=None, age=None,
                             wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
-                            ab_initialized=False, traffic={})
+                            ab_initialized=False, traffic={}, resources=ResourceTracker(), initialized=False)
         if not observed_boundary or not -20 <= distance <= 100:
             self.current["reasons"].add("partial_start")
 
@@ -160,12 +284,13 @@ class RunEvidenceCollector:
     def _ab_sample(self, c, now, setup, status, damage):
         env = self.environment if self._get(1,now) else None
         wear = self._wheels(damage)
-        valid = (env is not None and len(env)==4 and
+        environmental_valid = (env is not None and len(env)==4 and
                  all(v is not None for v in env) and -25 <= env[0] <= 85
                  and -25 <= env[1] <= 65 and env[2] in (0,1) and env[3] in range(4)
                  and self.team_id is not None and setup is not None and
-                 self.setup_values is not None and self.auxiliary_setup is not None
-                 and wear is not None and status.get("fuel") is not None)
+                 self.setup_values is not None and self.auxiliary_setup is not None)
+        fuel=_resource_number(status.get("fuel"),0,200)
+        valid=environmental_valid and wear is not None and fuel is not None
         if not c["ab_initialized"]:
             c["ab_initialized"] = True
             if valid:
@@ -173,14 +298,19 @@ class RunEvidenceCollector:
                                wear=wear, sources=self._sources(), aux=self.auxiliary_setup,
                                temps=[env[0],env[0],env[1],env[1]], fuel=status["fuel"])
         a = c["ab"]
-        if (not valid or a is None or a["team"] != self.team_id
+        if (not environmental_valid or a is None or a["team"] != self.team_id
                 or a["values"] != self.setup_values or a["aux"] != self.auxiliary_setup
-                or a["env"][2:] != env[2:] or status["fuel"] > a["fuel"]+.1
-                or any(v < w-.1 for v,w in zip(wear,a["wear"]))):
+                or a["env"][2:] != env[2:]
+                or (fuel is not None and fuel > a["fuel"]+.1)
+                or (wear is not None and any(v < w-.1 for v,w in zip(wear,a["wear"])))):
             c["ab_invalid"] = True
         else:
             t=a["temps"]
             t[:]=[min(t[0],env[0]),max(t[1],env[0]),min(t[2],env[1]),max(t[3],env[1])]
+
+    def _resource_boundary(self, status, damage):
+        return ResourceTracker.boundary(status,damage,
+            self.cache[7][2] if status else None,self.cache[10][2] if damage else None)
 
     def _finish(self, row, lastlap):
         c = self.current
@@ -200,11 +330,30 @@ class RunEvidenceCollector:
             reasons.add("lap_time")
         if len(self.laps) >= MAX_LAPS:
             raise ValueError("Evidence lap limit exceeded")
+        expected=math.ceil(c["length"]/BIN_METRES) if c["length"] else 0
+        status=self._get(7,row.game_seconds)
+        damage=self._get(10,row.game_seconds)
+        tracker=c["resources"]
+        end=self._resource_boundary(status,damage)
+        tracker.observe(end,row.game_seconds,None)
+        start=tracker.start
+        full=not reasons.intersection(("partial_start","partial_finish","distance_regression","distance_gap","pit_or_non_flying","lap_time"))
+        resources=tracker.finish(end,expected,full)
+        if (None in (start.fuel,start.compound,start.age,start.wear_max,
+                     end.fuel,end.compound,end.age,end.wear_max)
+                or not tracker.adequate("status",expected) or not tracker.adequate("wear",expected)):
+            reasons.add("tyre_or_fuel_unknown")
+        if tracker.changes.intersection(("fuel","compound","age","wear","wheels")):
+            reasons.add("tyre_or_fuel_changed")
+        if (start.damage_max is None or end.damage_max is None or "damage" in tracker.changes
+                or not tracker.adequate("damage",expected)):
+            reasons.add("damage_or_unknown")
         a=c["ab"]
         conditions=None
-        if a is not None and not c["ab_invalid"]:
-            status=self._get(7,row.game_seconds)
-            damage=self._get(10,row.game_seconds)
+        if (a is not None and not c["ab_invalid"] and end.status_sequence is not None
+                and end.damage_sequence is not None and end.fuel is not None
+                and end.wear_wheels is not None and tracker.adequate("wheels",expected)
+                and not tracker.changes):
             self._ab_sample(c,row.game_seconds,self.setup_id if (5 in self.cache and 0 <= row.game_seconds-self.cache[5][0] <= TTL[5])
                             else None,status,damage)
             if not c["ab_invalid"]:
@@ -217,7 +366,7 @@ class RunEvidenceCollector:
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items()))))
+            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources))
 
     def feed(self, rows):
         for row in rows:
@@ -251,6 +400,12 @@ class RunEvidenceCollector:
             kind = row.packet_id
             if kind in TTL:
                 self.cache[kind] = (now, facts, row.sequence)
+            # Check every actual status/damage packet, even one overwritten
+            # before the next lap-distance packet. No fabricated coverage.
+            if self.current is not None and kind in (7,10):
+                self.current["resources"].detect_changes(ResourceTracker.boundary(
+                    facts if kind==7 else {},facts if kind==10 else {},
+                    row.sequence if kind==7 else None,row.sequence if kind==10 else None))
             if kind == 1:
                 if (self.context != row.session_context or self.length != row.track_length_m):
                     # Same UID can be reused across session stages.
@@ -330,11 +485,14 @@ class RunEvidenceCollector:
             motion = self._get(13, now)
             g_force = self._get(0, now)
             setup = self.setup_id if 5 in self.cache and 0 <= now-self.cache[5][0] <= TTL[5] else None
-            if not c["bins"] and c["setup"] is None:
+            boundary=self._resource_boundary(status,damage)
+            bin_index=int(distance//BIN_METRES) if self.length and 0<=distance<self.length else None
+            c["resources"].observe(boundary,now,bin_index)
+            if not c["initialized"]:
+                c["initialized"]=True
                 c["setup"], c["weather"] = setup, context.get("weather")
                 c["compound"], c["fuel"], c["age"], c["wear"] = (
-                    status.get("compound"), status.get("fuel"), status.get("age"),
-                    damage.get("tyre_wear_max"))
+                    boundary.compound,boundary.fuel,boundary.age,boundary.wear_max)
             self._ab_sample(c,now,setup,status,damage)
             if setup is None or setup != c["setup"]:
                 r.add("setup_missing_or_changed")
@@ -350,12 +508,6 @@ class RunEvidenceCollector:
                 r.add("invalid_or_unknown")
             if facts.get("pit_status") != 0 or facts.get("driver_status") not in (1,4):
                 r.add("pit_or_non_flying")
-            if (status.get("compound") is None or status.get("compound") != c["compound"]
-                    or any(status.get(k) is None for k in ("fuel","age"))
-                    or c["fuel"] is None or c["age"] is None or c["wear"] is None):
-                r.add("tyre_or_fuel_unknown")
-            if damage.get("damage_max") != 0 or damage.get("tyre_wear_max") is None:
-                r.add("damage_or_unknown")
             if self.length is None or not 0 <= distance < self.length:
                 continue
             roster_count = (self.roster[1] if self.roster is not None and
@@ -373,7 +525,7 @@ class RunEvidenceCollector:
                 slip = tuple(motion.get("wheel_slip_ratio_"+w) for w in ("rl","rr"))
                 def wheels(data,channel):
                     values=tuple(data.get(channel+"_"+w) for w in ("rl","rr","fl","fr"))
-                    return values if None not in values else None
+                    return values if any(v is not None for v in values) else None
                 c["bins"][i] = DistanceSample(i, row.sequence, control["speed"],
                     control["throttle"], control["brake"], control["steer"],
                     slip if None not in slip else None, distance, now,
