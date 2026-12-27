@@ -2,7 +2,7 @@
 import struct
 import unittest
 from test_weekend_engineering import session, setup, flbk, UID
-from live_protocol_090 import LiveAccumulator090
+from live_protocol_090 import LiveAccumulator090, EXPECTED
 from setup_lab_model import SetupLabModel
 
 
@@ -29,8 +29,16 @@ class SetupLiveRewindTests(unittest.TestCase):
                       source="udp",now=self.now)
 
     def change(self,clock,diff,frame=0):
-        self.ingest(overall(session(clock=clock),frame))
-        self.ingest(overall(setup(clock,diff),frame))
+        for offset in (-.6,0):
+            self.now+=.6
+            self.ingest(overall(session(clock=clock),frame))
+            for kind in (2,6):
+                packet=bytearray(EXPECTED[kind])
+                base=setup(clock+offset,diff)
+                packet[:29]=base[:29]
+                packet[6]=kind
+                self.ingest(overall(bytes(packet),frame))
+            self.ingest(overall(setup(clock,diff),frame))
 
     def history(self):
         return [(v.number,v.game_seconds,v.as_dict()["on_throttle_diff"])

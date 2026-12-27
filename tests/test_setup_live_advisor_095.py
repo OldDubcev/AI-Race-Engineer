@@ -24,9 +24,9 @@ UID=b"12345678"
 OWNER=("p",UID.hex(),0,1)
 
 
-def stream(stage=1,uid=UID,link=13,low=False):
+def stream(stage=1,uid=UID,link=13,low=False,laps=3,neutral=False):
     """Three complete synthetic timed laps, actual packet decoder path."""
-    for n in range(61+1):
+    for n in range(laps*20+2):
         game=n*.5
         lap,dist=(1,950) if not n else (2+(n-1)//20,((n-1)%20)*50)
         def packet(kind,template=None):
@@ -54,7 +54,7 @@ def stream(stage=1,uid=UID,link=13,low=False):
         struct.pack_into("<4f",b,29,*([2.+n*.02]*4))
         yield bytes(b),game
         b=packet(6)
-        steer=.12 if dist==100 else .30 if dist==150 else .08
+        steer=.08 if neutral else .12 if dist==100 else .30 if dist==150 else .08
         struct.pack_into("<Hfff",b,29,150,.3,steer,.05)
         b[59:67]=bytes((95,95,95,95,95,95,95,95))
         yield bytes(b),game
@@ -84,6 +84,60 @@ class LiveAdvisorTests(unittest.TestCase):
         self.assertTrue(all(l.source=="LIVE_RAW" for l in core.collector.laps))
         self.assertEqual(state.traffic,"clear")
         self.assertTrue(core.memory.notes)
+
+    def test_nine_normal_laps_produce_periodic_feedback_and_model_choices(self):
+        from live_setup_advisor import decision_for
+        core=LiveSetupCore()
+        reports={}
+        for packet,t in stream(laps=9,neutral=True):
+            core.ingest(packet,t,OWNER)
+            state=core.state()
+            if state and state.advice and state.advice.code.startswith("progress:"):
+                reports[state.advice.code]=decision_for(state)
+        self.assertGreaterEqual(len(reports),3)
+        for decision in reports.values():
+            self.assertIsNotNone(decision)
+            self.assertIn("evidence_quality",decision.context)
+            self.assertTrue(any("Замер" in c["radio"] or "замер" in c["radio"] for c in decision.choices))
+        self.assertGreaterEqual(core.completed,9)
+
+    def test_conflicting_setup_for_seven_seconds_never_creates_track_version(self):
+        from setup_lab_model import SetupLabModel
+        acc=LiveAccumulator090()
+        model=SetupLabModel()
+        core=LiveSetupCore()
+        for packet,t in stream(laps=9,neutral=True):
+            if packet[6]==5 and 32.<=t<39.:
+                b=bytearray(packet)
+                b[31]=55
+                packet=bytes(b)
+            accepted=acc.ingest(packet,t)
+            snap=acc.snapshot(t)
+            model.update(snap,profile_id="p",source="udp",now=t)
+            if accepted:
+                core.ingest(packet,t,OWNER)
+        self.assertEqual(len(model.versions),1)
+        self.assertEqual(len(core.setup_marks),1)
+        self.assertGreaterEqual(core.completed,8)
+        self.assertEqual(model.versions[0].as_dict()["on_throttle_diff"],60)
+        # Real edit: stationary driver in garage and two distinct observations.
+        for t in (91.,91.6):
+            for kind in (1,2,6,5):
+                b=bytearray(sample(player=0) if kind==5 else session(clock=t) if kind==1 else bytes(EXPECTED[kind]))
+                b[27]=0
+                b[:2]=b"\xea\x07"
+                b[5:7]=bytes((1,kind))
+                b[7:15]=UID
+                struct.pack_into("<fII",b,15,t,200,200)
+                if kind==5:
+                    b[31]=55
+                packet=bytes(b)
+                if acc.ingest(packet,t):
+                    core.ingest(packet,t,OWNER)
+                model.update(acc.snapshot(t),profile_id="p",source="udp",now=t)
+        self.assertEqual([v.number for v in model.versions],[1,2])
+        self.assertEqual(len(core.setup_marks),2)
+        self.assertEqual(core.completed,0)
 
     def test_directional_test_from_independent_signals_only(self):
         for corroborated in (True,False):

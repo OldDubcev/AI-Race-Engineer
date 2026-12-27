@@ -6,6 +6,8 @@ A/B or an exact garage setting. A new generation invalidates old advice.
 """
 from dataclasses import dataclass, replace
 import math
+from collections import Counter
+from statistics import median
 from queue import Queue, Empty, Full
 import struct
 from threading import Event, Lock, Thread
@@ -67,6 +69,8 @@ class LiveSetupStatus:
     effect: LiveEffect | None = None
     setup_aux: tuple | None = None
     options: tuple = ()
+    analysis_summary: str = ""
+    ai_activity: str = ""
 
 
 def practice_owner(snapshot,profile_id):
@@ -277,9 +281,13 @@ class LiveSetupCore:
 
     def _completed_lap(self,now):
         lap=self.collector.laps[-1]
-        if lap.setup_id!=self.setup_id or self.setup_id is None:
+        if self.setup_id is None:
             return
-        self.completed+=1
+        if lap.setup_id==self.setup_id:
+            self.completed+=1
+        else:
+            self._progress_report(now)
+            return
         window=tuple(self.collector.laps[-3:])
         complete_window=len(window)==3 and all(l.setup_id==self.setup_id for l in window)
         if complete_window:
@@ -300,6 +308,7 @@ class LiveSetupCore:
                     detail=f) for f in followups)
             return
         if not complete_window or self.program is None:
+            self._progress_report(now)
             return
         if self.advice and self.advice.kind=="result":
             # Give the completed evaluation a full delivery window.
@@ -307,13 +316,15 @@ class LiveSetupCore:
                 return
             self.advice=None
         if self.evaluation.effect and self.evaluation.effect.status=="collecting":
-            # Don't request another change during the monitored trial.
+            # A factual progress report does not request another setup change.
+            self._progress_report(now)
             return
         # LIVE observations can span normal fuel burn and other regions with
         # traffic; this is NOT an A/B result or a numerical setup instruction.
         try:
             report=diagnose_run(window,local_traffic=True,live_observation=True)
         except (ValueError,TypeError):
+            self._progress_report(now)
             return
         if self.advice and self.advice.kind=="test":
             # Keep the invitation only while supported in the current window.
@@ -345,6 +356,7 @@ class LiveSetupCore:
             if advice is not None:
                 choices.append(advice)
         if not choices:
+            self._progress_report(now)
             return
         self.advice=choices[0]
         # One additional preverified driving check is available even if there
@@ -366,6 +378,79 @@ class LiveSetupCore:
         if followup:
             choices.append(replace(self.advice,text=self.advice.text+" "+followup,detail=followup))
         self.options=tuple(choices[:6]) if len(choices)>1 else ()
+
+    def _stint_laps(self):
+        start=self.setup_marks[-1][0] if self.setup_marks else 0
+        return tuple(l for l in self.collector.laps if l.end_sequence>start)
+
+    def _quality_summary(self):
+        laps=self._stint_laps()[-3:]
+        if not laps:
+            return ""
+        reasons=Counter(r for l in laps for r in l.exclusions)
+        labels={"traffic_unknown":"трафик не подтверждён", "traffic_near":"машины рядом",
+                "coverage":"неполное покрытие", "tyre_or_fuel_unknown":"неполные данные шин/топлива",
+                "partial_start":"неполное начало", "partial_finish":"неполный конец",
+                "pit_or_non_flying":"выезд/заезд в боксы", "invalid_or_unknown":"круг невалиден",
+                "setup_missing_or_changed":"сетап не подтверждён", "controls_unknown":"неполные данные управления",
+                "damage_or_unknown":"повреждения не подтверждены", "distance_gap":"пропуск участков",
+                "weather_missing_or_changed":"погода не подтверждена", "lap_time":"нет времени круга"}
+        clean=sum(l.eligible for l in laps)
+        detail=", ".join(f"{labels.get(k,"другие условия сравнения")} ({n})" for k,n in reasons.most_common(3))
+        return f"Последние {len(laps)}: для строгого сравнения — {clean}."+(" Причины: "+detail+"." if detail else "")
+
+    def _progress_report(self,now):
+        # A healthy ordinary stint must not be silent. Timing statements are
+        # descriptive and require valid complete timed laps, not clean A/B
+        # conditions. Never infer an optimal setup from traffic or lap times.
+        if self.program is None or self.setup_id is None:
+            return
+        start=self.setup_marks[-1][0] if self.setup_marks else 0
+        count=max(0,sum(seq>start for seq,_,_ in self.lap_marks)-1)  # omit initial transition observation
+        if count<3 or count%3 or (self.advice and self.advice.kind in ("test","result")):
+            return
+        laps=self._stint_laps()[-3:]
+        if len(laps)<3:
+            return
+        blocked={"partial_start","partial_finish","distance_regression",
+                 "pit_or_non_flying","invalid_or_unknown","lap_time","caution","caution_or_unknown"}
+        timed=[l for l in laps if l.lap_time_ms is not None and not blocked.intersection(l.exclusions)]
+        resource=[l for l in timed if l.resources is not None]
+        choices=[]
+        def add(code,text,detail,support):
+            refs=("live_stint_report",code)+tuple(f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in support)
+            choices.append(LiveSetupAdvice(self.owner,self.setup_id,laps[-1].lap,now,"observation",
+                f"progress:{count}:{code}",(),tuple(l.lap for l in support),text,refs,detail))
+        if timed:
+            best=min(l.lap_time_ms for l in timed)
+            mins,ms=divmod(best,60000)
+            seconds=ms/1000
+            text=f"Лучший из последних замеренных кругов — {mins} мин. {seconds:.2f} сек."
+            if len(timed)>1:
+                spread=(max(l.lap_time_ms for l in timed)-best)/1000
+                text+=f" Разброс времени — {spread:.2f} сек."
+            add("pace",text,"Measured valid lap times, not a causal setup comparison.",timed)
+        fuel=[l for l in resource if l.resources.fuel_used_kg is not None]
+        if fuel:
+            burn=median(l.resources.fuel_used_kg for l in fuel)
+            add("fuel",f"По замеренным кругам расход топлива — {burn:.2f} кг на круг.",
+                "Median measured fuel use per lap.",fuel)
+        wear=[l for l in resource if l.resources.wear_delta_pp is not None]
+        if wear:
+            delta=median(sum(l.resources.wear_delta_pp)/4 for l in wear)
+            add("wear",f"Средний износ шин по замеренным кругам — {delta:.1f} процента за круг.",
+                "Measured mean four-tyre wear gain, median across laps.",wear)
+        if not choices:
+            reason=("Есть неполные или невалидные круги." if any(
+                blocked.intersection(l.exclusions) for l in laps) else "Нет подтверждённого времени круга.")
+            add("quality","Пока не хватает данных для оценки темпа. "+reason+" Продолжай.",
+                self._quality_summary(),laps)
+            # A model need not be asked when no measured alternatives exist.
+        elif len(choices)==1:
+            choices.append(replace(choices[0],text=choices[0].text+" Продолжай в том же ритме, проверим следующую серию.",
+                                   detail=choices[0].detail+" Repeat the run; no setup change asserted."))
+        self.advice=choices[0]
+        self.options=tuple(choices) if len(choices)>1 else ()
 
     def _diagnostic_advice(self,d,window,now,*,strong=False):
         if strong:
@@ -411,7 +496,8 @@ class LiveSetupCore:
             self.traffic,self.traffic_at,self.last_at,self.advice,self.program,
             self.memory.previous(self.owner[1],self.context) if self.memory_ready else (),
             self.context.get("session_link"),self.evaluation.effect,self.setup_aux,
-            self.options if self.advice and self.options and self.options[0]==self.advice else ())
+            self.options if self.advice and self.options and self.options[0]==self.advice else (),
+            self._quality_summary())
 
 
 def decision_for(state):
@@ -424,7 +510,8 @@ def decision_for(state):
            or a.kind not in ("observation","result") or len(a.text)>400 for a in state.options):
         return None
     context=dict(stage=state.program.stage,focus=state.program.focus,
-                 observed_run=state.program.observed_run,previous_practice_notes=len(state.previous_notes))
+                 observed_run=state.program.observed_run,previous_practice_notes=len(state.previous_notes),
+                 evidence_quality=state.analysis_summary)
     if state.advice.kind=="result" and state.effect:
         e=state.effect
         context.update(pace=e.pace_status,delta_ms=e.delta_ms,wear=e.wear_status,
@@ -482,6 +569,7 @@ class LiveSetupWorker:
                 return None
             if self.ai is None:
                 return state
+            state=replace(state,ai_activity=self.ai.activity)
             decision=decision_for(state)
             if decision is None:
                 return state
@@ -593,7 +681,8 @@ def safe_radio_window(state,facts,now):
         return False
     if v.get("speed")==0 and v.get("driver_status")==0:
         return True
-    return (state.traffic==CLEAR and state.traffic_at is not None
+    traffic_ok=(state.traffic==CLEAR or (state.advice.code.startswith("progress:") and state.traffic==UNKNOWN))
+    return (traffic_ok and state.traffic_at is not None
             and 0<=now-state.traffic_at<=.5 and v.get("pit_status")==0
             and v.get("driver_status") in (1,4) and v.get("speed",0)>=80
             and abs(v.get("steer",1))<=.08 and v.get("brake",1)<=.1

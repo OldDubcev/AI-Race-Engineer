@@ -169,6 +169,9 @@ class LocalDecisionWorker:
         self._last_probe=-float("inf")
         self._status="checking" if enabled else "disabled"
         self._last_latency_ms=None
+        self._requests=0
+        self._assisted=0
+        self._last_topic=None
         self._thread=Thread(target=self._loop,name="ARE-local-AI",daemon=True)
         self._thread.start()
 
@@ -184,6 +187,14 @@ class LocalDecisionWorker:
                     if type(total) is int and total>0:
                         status+=f":{max(0,min(100,int(100*done/total)))}"
             return self._enabled,status,self._last_latency_ms
+
+    @property
+    def activity(self):
+        with self._cv:
+            text=f"Локальный ИИ: запросов {self._requests}, принятых ответов {self._assisted}."
+            if self._last_topic:
+                text+=" Последний запрос: "+self._last_topic+"."
+            return text
 
     def set_enabled(self,enabled):
         with self._cv:
@@ -312,6 +323,10 @@ class LocalDecisionWorker:
                     if (self._stop or epoch!=self._epoch or decision.token!=self._token
                             or self._clock()>=deadline):
                         continue
+                with self._cv:
+                    self._requests+=1
+                    self._last_topic={"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
+                        decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение")
                 index=self.backend.choose(decision)
                 if type(index) is not int or not 0<=index<len(decision.choices):
                     raise ValueError("Choice out of range")
@@ -326,6 +341,8 @@ class LocalDecisionWorker:
                 self._last_latency_ms=round((now-start)*1000)
                 if self._selection.pending:
                     self._selection=Selection(index,True) if ok and now<deadline else Selection()
+                    if self._selection.assisted:
+                        self._assisted+=1
                 if not ok:
                     self._status="runtime_error"
                     self._last_probe=now

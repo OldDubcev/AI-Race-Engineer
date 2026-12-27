@@ -57,6 +57,10 @@ def practice_display(state, *, context_stage=None, simulation=False):
     program = state.program
     focus = "Инженер · " + (program.label if program else "Сбор телеметрии")
     progress = f"Обработано кругов с текущим сетапом: {state.completed}."
+    if state.analysis_summary:
+        progress += "\n"+state.analysis_summary
+    if state.ai_activity:
+        progress += "\n"+state.ai_activity
     if program and program.focus != program.nominal:
         why = {"long_fuel": "по измеренному расходу и запасу топлива",
                "low_fuel": "по измеренному малому запасу топлива"}.get(program.observed_run)

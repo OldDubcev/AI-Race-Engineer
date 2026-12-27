@@ -504,3 +504,24 @@ freshness validations. Radio includes both observed signal codes, region and
 lap source ranges and frames the step as an experiment. Other inspections
 remain informative but do not activate garage or voice commands. No changes
 to the Ruslan model or Launcher.
+
+
+## Candidate QA remediation — 2026-12-28
+
+- LIVE CarSetup version confirmation is shared by the UI snapshot and the side
+  worker: subsequent differing values require two consistent stationary
+  garage observations at least 0.5 seconds apart with fresh speed/driver
+  context. A rejected packet remains in the original RAW recording, invalidates
+  current setup freshness, but cannot reset LIVE series or create a version.
+  Raw archive analysis retains its own original evidence semantics.
+- In a normal stint, after each three completed observations beyond the first
+  transition, the engineer can report measured valid lap timing, fuel or tyre
+  wear even without a strict handling diagnosis. Incomplete data produces
+  explicit quality information; no forced change or causal attribution.
+  The local model ranks only verified report/follow-up choices; timeout or
+  unavailable model keeps the deterministic default. Factual reports can use
+  a safe straight with incomplete traffic classification, but not confirmed
+  nearby traffic. Strong garage advice and strict A/B retain their guards.
+- SETUP LAB and LIVE ANALYTICS display recent comparison exclusion reasons and
+  per-service actual local request/accepted response counters; raw telemetry
+  and personal identifiers are not sent as a prompt.

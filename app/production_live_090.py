@@ -212,7 +212,10 @@ class ProductionLive090:
             age=(snapshot.data_ages or {}).get("setup")
             if (not isinstance(setup,dict) or type(age) not in (float,int) or not 0<=age<=2.
                     or (snapshot.data_ages or {}).get("weekend",float("inf"))>1.):
-                return None
+                from dataclasses import replace
+                factual=state.advice if state.advice and state.advice.code.startswith("progress:") else None
+                return replace(state,advice=factual,options=(),
+                    analysis_summary=state.analysis_summary+" Сетап временно не подтверждён.")
             try:
                 if state.setup_id!=configuration_id(setup):
                     return None

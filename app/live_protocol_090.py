@@ -213,6 +213,8 @@ class LiveAccumulator090:
         self._rewind_frame = None
         self._last_rewind = None
         self._weekend_context = None
+        self._confirmed_setup = None
+        self._garage_candidate = None
 
     def ingest(self, packet, now=None):
         now = time.monotonic() if now is None else float(now)
@@ -232,6 +234,8 @@ class LiveAccumulator090:
                     if packet == self._last_rewind and (overall or self._pending_target is not None):
                         return False
                     self.flashback_count += 1
+                    self._confirmed_setup = None
+                    self._garage_candidate = None
                     self._last_rewind = packet
                     if math.isfinite(target) and target >= 0:
                         self._rewind_ordinal += 1
@@ -275,6 +279,40 @@ class LiveAccumulator090:
             self.uid, self.player = uid, player
         if packet_id == 1:
             self._weekend_context = new_weekend
+        if packet_id == 5:
+            # CarSetup reports live values, including temporarily different
+            # or unavailable values while driving. A garage configuration is
+            # not a new version unless an actual stationary garage is observed.
+            meta = own.get("setup_metadata") or {}
+            incoming = (own.get("setup"), meta.get("engine_braking_percent"), meta.get("ballast"))
+            garage = (self.data.get("driver_status")==0 and self.data.get("speed",999)<=2
+                      and all(0<=now-self.data_at.get(k,-float("inf"))<=.5
+                              for k in ("driver_status","speed")))
+            confirmed = incoming[0] is not None
+            if confirmed and self._confirmed_setup is not None and incoming!=self._confirmed_setup:
+                candidate=self._garage_candidate
+                confirmed=(garage and candidate is not None and candidate[0]==incoming
+                           and now-candidate[1]>=.5)
+                if garage and (candidate is None or candidate[0]!=incoming):
+                    self._garage_candidate=(incoming,now)
+                elif not garage:
+                    self._garage_candidate=None
+            else:
+                self._garage_candidate=None
+            if confirmed:
+                self._confirmed_setup=incoming
+                self._garage_candidate=None
+            elif self._confirmed_setup is not None:
+                # Raw recorder still receives the original datagram. Never
+                # refresh old values or forward a conflict as a setup edit.
+                for key in ("setup","setup_metadata"):
+                    self.data.pop(key,None)
+                    self.data_at.pop(key,None)
+                self.health.record(now)
+                return False
+        elif ((packet_id==2 and own.get("driver_status")!=0)
+                or (packet_id==6 and own.get("speed",999)>2)):
+            self._garage_candidate=None
         for key in PACKET_CHANNELS.get(packet_id, ()):
             self.data.pop(key, None)
             self.data_at.pop(key, None)
@@ -302,6 +340,8 @@ class LiveAccumulator090:
         self._rewind_ordinal = 0
         self._pending_target = self._rewind_frame = self._last_rewind = None
         self._weekend_context = None
+        self._confirmed_setup = None
+        self._garage_candidate = None
 
     def invalidate(self):
         """Clear all retained details when switching source/profile."""
@@ -316,6 +356,7 @@ class LiveAccumulator090:
         self.data_at.clear()
         self.field_at.clear()
         self.health = PacketHealth(stale=self.stale_seconds)
+        self._garage_candidate = None
         self.generation += 1
 
     def snapshot(self, now=None):
