@@ -1,0 +1,29 @@
+name: ARE · AI component source qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ai-component-source.yml'
+      - 'app/ai_component.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model-manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Resolve exact official Qwen3 manifest (no model execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 30 -o manifest.json 'https://registry.ollama.ai/v2/library/qwen3/manifests/4b-instruct'
+          python - <<'PY'
+          import hashlib,json,pathlib
+          raw=pathlib.Path('manifest.json').read_bytes()
+          d=hashlib.sha256(raw).hexdigest()
+          assert d.startswith('0edcdef34593'), 'Official model changed; owner review required'
+          print('ARE_MODEL_MANIFEST_SHA256='+d)
+          print('ARE_MODEL_MANIFEST='+raw.decode())
+          m=json.loads(raw)
+          assert m['schemaVersion']==2 and 2_000_000_000 <= sum(x['size'] for x in m['layers']) <= 3_000_000_000
+          PY
