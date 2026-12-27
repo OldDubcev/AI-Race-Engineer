@@ -1,0 +1,371 @@
+"""Proactive practice analysis on the sole owned UDP feed.
+
+The worker has no socket, DB, Tk, voice, or game writes. A bounded queue
+never blocks the recorder. Evidence from LIVE_RAW cannot authorize archive
+A/B or an exact garage setting. A new generation invalidates old advice.
+"""
+from dataclasses import dataclass
+import math
+from queue import Queue, Empty, Full
+import struct
+from threading import Event, Lock, Thread
+import time
+
+from data_core_replay import project_owned_packet
+from setup_run_evidence import RunEvidenceCollector, RUN_CHANNELS
+from setup_diagnostics import diagnose_run
+from setup_telemetry import configuration_id
+from setup_traffic import CLEAR, UNKNOWN
+from weekend_engineering import PRACTICE, decode_weekend
+from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
+
+PACKETS=frozenset((0,1,2,4,5,6,7,10,13))
+MAX_PENDING=4096
+KEEP_LAPS=8
+FRESH_SECONDS=2.
+PLAN_LAPS=2
+PLAN_SECONDS=150.
+
+
+@dataclass(frozen=True)
+class LiveSetupAdvice:
+    owner: tuple
+    setup_id: str
+    lap: int
+    created_at: float
+    kind: str
+    code: str
+    region_m: tuple
+    support: tuple
+    text: str
+    evidence: tuple
+
+    @property
+    def key(self):
+        # One proactive call per configuration/symptom in this live generation.
+        return self.owner,self.setup_id,self.kind,self.code
+
+
+@dataclass(frozen=True)
+class LiveSetupStatus:
+    owner: tuple
+    setup_id: str | None
+    lap: int | None
+    completed: int
+    traffic: str
+    traffic_at: float | None
+    updated_at: float
+    advice: LiveSetupAdvice | None
+    program: object = None
+    previous_notes: tuple = ()
+    session_link: int | None = None
+
+
+def practice_owner(snapshot,profile_id):
+    """No practice assumptions from a stale or unknown Session packet."""
+    if (snapshot is None or getattr(snapshot,"status",None)!="LIVE" or not profile_id
+            or not getattr(snapshot,"session_uid",None) or getattr(snapshot,"player_car_index",None) is None):
+        return None
+    ctx=(getattr(snapshot,"data",None) or {}).get("weekend")
+    age=(getattr(snapshot,"data_ages",None) or {}).get("weekend")
+    if (not isinstance(ctx,dict) or type(age) not in (int,float) or not 0<=age<=2.5
+            or ctx.get("session_uid")!=snapshot.session_uid
+            or ctx.get("player_index")!=snapshot.player_car_index
+            or ctx.get("spectating")!=0 or ctx.get("session_type") not in PRACTICE):
+        return None
+    return profile_id,snapshot.session_uid,snapshot.player_car_index,snapshot.generation
+
+
+class LiveSetupCore:
+    def __init__(self):
+        self.memory=WeekendMemory()
+        self.reset(None)
+
+    def reset(self,owner,*,invalidate=False):
+        previous=getattr(self,"owner",None)
+        if previous is not None and owner is not None:
+            if previous[0]!=owner[0] or previous[2]!=owner[2]:
+                self.memory=WeekendMemory()
+            elif previous[1]==owner[1] and invalidate:
+                self.memory.invalidate_session(previous[1],getattr(self,"context",{}).get("session_link"))
+        self.owner=owner
+        self.context={}
+        self.program=None
+        self.memory_ready=False
+        self.seq=0
+        self.last_game=None
+        self.last_frame=None
+        self.last_at=None
+        self.collector=None
+        self.setup_id=None
+        self.advice=None
+        self.lap=None
+        self.completed=0
+        self.traffic=UNKNOWN
+        self.traffic_at=None
+        if owner is not None:
+            profile,uid,player,generation=owner
+            self.recording_id=f"live:{uid}:{generation}"
+            self.collector=RunEvidenceCollector(profile_id=profile,recording_id=self.recording_id,
+                session_uid=uid,player_index=player,source="LIVE_RAW")
+
+    def ingest(self,packet,now,owner):
+        if owner!=self.owner:
+            self.reset(owner)
+        if owner is None or len(packet)<29 or packet[6] not in PACKETS:
+            return
+        profile,uid,player,_=owner
+        if packet[7:15].hex()!=uid or packet[27]!=player:
+            return
+        game=struct.unpack_from("<f",packet,15)[0]
+        frame=struct.unpack_from("<I",packet,23)[0]
+        if not math.isfinite(game) or game<0:
+            return
+        if self.last_game is not None:
+            if game<self.last_game:
+                if self.last_game-game<=.25:
+                    return  # out-of-order UDP, no future facts
+                self.reset(owner,invalidate=True)
+            elif game-self.last_game>1 or now-self.last_at>FRESH_SECONDS:
+                self.reset(owner)
+        if frame and self.last_frame is not None and frame<self.last_frame:
+            return
+        self.last_game,self.last_at=game,now
+        if frame:
+            self.last_frame=frame
+        self.seq+=1
+        if packet[6]==1:
+            context=decode_weekend(packet)
+            if context is not None:
+                if self.context and any(context.get(k)!=self.context.get(k) for k in
+                        ("session_type","session_link","weekend_link","season_link","circuit_id","game_build",
+                         "game_mode","rule_set","formula","equal_car","network_game","steering_assist","braking_assist")):
+                    # A reused UID with a new session link cannot inherit an open lap.
+                    self.reset(owner)
+                    self.last_game,self.last_at,self.last_frame=game,now,frame
+                    self.seq=1
+                self.context=context
+                if self.collector.team_id is None:
+                    self.memory_ready=False
+                if self.program is None:
+                    self.program=practice_program(self.context)
+        row=project_owned_packet(packet,recording_id=self.recording_id,profile_id=profile,
+            session_uid=uid,player_index=player,sequence=self.seq,
+            capture_seconds=now,game_seconds=game,channels=RUN_CHANNELS.get(packet[6],()),
+            source="LIVE_RAW")
+        if row.packet_id==5:
+            observed=configuration_id(row.setup.as_dict()) if row.setup is not None else None
+            if observed!=self.setup_id:
+                self.setup_id=observed
+                self.advice=None
+                self.completed=0
+                self.program=practice_program(self.context)
+        old_count=len(self.collector.laps)
+        self.collector.feed((row,))
+        if self.context and self.collector.team_id is not None:
+            self.memory.bind(profile,self.context,self.collector.team_id)
+            self.memory_ready=self.memory.key is not None
+        current=self.collector.current
+        if current is not None and row.packet_id==2:
+            self.lap=current["lap"]
+            from setup_traffic import classify,ROSTER_TTL
+            roster=self.collector.roster
+            roster_count=roster[1] if roster and 0<=game-roster[0]<=ROSTER_TTL else None
+            self.traffic=classify(row.traffic_slots,player,self.collector.length,roster_count)
+            self.traffic_at=now
+        if len(self.collector.laps)>old_count:
+            self._completed_lap(now)
+            del self.collector.laps[:-KEEP_LAPS]
+        if self.advice and (now-self.advice.created_at>PLAN_SECONDS
+                 or self.lap is None or self.lap>self.advice.lap+PLAN_LAPS+1):
+            self.advice=None
+
+    def _completed_lap(self,now):
+        lap=self.collector.laps[-1]
+        if lap.setup_id!=self.setup_id or self.setup_id is None:
+            return
+        self.completed+=1
+        window=tuple(self.collector.laps[-3:])
+        if len(window)!=3 or any(l.setup_id!=self.setup_id for l in window):
+            return
+        self.program=practice_program(self.context,window)
+        if self.program is None:
+            return
+        # LIVE observations can span normal fuel burn and other regions with
+        # traffic; this is NOT an A/B result or a numerical setup instruction.
+        try:
+            report=diagnose_run(window,local_traffic=True,live_observation=True)
+        except (ValueError,TypeError):
+            return
+        if self.advice and self.advice.kind=="test":
+            # Keep the invitation only while supported in the current window.
+            if not any(d.code==self.advice.code and d.corroboration for d in report.diagnoses):
+                self.advice=None
+        if self.program.focus=="race" and not any(d.corroboration for d in report.diagnoses):
+            from setup_corner_phases import matched_run
+            clean=matched_run(window,live_observation=True,local_traffic=True)
+            resource=race_resource_observation(clean)
+            if resource:
+                code,text=resource
+                self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,"observation",
+                    code,(),tuple(l.lap for l in clean),text,("live_raw_setup",code)+tuple(
+                    f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in clean))
+                return
+        if not report.diagnoses:
+            return
+        ordered=sorted(report.diagnoses,key=self.program.diagnosis_order)
+        d=next((d for d in ordered if d.corroboration),None)
+        if d is not None:
+            kind="test"
+            text=("На разгоне повторяется раскрутка заднего колеса, следом сброс газа. "
+                  "Когда будет удобно, вернись в боксы. Предлагаю проверить меньший дифференциал под газом.")
+        else:
+            d=ordered[0]
+            kind="observation"
+            texts={"steering_response":"Повторяется рост угла руля без роста боковой нагрузки. Пока продолжай, проверим баланс на следующем выезде.",
+                   "loaded_steering_reversal":"Повторяются коррекции рулём под нагрузкой. Пока продолжай, проверим стабильность.",
+                   "exit_throttle_lift":"Повторяется сброс газа на разгоне. Пока продолжай, причину ещё проверяем.",
+                   "brake_reapplication":"Повторяется дополнительное нажатие тормоза в одной зоне. Проверим торможение.",
+                   "vertical_load_change":"В одной зоне повторяется резкое изменение вертикальной нагрузки. Проверим траекторию."}
+            if d.code.startswith("tyre_"):
+                text="Повторяется разница состояния шин одной оси. Проверим шины на следующем выезде."
+            elif d.code.startswith("wheel_rotation_drop_"):
+                text="Повторяется падение скорости вращения колеса при торможении. Проверим торможение."
+            elif d.code.startswith("rear_rotation_excess_"):
+                text="Повторяется ускоренное вращение заднего колеса. Пока продолжай, проверим причину."
+            else:
+                text=texts.get(d.code)
+            if not text:
+                return
+        if self.advice and self.advice.kind=="test" and kind!="test":
+            return  # weaker new observation cannot overwrite a still-current plan
+        support=tuple(sorted({e.lap for e in d.evidence}))
+        region=(50*d.first_bin,50*(max((d.last_bin,*(e.bin_index for e in d.corroboration)))+1))
+        evidence=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
+            f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
+        if d.corroboration:
+            evidence+=("exit_throttle_lift",)
+        if self.memory_ready:
+            if any(n.setup_id==self.setup_id and n.code==d.code
+                    and n.region_m[0]<region[1] and n.region_m[1]>region[0]
+                    for n in self.memory.previous(self.owner[1],self.context)):
+                text+=" Это повторялось на прошлой практике."
+            self.memory.remember(self.owner[1],self.context,self.setup_id,d.code,region,support)
+        self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,kind,d.code,region,support,text,evidence)
+
+    def state(self):
+        if self.owner is None or self.last_at is None:
+            return None
+        return LiveSetupStatus(self.owner,self.setup_id,self.lap,self.completed,
+            self.traffic,self.traffic_at,self.last_at,self.advice,self.program,
+            self.memory.previous(self.owner[1],self.context) if self.memory_ready else (),
+            self.context.get("session_link"))
+
+
+class LiveSetupWorker:
+    def __init__(self,*,capacity=MAX_PENDING):
+        self._queue=Queue(maxsize=capacity)
+        self._lock=Lock()
+        self._stop=Event()
+        self._epoch=0
+        self._owner=None
+        self._latest=None
+        self.error=None
+        self._thread=Thread(target=self._loop,name="ARE-setup-live",daemon=True)
+        self._thread.start()
+
+    def offer(self,packet,now,owner,*,rewind_count=0):
+        if self._stop.is_set():
+            return
+        with self._lock:
+            if owner!=self._owner:
+                self._owner=owner
+                self._epoch+=1
+                self._latest=None
+            epoch=self._epoch
+        if owner is None or len(packet)<29 or packet[6] not in PACKETS:
+            return
+        try:
+            self._queue.put_nowait((epoch,packet,now,owner,rewind_count))
+        except Full:
+            # Lose analysis rather than UDP/recording. All pending old epoch
+            # packets become unusable; next successful offer starts afresh.
+            with self._lock:
+                if epoch==self._epoch:
+                    self._epoch+=1
+                    self._latest=None
+                    self.error="Перегрузка анализа; сбор начат заново."
+
+    def latest(self,now,owner):
+        with self._lock:
+            state=self._latest
+            return state if (owner is not None and owner==self._owner and state is not None
+                             and 0<=now-state.updated_at<=FRESH_SECONDS) else None
+
+    def _loop(self):
+        core=LiveSetupCore()
+        epoch=None
+        last_owner=None
+        last_rewind=0
+        last_link=None
+        while not self._stop.is_set():
+            try:
+                token,packet,now,owner,rewind_count=self._queue.get(timeout=.1)
+            except Empty:
+                continue
+            with self._lock:
+                if token!=self._epoch:
+                    continue
+            if token!=epoch:
+                if last_owner is not None and owner!=last_owner:
+                    if owner[0]!=last_owner[0] or owner[2]!=last_owner[2]:
+                        core.memory=WeekendMemory()
+                    elif owner[1]==last_owner[1] and rewind_count>last_rewind:
+                        core.memory.invalidate_session(owner[1],last_link)
+                core.reset(owner)
+                if last_owner!=owner:
+                    last_link=None
+                last_owner=owner
+                epoch=token
+            try:
+                core.ingest(packet,now,owner)
+                state=core.state()
+                if core.context.get("session_link") is not None:
+                    last_link=core.context["session_link"]
+                last_rewind=rewind_count
+            except (ValueError,TypeError,RuntimeError,OverflowError,struct.error):
+                core.reset(owner)
+                state=None
+                self.error="Анализ сброшен: неполная или несогласованная телеметрия."
+            with self._lock:
+                if token==self._epoch:
+                    self._latest=state
+
+    def close(self):
+        self._stop.set()
+        with self._lock:
+            self._epoch+=1
+            self._latest=None
+            self._owner=None
+        self._thread.join(timeout=1.5)
+
+def safe_radio_window(state,facts,now):
+    """Wait for garage or a straight, not braking/steering in traffic."""
+    if state is None or state.advice is None or not facts:
+        return False
+    profile,uid,player,generation=state.owner
+    if {(f.profile_key,f.session_key) for f in facts}!={(profile,f"{uid}:{player}:{generation}")}:
+        return False
+    v={f.channel:f.value for f in facts}
+    if v.get("session_type_id") not in PRACTICE or v.get("safety_car")!=0:
+        return False
+    controls={"speed","driver_status","steer","brake","throttle"}
+    if any(f.age_seconds>.35 for f in facts if f.channel in controls):
+        return False
+    if v.get("speed")==0 and v.get("driver_status")==0:
+        return True
+    return (state.traffic==CLEAR and state.traffic_at is not None
+            and 0<=now-state.traffic_at<=.5 and v.get("pit_status")==0
+            and v.get("driver_status") in (1,4) and v.get("speed",0)>=80
+            and abs(v.get("steer",1))<=.08 and v.get("brake",1)<=.1
+            and v.get("throttle",0)>=.35)

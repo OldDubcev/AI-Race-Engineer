@@ -213,3 +213,18 @@ def from_replay_observation(data, *, session_key, profile_key, game_seconds,
         source="REPLAY", session_key=session_key, profile_key=profile_key,
         provenance=f"clean-raw:{recording_id}:{sequence}", channels=channels))
 
+
+
+def from_live_raw_observation(data, *, session_key, profile_key, game_seconds,
+                              recording_id, sequence, channels=None):
+    """Owned live packet evidence in game-clock domain, never a Replay fact
+    or a wall-clock LIVE dashboard fact.
+    """
+    if (not all(isinstance(v,str) and v.strip() for v in (session_key,profile_key,recording_id))
+            or type(sequence) is not int or sequence<1 or type(game_seconds) not in (int,float)
+            or not math.isfinite(game_seconds) or game_seconds<0 or not isinstance(data,dict)):
+        return ()
+    return tuple(_observed_facts(data,data_ages={k:0.0 for k in data},age=0.,
+        now=game_seconds,max_age_seconds=1.,ers_unit="percent",source="LIVE_RAW",
+        session_key=session_key,profile_key=profile_key,
+        provenance=f"live-raw:{recording_id}:{sequence}",channels=channels))

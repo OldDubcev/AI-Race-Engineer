@@ -3,6 +3,7 @@
 No network reads, no profile access and no Tk calls from background threads.
 The host owns the single polling timer and gives verified view models.
 """
+from collections import deque
 import tkinter as tk
 import time
 from tkinter import ttk
@@ -12,6 +13,7 @@ from ui.section_registry_090 import Section090
 from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from live_race_context import LiveRaceContext
+from live_setup_advisor import safe_radio_window
 from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
 from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
@@ -324,6 +326,7 @@ class LiveScreens090:
         self._voice_enabled=self._voice.enabled
         self._voice_test_sequence=0
         self._voice_owner=None
+        self._setup_announced=deque(maxlen=128)
         self._race_context=LiveRaceContext()
         def engineer(parent):
             screen=LiveEngineerScreen(
@@ -394,6 +397,34 @@ class LiveScreens090:
         except (ValueError,TypeError,RuntimeError,OSError):
             return False
 
+    def _maybe_setup_check(self,now,facts):
+        service=self.service
+        read=getattr(service,"latest_setup_status",None)
+        if self.simulation or not callable(read) or not facts:
+            return
+        state=read()
+        if not safe_radio_window(state,facts,now):
+            return
+        advice=state.advice
+        if advice.key in self._setup_announced:
+            return
+
+        def valid():
+            # Queued speech expires on connection/stage/setup/rewind changes.
+            if self._closed or self.service is not service:
+                return False
+            current=read(check_profile=False)
+            return (current is not None and current.advice is not None
+                    and current.advice.key==advice.key
+                    and current.advice.text==advice.text)
+        entry=self._radio.setup_check(advice,now=now,validator=valid)
+        if entry is not None:
+            self._setup_announced.append(advice.key)
+            capture=getattr(service,"capture_radio",None)
+            if callable(capture):
+                capture(entry)
+            self._voice.submit(entry,validator=valid)
+
     def start(self):
         if self._closed:
             raise RuntimeError("LIVE screens already closed")
@@ -433,6 +464,7 @@ class LiveScreens090:
                     if callable(capture_radio):
                         capture_radio(entry)
                     self._voice.submit(entry)
+                self._maybe_setup_check(now,facts)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
                     self._engineer_views.remove(view)

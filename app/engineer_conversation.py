@@ -188,6 +188,24 @@ class EngineerConversation:
             return None
         return self._entry(now,None,False,"SETUP_TRIAL",3,text,evidence)
 
+    def setup_check(self, advice, *, now, validator):
+        """Proactive, bounded non-numerical LIVE practice observation."""
+        profile,uid,player,generation=advice.owner
+        if (self._owner!=(profile,f"{uid}:{player}")
+                or self._generation!=f"{uid}:{player}:{generation}"
+                or self._previous.get("session_type_id") not in (1,2,3,4)
+                or self._previous.get("result_status") in (3,4,5,6,7)
+                or not callable(validator) or not 1<=len(advice.text)<=400
+                or now-self._last_spoke<8 or now-self._last.get("SETUP_CHECK",-math.inf)<45):
+            return None
+        try:
+            if validator() is not True:
+                return None
+        except Exception:
+            return None
+        return self._entry(now,int(self._previous["lap"]) if "lap" in self._previous else None,False,"SETUP_CHECK",3,
+                           advice.text,advice.evidence)
+
     def update(self, facts, *, now, context_state=None, simulation=False):
         if type(now) not in (int, float) or not math.isfinite(now):
             return ()

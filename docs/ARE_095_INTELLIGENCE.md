@@ -5,25 +5,45 @@ Launcher 2.0.1 and Ruslan Voice Engine 1.0.0 stay unchanged.
 Scope follows the owner-approved ROADMAP and SETUP_ENGINEERING (SE-3–9).
 ML LAB remains independent, no new runtime dependency.
 
-## Release blocks
+## Revised release direction — LIVE first (owner approved)
 
-- A — evidence core: owned, Flashback-clean runs; exact setup identity,
-  distance alignment, measured coverage and exclusions. Phase classification
-  and real-archive/performance calibration are implemented in A2; practice-specific calibration remains a QA gate.
-- B — explainable diagnosis and engineering knowledge for 20 controls:
-  repeated evidence, plausible alternative causes, tradeoffs, explicit
-  uncertainty. No causal claims from wheel slip in unknown wire units.
-- C — bounded experiments, A/B and profile-scoped results; match confirmed
-  car revision/physics, objective, weather/grip, fuel/compound/age, traffic,
-  damage and lap quality. At least several representative laps per variant;
-  report sample size and uncertainty, not a universal optimum.
-- D — SETUP LAB workflow, practical recommendations and existing LIVE
-  ANALYTICS radio. User-confirmed garage availability/limits and step,
-  generation-bound permissions rechecked before speaking, no radio on flying
-  laps, expiry and deferral. Predicted effects are hypotheses.
-- E — pre-qualifying briefing, integration and single consolidated physical
-  QA, Windows EXE, signed install/rollback. No new full-length test races
-  required just to iterate the evidence core.
+A/B — LIVE evidence and proactive radio. The existing recorder fans
+accepted packets into a bounded, non-blocking analysis worker. The same
+diagnostic kernel consumes explicitly separate LIVE_RAW observations; these
+must never authorize an archive experiment or a numeric garage step.
+Completed laps are analyzed as soon as they arrive, without buttons or
+archive registration. Regional evidence tolerates traffic elsewhere on the
+lap. Corroborated traction loss hypotheses may trigger a directional
+garage trial; single signals remain observations. A fresh owner, stage,
+setup, generation and quiet delivery window are required for radio.
+
+Weekend Intelligence uses FP1 balance/setup, FP2 race pace and tyres,
+FP3 qualifying preparation, and combined Sprint/short practice as default
+priorities. See [F1 weekend guide](https://www.formula1.com/en/latest/article/the-beginners-guide-to-the-f1-weekend.5RFZzGXNhEi9AEuMXwo987)
+and [Mercedes practice overview](https://www.mercedesamgf1.com/news/what-is-the-format-of-a-race-weekend).
+A measured low/high remaining-fuel estimate from repeated comparable
+laps adjusts the focus independently of the official stage; this estimate
+does not prove the driver's intent. Race focus also checks repeated
+front/rear wear-rate imbalance. No fabricated qualifying/race simulation
+or prescribed fuel load. Confirmed weekend identity allows bounded
+in-memory notes from earlier practice stages; a recurrence must be
+independently measured again before mentioning it. This cache is not
+persisted after application restart and cannot establish equal car
+revision or transferable setup effectiveness. A new profile/weekend
+invalidates it; rewind invalidates notes from the affected session.
+
+C — next: automatic recognition and conservative before/after evaluation
+of the actual setup change, with measured uncertainty and no causal
+claims from unmatched conditions. Archive A/B remains optional.
+
+D — next: local language model (RTX 4060 8 GB target) grounded in verified
+facts, off the UDP/UI thread, no paid API requirement. The deterministic
+engine must continue to run if inference is unavailable.
+
+E — LIVE-first interface, synthetic/playback regression and one
+consolidated Windows/PS5 QA. No release/publication without owner approval.
+Previous evidence and archive implementation details below are retained
+for the optional retrospective workflow. Launcher and Ruslan unchanged.
 
 ## A1 implementation
 

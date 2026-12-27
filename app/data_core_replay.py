@@ -11,7 +11,7 @@ import struct
 from live_protocol_090 import decode_packet
 from replay_stream_090 import ReplayTimelineError090
 from setup_telemetry import SetupSnapshot, decode_setup
-from verified_facts import VerifiedFact, from_replay_observation
+from verified_facts import VerifiedFact, from_replay_observation, from_live_raw_observation
 from setup_traffic import decode_lap_slots, decode_roster_count
 
 MAX_BATCH = 256
@@ -86,37 +86,44 @@ def read_clean_measurements(cursor, index, *, recording_id, session_uid,
             raise ReplayTimelineError090("Measurement owner or source mismatch")
         channels = (None if fact_channels_by_packet is None else
                     fact_channels_by_packet.get(r.packet_id, ()))
-        decoded = decode_packet(p) if channels is None or channels or r.packet_id in (1,4,5) else None
-        values = decoded[3] if decoded is not None else {}
-        facts = from_replay_observation(
-            values, session_key=session_uid, profile_key=cursor.profile_id,
-            game_seconds=r.game_seconds, recording_id=recording_id,
-            sequence=r.sequence, channels=channels)
-        setup = decode_setup(p) if r.packet_id == 5 else None
-        # Session identity and track length must come from this exact retained
-        # packet; absence is not inherited across a chronology seam.
-        context = values.get("weekend") if r.packet_id == 1 else None
-        context_key = (tuple(context.get(k) for k in (
-            "packet_format", "game_build", "formula", "game_mode", "rule_set",
-            "equal_car", "season_link", "weekend_link", "session_link",
-            "session_type", "circuit_id", "spectating", "network_game"))
-            if isinstance(context, dict) else None)
-        length = struct.unpack_from("<H", p, 33)[0] if context_key is not None else None
-        if length is not None and not 1000 <= length <= 30000:
-            length = None
-        environment = ((values.get("track"), values.get("air"),
-                        context.get("steering_assist"), context.get("braking_assist"))
-                       if isinstance(context, dict) else None)
-        result.append(CleanMeasurement(
-            recording_id, cursor.profile_id, session_uid, player_index,
-            r.sequence, r.packet_id, struct.unpack_from("<I", p, 19)[0],
-            r.capture_seconds, r.game_seconds,
-            previous is not None and r.sequence != previous + 1,
-            facts, setup, context_key, length, environment, values.get("player_team"),
-            decode_lap_slots(p) if r.packet_id == 2 else None,
-            decode_roster_count(p) if r.packet_id == 4 else None))
+        result.append(project_owned_packet(p,recording_id=recording_id,
+            profile_id=cursor.profile_id,session_uid=session_uid,player_index=player_index,
+            sequence=r.sequence,capture_seconds=r.capture_seconds,game_seconds=r.game_seconds,
+            break_before=previous is not None and r.sequence!=previous+1,channels=channels))
         previous = r.sequence
     cursor._authorized()
     return tuple(result)
 
 
+
+
+def project_owned_packet(packet, *, recording_id, profile_id, session_uid, player_index,
+                         sequence,capture_seconds,game_seconds,break_before=False,
+                         channels=None,source="REPLAY"):
+    """Common checked projection; LIVE_RAW is explicitly not archive evidence."""
+    if (source not in ("REPLAY","LIVE_RAW") or len(packet)<29
+            or packet[7:15].hex()!=session_uid or packet[27]!=player_index
+            or not math.isfinite(game_seconds) or game_seconds<0
+            or struct.unpack_from("<f",packet,15)[0]!=game_seconds):
+        raise ValueError("Packet projection owner mismatch")
+    kind=packet[6]
+    decoded=decode_packet(packet) if channels is None or channels or kind in (1,4,5) else None
+    values=decoded[3] if decoded is not None else {}
+    project=from_replay_observation if source=="REPLAY" else from_live_raw_observation
+    facts=project(values,session_key=session_uid,profile_key=profile_id,
+                  game_seconds=game_seconds,recording_id=recording_id,sequence=sequence,channels=channels)
+    setup=decode_setup(packet) if kind==5 else None
+    context=values.get("weekend") if kind==1 else None
+    context_key=(tuple(context.get(k) for k in (
+        "packet_format","game_build","formula","game_mode","rule_set","equal_car",
+        "season_link","weekend_link","session_link","session_type","circuit_id","spectating","network_game"))
+        if isinstance(context,dict) else None)
+    length=struct.unpack_from("<H",packet,33)[0] if context_key is not None else None
+    if length is not None and not 1000<=length<=30000:
+        length=None
+    environment=((values.get("track"),values.get("air"),context.get("steering_assist"),
+                  context.get("braking_assist")) if isinstance(context,dict) else None)
+    return CleanMeasurement(recording_id,profile_id,session_uid,player_index,sequence,kind,
+        struct.unpack_from("<I",packet,19)[0],capture_seconds,game_seconds,break_before,
+        facts,setup,context_key,length,environment,values.get("player_team"),
+        decode_lap_slots(packet) if kind==2 else None,decode_roster_count(packet) if kind==4 else None)

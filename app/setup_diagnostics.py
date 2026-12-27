@@ -262,13 +262,13 @@ LIMITATIONS=("Шаг, доступность регулировки и Parc Ferm
     "Причина и эффект изменения сетапа требуют контролируемого A/B; не инструкция к изменению.")
 
 
-def diagnose_run(laps, *, local_traffic=False):
+def diagnose_run(laps, *, local_traffic=False, live_observation=False):
     """Require same owner, setup, conditions and >=3 consecutive usable laps.
 
     For each symptom use same bin and code, support from distinct laps.
     All candidates must persist on at least 3 laps; no exact values or actions.
     """
-    clean=matched_run(laps,local_traffic=local_traffic)
+    clean=matched_run(laps,local_traffic=local_traffic,live_observation=live_observation)
     if not clean:
         return DiagnosticReport("insufficient_comparable_laps",(),LIMITATIONS)
     # Restrict repeated evidence to supported dry sessions: no calibrating dry

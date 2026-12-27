@@ -68,7 +68,7 @@ def analyze_recording(laps, *, profile_id, recording_id):
     laps=tuple(laps)
     if len(laps)>256 or any(not isinstance(l,LapEvidence) for l in laps):
         raise ValueError("Invalid evidence collection")
-    if any(l.profile_id!=profile_id or l.recording_id!=recording_id for l in laps):
+    if any(l.source!="REPLAY" or l.profile_id!=profile_id or l.recording_id!=recording_id for l in laps):
         raise ValueError("Evidence belongs to another recording")
     if len({(l.session_uid,l.player_index) for l in laps})>1:
         raise ValueError("Mixed session evidence")

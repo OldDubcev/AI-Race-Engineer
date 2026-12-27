@@ -218,6 +218,7 @@ class LapEvidence:
     conditions: LapConditions | None = None
     traffic_bins: tuple = ()  # ordered (distance bin, context), independent of control sampling
     resources: LapResources | None = None
+    source: str = "REPLAY"
 
     @property
     def eligible(self):
@@ -231,12 +232,15 @@ class RunEvidenceCollector:
     Construct per authorized reader. A discontinuity drops the open lap;
     no completed lap or setup is synthesized at a seam or end of stream.
     """
-    def __init__(self, *, profile_id, recording_id, session_uid, player_index):
+    def __init__(self, *, profile_id, recording_id, session_uid, player_index, source="REPLAY"):
         if (not all(isinstance(x, str) and x.strip() for x in
                     (profile_id, recording_id, session_uid))
-                or type(player_index) is not int or not 0 <= player_index < 24):
+                or type(player_index) is not int or not 0 <= player_index < 24
+                or source not in ("REPLAY","LIVE_RAW")):
             raise ValueError("Invalid evidence owner")
         self.owner = (profile_id, recording_id, session_uid, player_index)
+        self.source=source
+        self.provenance="clean-raw" if source=="REPLAY" else "live-raw"
         self.previous = None
         self.cache = {}
         self.context = None
@@ -366,7 +370,7 @@ class RunEvidenceCollector:
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources))
+            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source))
 
     def feed(self, rows):
         for row in rows:
@@ -390,9 +394,9 @@ class RunEvidenceCollector:
             self.previous = (row.sequence, now)
             facts = {}
             for f in row.facts:
-                if (f.source != "REPLAY" or f.profile_key != self.owner[0]
+                if (f.source != self.source or f.profile_key != self.owner[0]
                         or f.session_key != self.owner[2] or f.observed_at != now
-                        or f.provenance != f"clean-raw:{self.owner[1]}:{row.sequence}"
+                        or f.provenance != f"{self.provenance}:{self.owner[1]}:{row.sequence}"
                         or not math.isfinite(f.value)):
                     self._reset()
                     raise ValueError("Unverified evidence fact")

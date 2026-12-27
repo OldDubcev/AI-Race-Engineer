@@ -336,6 +336,15 @@ class SetupLabHost:
             raise ValueError("Experiment unavailable")
         return self.experiments.delete(self.profile,key)
 
+    def live_setup_status(self):
+        if self.closed or not callable(self.live_provider):
+            return None
+        live=self.live_provider()
+        if live is None or live[3]:
+            return None
+        read=getattr(live[0],"latest_setup_status",None)
+        return read() if callable(read) else None
+
     def briefing_inputs(self):
         """Fresh real context + two verified bounded sources; no new scan."""
         if self.closed or not callable(self.live_provider):
@@ -521,6 +530,9 @@ class SetupLabScreen(tk.Frame):
         self.render()
 
     def _build_current(self):
+        self.live_advice=label(self.body,"Инженер · ожидание LIVE практики",color=ACCENT,
+                               size=11,bold=True,wraplength=900)
+        self.live_advice.pack(fill="x",pady=(0,8))
         self.current_title=label(self.body,"20 параметров · только просмотр",size=12,bold=True)
         self.current_title.pack(fill="x",pady=(0,8))
         self.cards=tk.Frame(self.body,bg=BG)
@@ -1124,7 +1136,20 @@ class SetupLabScreen(tk.Frame):
         self._render_schedule(v)
         if self.tab=="weekend":
             self._validate_briefing()
-        sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,
+        live_text=""
+        if self.tab=="current":
+            read=getattr(self.host,"live_setup_status",None)
+            live=read() if callable(read) else None
+            live_text="Инженер · ожидание свежих данных практики"
+            if live is not None:
+                live_text="Инженер · "+(live.program.label if live.program else "Сбор телеметрии")
+                if live.advice:
+                    live_text+="\n"+live.advice.text
+                else:
+                    live_text+="\nАнализируем текущий выезд."
+                if live.previous_notes:
+                    live_text+="\nПредыдущие практики: сохранены наблюдения ("+str(len(live.previous_notes))+")."
+        sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,live_text,
              status=="live" and time.monotonic()<m.highlight_until,
              v.stage if v else None,v.parc_status if v else None,
              v.key if v else None,v.next_session if v else None,
@@ -1138,6 +1163,7 @@ class SetupLabScreen(tk.Frame):
             "Нет свежего контекста · последние данные не являются текущими"))
         self.parc.configure(text="PARC FERMÉ  /  "+PARC.get(v.parc_status if v else "unknown",PARC["unknown"]))
         if self.tab=="current":
+            self.live_advice.configure(text=live_text)
             name=f"SETUP №{m.versions[-1].number}" if data else ""
             self.current_title.configure(text=(f"{name} · {len(data)} / 20 · "+
                 ("Текущие данные" if status=="live" else "Последний сетап · не LIVE")

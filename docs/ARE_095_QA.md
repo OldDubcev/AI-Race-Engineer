@@ -4,6 +4,28 @@
 
 Основной стенд: PS5 Pro, F1 25 (2026), Windows 11, i5-12400, RTX 4060 8 ГБ, 32 ГБ RAM. Не требуется полная гоночная дистанция.
 
+
+## LIVE-first acceptance (new direction; not yet release-ready)
+
+- Open LIVE RACE and drive normally, without opening an archive or clicking «Анализ».
+  The engineer must collect current practice evidence automatically.
+- FP1/FP2/FP3 and Sprint: confirm the displayed analytical focus. A sustained
+  measured long/high-fuel or short/low-fuel sequence may change that focus;
+  no rigid practice programme is required.
+- When repeated, locally clear symptoms occur, an observation may be spoken
+  on a straight or in the garage. Only a corroborated rear-wheel rotation
+  and subsequent throttle-lift sequence may invite a directional setup
+  trial. No numeric LIVE command or claim of causality.
+- Flashback, UDP loss, changed setup or stage must invalidate queued old
+  advice. Prior verified practice notes may inform newly measured
+  recurrence during the same identified weekend; the current-session
+  notes are discarded on rewind.
+- The automatic before/after effect and local AI are not complete yet;
+  final physical acceptance is deferred until these implementation blocks
+  are ready. Archive checks below are optional regression, not the intended
+  primary player workflow.
+
+
 ## Короткая практическая сессия
 
 На знакомой трассе оставить привычные помощники и режимы неизменными в обеих сериях A/B. Выбрать один параметр сетапа, два одинаковых комплекта шин, сравнимое топливо, сухая погода, чистая трасса. Прогрев/выезд не считаются чистыми кругами. Сделать минимум 3 последовательных валидных круга на A и минимум 3 на B (5 для оценки стабильности). Менять один параметр. Если есть повторяющийся симптом, можно вместо самостоятельного изменения сначала проверить диагностическую гипотезу на завершённой записи предыдущей практики, затем выполнить отдельный короткий тест. Завершить/сохранить практику обычным способом. Допустимо использовать ранее записанную сопоставимую практику того же профиля/уик-энда, если доступна копия. Нельзя считать отсутствие гипотезы ошибкой без доказанного повторяющегося симптома.

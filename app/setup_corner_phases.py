@@ -205,7 +205,7 @@ class RepeatedPhase:
     points: tuple[PhasePoint, ...]
 
 
-def matched_run(laps, *, min_laps=3, local_traffic=False):
+def matched_run(laps, *, min_laps=3, local_traffic=False, live_observation=False):
     """Select consecutive comparable measured laps within one stable setup run.
 
     Strict prefilter and same owner/session/configuration/conditions required.
@@ -219,8 +219,8 @@ def matched_run(laps, *, min_laps=3, local_traffic=False):
     if any(not isinstance(l,LapEvidence) for l in laps):
         raise TypeError("Measured laps required")
     from setup_traffic import TRAFFIC_EXCLUSIONS
-    clean=sorted((l for l in laps if l.eligible or
-        (local_traffic and set(l.exclusions)<=TRAFFIC_EXCLUSIONS)),key=lambda l:l.start_sequence)
+    clean=sorted((l for l in laps if l.source==("LIVE_RAW" if live_observation else "REPLAY")
+        and (l.eligible or (local_traffic and set(l.exclusions)<=TRAFFIC_EXCLUSIONS))),key=lambda l:l.start_sequence)
     if len(clean)<min_laps:
         return ()
     if any(a.end_sequence>b.start_sequence or a.lap>=b.lap for a,b in zip(clean,clean[1:])):
@@ -234,7 +234,7 @@ def matched_run(laps, *, min_laps=3, local_traffic=False):
            for l in clean):
         return ()
     # Provisional tight within-run bounds, not validated A/B matching.
-    for field,limit in (("fuel_start_kg",2.),("tyre_age_start",2.),("wear_start_percent",5.)):
+    for field,limit in (("fuel_start_kg",6. if live_observation else 2.),("tyre_age_start",2.),("wear_start_percent",5.)):
         vals=[getattr(l,field) for l in clean]
         if not all(_finite(v) for v in vals) or max(vals)-min(vals)>limit:
             return ()

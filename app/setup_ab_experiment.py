@@ -81,7 +81,7 @@ def _mad(values):
 
 def _measured(lap):
     c=lap.conditions
-    if (not lap.eligible or c is None or lap.context is None or len(lap.context)!=13
+    if (lap.source!="REPLAY" or not lap.eligible or c is None or lap.context is None or len(lap.context)!=13
             or any(lap.context[i] is None for i in (0,1,2,3,4,5,9,10,11,12))
             or lap.context[9] not in (1,2,3,4) or lap.context[11:]!=(0,0)
             or lap.weather not in (0,1,2) or lap.compound not in (16,17,18)
@@ -262,3 +262,4 @@ def recompute_owned(recipe, *, authorize, read_laps):
                     tuple(lookup[r] for r in recipe.variant))
     check()
     return result
+

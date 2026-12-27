@@ -14,6 +14,8 @@ from weekend_engineering import from_live_weekend
 from measured_race_status import measured_race_status
 from recording_sink_090 import RecordingSink090
 from replay import Archive
+from live_setup_advisor import LiveSetupWorker, practice_owner
+from setup_telemetry import configuration_id
 
 
 class ProductionLive090:
@@ -30,6 +32,7 @@ class ProductionLive090:
         self.completed_only=bool(completed_only)
         self.receiver=None
         self.sink=None
+        self.setup_worker=None
         self._closed=False
         self._started=False
 
@@ -58,9 +61,17 @@ class ProductionLive090:
             # packet has updated LiveAccumulator090. The deep-copy snapshot
             # is the same verified model used by visible LIVE screens.
             # Do not let the Tk thread access Archive or write SQLite.
+            self.setup_worker=LiveSetupWorker()
             def receive_and_record(packet, now):
-                return self.sink.accept(
-                    packet, now, snapshot=self.receiver.latest())
+                snapshot=self.receiver.latest()
+                accepted=self.sink.accept(packet,now,snapshot=snapshot)
+                if accepted:
+                    # The recorder preserves native events and stale RAW frames.
+                    # Only accumulator-accepted packets may become LIVE evidence.
+                    live_packet=packet if getattr(self.receiver,"last_packet_accepted",True) else b""
+                    self.setup_worker.offer(live_packet,now,practice_owner(snapshot,self.context.identity.profile_id),
+                        rewind_count=getattr(snapshot,"flashback_count",0))
+                return accepted
             self.receiver=self.receiver_factory(
                 host=self.host,port=self.port,
                 on_valid_packet=receive_and_record,
@@ -70,8 +81,12 @@ class ProductionLive090:
             # If shutdown cannot join a worker, never close its SQLite
             # connection concurrently; escalate to host fail-closed state.
             self._closed=True
-            if self.receiver is not None:
-                self.receiver.close()
+            try:
+                if self.receiver is not None:
+                    self.receiver.close()
+            finally:
+                if self.setup_worker is not None:
+                    self.setup_worker.close()
             if self.sink is not None:
                 self.sink.close()
             if self.completed_only:
@@ -132,6 +147,42 @@ class ProductionLive090:
         return from_live_weekend(self.receiver.latest(),
                                  profile_id=identity.profile_id)
 
+    def latest_setup_status(self, *, check_profile=True):
+        """Fresh practice advice from the bounded side worker, not Replay.
+        
+        Voice validates the service instance/generation without SQLite I/O;
+        UI checks active profile, as does every recorded incoming packet.
+        """
+        if (self._closed or self.receiver is None or self.setup_worker is None
+                or getattr(self.context,"_closed",False) or getattr(self.context,"_failed",False)
+                or self.error is not None):
+            return None
+        profile=self.context.identity.profile_id
+        if check_profile:
+            active=self.context.store.active()
+            if active is None or active.profile_id!=profile:
+                return None
+        snapshot=self.receiver.latest()
+        owner=practice_owner(snapshot,profile)
+        state=self.setup_worker.latest(time.monotonic(),owner)
+        if state is None:
+            return None
+        ctx=snapshot.data["weekend"]
+        if state.program is None or state.program.stage!=ctx["session_type"] or state.session_link!=ctx.get("session_link"):
+            return None
+        if state.advice is not None:
+            setup=snapshot.data.get("setup")
+            age=(snapshot.data_ages or {}).get("setup")
+            if (not isinstance(setup,dict) or type(age) not in (float,int) or not 0<=age<=2.
+                    or (snapshot.data_ages or {}).get("weekend",float("inf"))>1.):
+                return None
+            try:
+                if state.advice.setup_id!=configuration_id(setup):
+                    return None
+            except (ValueError,KeyError,TypeError):
+                return None
+        return state
+
     def latest_race_status(self):
         """Read-only measured fuel/ERS/lap status, using the same LIVE owner."""
         return measured_race_status(self.latest_facts())
@@ -149,6 +200,8 @@ class ProductionLive090:
         # If join fails, retain Archive and allow host to retry shutdown.
         if self.receiver is not None:
             self.receiver.close()
+        if self.setup_worker is not None:
+            self.setup_worker.close()
         if self.sink is not None:
             self.sink.close()
         self._closed=True
@@ -156,4 +209,5 @@ class ProductionLive090:
             self.context.set_recording_probe(None)
 
     close=stop
+
 

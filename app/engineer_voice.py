@@ -271,9 +271,9 @@ class LocalRadioVoice:
             self._queue = deque(e for e in self._queue if self._valid(e, now))
             # Only one short-lived setup instruction may wait or speak.
             # No ungated SETUP_TRIAL can pass through generic voice submission.
-            if entry.code == "SETUP_TRIAL":
-                if not callable(validator) or any(e.code=="SETUP_TRIAL" for e in self._queue) or (
-                        self._active_entry is not None and self._active_entry.code=="SETUP_TRIAL"):
+            if entry.code in ("SETUP_TRIAL","SETUP_CHECK"):
+                if not callable(validator) or any(e.code in ("SETUP_TRIAL","SETUP_CHECK") for e in self._queue) or (
+                        self._active_entry is not None and self._active_entry.code in ("SETUP_TRIAL","SETUP_CHECK")):
                     return False
                 self._setup_validators={identity:validator}
             if not self._valid(entry, now):
@@ -306,20 +306,28 @@ class LocalRadioVoice:
     def _valid(self, entry, now, *, active=False):
         if entry.code == "VOICE_TEST":
             return True
-        if entry.code == "SETUP_TRIAL":
+        if entry.code in ("SETUP_TRIAL","SETUP_CHECK"):
             guard=self._setup_validators.get((entry.profile_key,entry.session_key,entry.sequence))
             try:
                 if not callable(guard) or guard() is not True:
                     return False
             except Exception:
                 return False
-        if now - entry.created_at > (5 if entry.priority == 1 else 3):
+        if now - entry.created_at > (5 if entry.priority == 1 or entry.code=="SETUP_CHECK" else 3):
             return False
         if self._values is None:
-            return True
+            return entry.code!="SETUP_CHECK"
         v = self._values
         if not v:
             return False
+        if entry.code=="SETUP_CHECK":
+            if v.get("session_type_id") not in (1,2,3,4) or v.get("safety_car")!=0:
+                return False
+            if not active and not (v.get("speed")==0 and v.get("driver_status")==0):
+                if (v.get("pit_status")!=0 or v.get("driver_status") not in (1,4)
+                        or v.get("speed",0)<80 or abs(v.get("steer",1))>.08
+                        or v.get("brake",1)>.10 or v.get("throttle",0)<.35):
+                    return False
         from engineer_conversation import RACE_ONLY, race_context_confirmed
         if entry.code in RACE_ONLY and not race_context_confirmed(v):
             return False
@@ -421,7 +429,7 @@ class LocalRadioVoice:
 
     def _speak_sapi(self, text):
         with self._condition:
-            if (self._active_entry is not None and self._active_entry.code=="SETUP_TRIAL"
+            if (self._active_entry is not None and self._active_entry.code in ("SETUP_TRIAL","SETUP_CHECK")
                     and not self._valid(self._active_entry,self._clock())):
                 return
         env = dict(os.environ, ARE_RADIO_TEXT=text)
