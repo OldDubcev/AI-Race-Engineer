@@ -2,6 +2,15 @@ name: Launcher 1.8.3 — signed Windows candidate (NO release)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/launcher-183-signed-candidate.yml'
+      - '.github/workflows/publish-launcher-183.yml'
+      - 'client/launcher_host.py'
+      - 'client/launcher_binary_update.py'
+      - 'tests/test_183_launcher_retention_ui.py'
+      - 'ci/build_windows_launcher_183.py'
 
 permissions:
   contents: read
@@ -203,6 +212,6 @@ jobs:
           python ci/verify_launcher_183_signed_candidate.py --archive $archive --manifest $manifest --destination $dest
           if ($LASTEXITCODE -ne 0) { throw 'Signed Launcher 1.8.3 candidate verification failed' }
 
-# Main-branch-only signed candidate on workflow change or manual dispatch.
+# Main-branch-only signed candidate on relevant changes or manual dispatch.
 # NO GitHub Release publish job; NO automatic upload of candidate as stable.
 # Stable publication requires separate owner approval.
