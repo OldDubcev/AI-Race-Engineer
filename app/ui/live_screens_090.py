@@ -332,13 +332,11 @@ class LiveScreens090:
             screen=LiveEngineerScreen(
                 parent, on_voice_change=self._change_voice,
                 on_voice_test=self._test_radio_voice,
-                on_ai_change=self._change_local_ai if (not self.simulation and
-                    callable(getattr(self.service,"set_local_ai_enabled",None))) else None)
+                on_ai_change=self._change_local_ai if not self.simulation else None)
             screen.set_voice(self._voice_enabled)
             screen.set_voice_backend(self._voice.backend)
             read_ai=getattr(self.service,"local_ai_status",None)
-            if callable(read_ai):
-                screen.set_local_ai_status(read_ai())
+            screen.set_local_ai_status(read_ai() if callable(read_ai) else None)
             self._engineer_views.append(screen)
             return screen
         def race(parent):
@@ -414,10 +412,10 @@ class LiveScreens090:
             return
         state=read()
         if not safe_radio_window(state,facts,now):
-            return
+            return state
         advice=state.advice
         if advice.key in self._setup_announced:
-            return
+            return state
 
         def valid():
             # Queued speech expires on connection/stage/setup/rewind changes.
@@ -434,6 +432,7 @@ class LiveScreens090:
             if callable(capture):
                 capture(entry)
             self._voice.submit(entry,validator=valid)
+        return state
 
     def start(self):
         if self._closed:
@@ -468,13 +467,14 @@ class LiveScreens090:
             published=self._radio.update(
                 facts, now=now, context_state=context_state, simulation=self.simulation)
             self._voice.refresh(facts)
+            practice_state=None
             if not self.simulation:
                 capture_radio = getattr(self.service, "capture_radio", None)
                 for entry in published:
                     if callable(capture_radio):
                         capture_radio(entry)
                     self._voice.submit(entry)
-                self._maybe_setup_check(now,facts)
+                practice_state=self._maybe_setup_check(now,facts)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
                     self._engineer_views.remove(view)
@@ -485,10 +485,13 @@ class LiveScreens090:
                     view.set_voice_backend(self._voice.backend)
                     view.set_voice_error(self._voice.error)
                     view.set_component_status(self._voice.component_status)
+                    set_practice=getattr(view,"set_practice_status",None)
+                    if callable(set_practice):
+                        set_practice(practice_state)
                     read_ai=getattr(self.service,"local_ai_status",None)
                     set_ai=getattr(view,"set_local_ai_status",None)
-                    if callable(read_ai) and callable(set_ai):
-                        set_ai(read_ai())
+                    if callable(set_ai):
+                        set_ai(read_ai() if callable(read_ai) else None)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)
@@ -502,6 +505,9 @@ class LiveScreens090:
                 if view.winfo_exists():
                     view.render_engineer(tuple(self._radio.entries), live=False,
                                          simulation=self.simulation)
+                    set_practice=getattr(view,"set_practice_status",None)
+                    if callable(set_practice):
+                        set_practice(None)
             for view in self._widgets[:]:
                 if view.winfo_exists():
                     view.render({"source":"unavailable"},simulated=self.simulation)

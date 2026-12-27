@@ -22,7 +22,7 @@ from setup_intelligence import analyze_recording, compare_stints, diagnosis_text
 from setup_qualifying_briefing import build_briefing
 from weekend_engineering import from_live_weekend
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
-                             format_value, format_session_time, changes, stage_labels)
+                             format_value, format_session_time, changes, stage_labels, practice_display)
 from ui.design_system import PALETTE
 from ui.replay_access_guard_090 import ReplayAccessGuard
 from ui.section_registry_090 import Section090
@@ -490,6 +490,8 @@ class SetupLabScreen(tk.Frame):
         self.parc.configure(wraplength=max(180,event.width-28))
         if self.tab=="current":
             self._layout_groups(event.width)
+        if self.tab in ("current","weekend"):
+            self._wrap_live_card(event.width)
         self.canvas.itemconfigure(self.window,state="normal")
 
     def _layout_groups(self,width):
@@ -524,15 +526,31 @@ class SetupLabScreen(tk.Frame):
         elif tab=="history":
             self._build_history()
         else:
+            self._build_live_card()
             self.weekend_text=label(self.body,"",wraplength=640,size=11)
             self.weekend_text.pack(fill="x",padx=4,pady=8)
             self._build_briefing()
         self.render()
 
+    def _build_live_card(self):
+        card=tk.Frame(self.body,bg=SURFACE,padx=14,pady=10,
+                      highlightthickness=1,highlightbackground=PALETTE["divider"])
+        card.pack(fill="x",pady=(0,10))
+        self.live_focus=label(card,"Инженер · ожидание практики",color=ACCENT,
+                              bg=SURFACE,bold=True,size=12)
+        self.live_focus.pack(fill="x")
+        self.live_progress=label(card,color=MUTED,bg=SURFACE,size=10)
+        self.live_progress.pack(fill="x",pady=(4,0))
+        self.live_advice=label(card,bg=SURFACE,size=11)
+        self.live_advice.pack(fill="x",pady=(6,0))
+        self._wrap_live_card(self.canvas.winfo_width())
+
+    def _wrap_live_card(self,width):
+        for w in (self.live_focus,self.live_progress,self.live_advice):
+            w.configure(wraplength=max(180,width-36))
+
     def _build_current(self):
-        self.live_advice=label(self.body,"Инженер · ожидание LIVE практики",color=ACCENT,
-                               size=11,bold=True,wraplength=900)
-        self.live_advice.pack(fill="x",pady=(0,8))
+        self._build_live_card()
         self.current_title=label(self.body,"20 параметров · только просмотр",size=12,bold=True)
         self.current_title.pack(fill="x",pady=(0,8))
         self.cards=tk.Frame(self.body,bg=BG)
@@ -563,20 +581,6 @@ class SetupLabScreen(tk.Frame):
         self.live_history=tk.Frame(self.body,bg=BG)
         self._live_history_signature=None
         self.live_history.pack(fill="x",pady=(5,12))
-        label(self.body,"Зарегистрированные записи текущего профиля",bold=True,size=12).pack(fill="x")
-        tools=tk.Frame(self.body,bg=BG)
-        tools.pack(fill="x",pady=6)
-        self.records_box=ttk.Combobox(tools,state="readonly",width=24)
-        self.records_box.pack(side="left",fill="x",expand=True)
-        button(tools,"Обновить",self._refresh_records).pack(side="left",padx=4)
-        self.load_button=button(tools,"Загрузить историю сетапов",self._load_selected)
-        self.load_button.pack(side="left")
-        self.analyze_button=button(tools,"Анализ инженера",self._analyze_selected)
-        self.analyze_button.pack(side="left",padx=(4,0))
-        self.records_box.bind("<<ComboboxSelected>>",lambda e:self._render_analysis())
-        self.history_status=label(self.body,"",color=MUTED,wraplength=640)
-        self.history_status.pack(fill="x",pady=5)
-        self._build_intelligence()
         label(self.body,"Сравнение сетапов · только значения",size=11,bold=True).pack(fill="x",pady=(7,4))
         self.left=ttk.Combobox(self.body,state="readonly")
         self.right=ttk.Combobox(self.body,state="readonly")
@@ -587,8 +591,39 @@ class SetupLabScreen(tk.Frame):
         self.compare.pack(fill="x",pady=6)
         self.diff_rows=tk.Frame(self.body,bg=BG)
         self.diff_rows.pack(fill="x",pady=(0,8))
-        self._refresh_records()
+        self.archive_open=False
+        self.archive_initialized=False
+        self.archive_toggle=button(self.body,"Архивный анализ и эксперименты  ▸",self._toggle_archive)
+        self.archive_toggle.pack(fill="x",pady=(8,6))
+        self.archive_panel=tk.Frame(self.body,bg=BG)
+        label(self.archive_panel,"Зарегистрированные записи текущего профиля",bold=True,size=12).pack(fill="x")
+        tools=tk.Frame(self.archive_panel,bg=BG)
+        tools.pack(fill="x",pady=6)
+        self.records_box=ttk.Combobox(tools,state="readonly",width=24)
+        self.records_box.pack(side="left",fill="x",expand=True)
+        button(tools,"Обновить",self._refresh_records).pack(side="left",padx=4)
+        self.load_button=button(tools,"История",self._load_selected)
+        self.load_button.pack(side="left")
+        self.analyze_button=button(tools,"Анализ инженера",self._analyze_selected)
+        self.analyze_button.pack(side="left",padx=(4,0))
+        self.records_box.bind("<<ComboboxSelected>>",lambda e:self._render_analysis())
+        self.history_status=label(self.archive_panel,"",color=MUTED,wraplength=640)
+        self.history_status.pack(fill="x",pady=5)
+        self._build_intelligence(self.archive_panel)
         self._refresh_options()
+
+    def _toggle_archive(self):
+        self.archive_open=not self.archive_open
+        if self.archive_open:
+            self.archive_toggle.configure(text="Архивный анализ и эксперименты  ▾")
+            self.archive_panel.pack(fill="x")
+            if not self.archive_initialized:
+                self.archive_initialized=True
+                self._refresh_records()
+            self.render()
+        else:
+            self.archive_toggle.configure(text="Архивный анализ и эксперименты  ▸")
+            self.archive_panel.pack_forget()
 
     def clear_history(self):
         self.record_rows=()
@@ -603,6 +638,11 @@ class SetupLabScreen(tk.Frame):
             for child in self.live_history.winfo_children():
                 child.destroy()
             self._live_history_signature=None
+            self.archive_initialized=False
+            if self.archive_open:
+                self.archive_open=False
+                self.archive_panel.pack_forget()
+                self.archive_toggle.configure(text="Архивный анализ и эксперименты  ▸")
             self._clear_intelligence()
         elif self.tab=="weekend" and hasattr(self,"briefing_box"):
             self._refresh_briefing_options()
@@ -628,8 +668,8 @@ class SetupLabScreen(tk.Frame):
         if 0<=i<len(self.record_rows):
             self.host.load(self.record_rows[i])
 
-    def _build_intelligence(self):
-        card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
+    def _build_intelligence(self,parent):
+        card=tk.Frame(parent,bg=SURFACE,padx=12,pady=10)
         card.pack(fill="x",pady=(4,12))
         label(card,"Диагностика инженера",bg=SURFACE,bold=True,size=12).pack(fill="x")
         self.analysis_summary=label(card,"Выберите запись и запустите анализ.",bg=SURFACE,color=MUTED,wraplength=640)
@@ -1043,8 +1083,8 @@ class SetupLabScreen(tk.Frame):
     def _build_briefing(self):
         card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
         card.pack(fill="x",pady=(4,12))
-        label(card,"Предквалификационный брифинг",bg=SURFACE,bold=True,size=12).pack(fill="x")
-        label(card,"Сначала проанализируйте записи практики во вкладке «История». Для A/B сохраните проверенный эксперимент.",
+        label(card,"Дополнительный брифинг по архиву",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        label(card,"Необязательный разбор сохранённых записей из «Истории». LIVE-рекомендации не требуют этого шага.",
               bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x",pady=4)
         self.briefing_box=ttk.Combobox(card,state="readonly")
         self.briefing_box.pack(fill="x",pady=3)
@@ -1136,21 +1176,12 @@ class SetupLabScreen(tk.Frame):
         self._render_schedule(v)
         if self.tab=="weekend":
             self._validate_briefing()
-        live_text=""
-        if self.tab=="current":
+        live_text=()
+        if self.tab in ("current","weekend"):
             read=getattr(self.host,"live_setup_status",None)
             live=read() if callable(read) else None
-            live_text="Инженер · ожидание свежих данных практики"
-            if live is not None:
-                live_text="Инженер · "+(live.program.label if live.program else "Сбор телеметрии")
-                if live.advice:
-                    live_text+="\n"+live.advice.text
-                elif live.effect is None:
-                    live_text+="\nАнализируем текущий выезд."
-                if live.effect is not None:
-                    live_text+="\n"+live.effect.summary
-                if live.previous_notes:
-                    live_text+="\nПредыдущие практики: сохранены наблюдения ("+str(len(live.previous_notes))+")."
+            live_text=practice_display(live,context_stage=v.context.get("session_type") if v else None,
+                                       simulation=m.simulation)
         sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,live_text,
              status=="live" and time.monotonic()<m.highlight_until,
              v.stage if v else None,v.parc_status if v else None,
@@ -1164,8 +1195,11 @@ class SetupLabScreen(tk.Frame):
         self.subtitle.configure(text=(f"{track} · {v.stage} · {source}" if v else
             "Нет свежего контекста · последние данные не являются текущими"))
         self.parc.configure(text="PARC FERMÉ  /  "+PARC.get(v.parc_status if v else "unknown",PARC["unknown"]))
+        if self.tab in ("current","weekend"):
+            for widget,text in zip((self.live_focus,self.live_progress,self.live_advice),live_text):
+                if widget.cget("text")!=text:
+                    widget.configure(text=text)
         if self.tab=="current":
-            self.live_advice.configure(text=live_text)
             name=f"SETUP №{m.versions[-1].number}" if data else ""
             self.current_title.configure(text=(f"{name} · {len(data)} / 20 · "+
                 ("Текущие данные" if status=="live" else "Последний сетап · не LIVE")
@@ -1192,11 +1226,12 @@ class SetupLabScreen(tk.Frame):
                     label(card,f"{name}  ·  {x.stage}  ·  {format_session_time(x.game_seconds)}",bg=SURFACE,color=ACCENT,bold=True).pack(fill="x")
                     desc="; ".join(f"{PARAMETERS[k][0]} {format_value(k,a)} → {format_value(k,b)}" for k,a,b in x.changed) or "Исходный сетап"
                     label(card,desc,bg=SURFACE,wraplength=600).pack(fill="x",pady=(3,0))
-            self.history_status.configure(text=self.host.message)
-            state="disabled" if self.host.future is not None or not self.record_rows else "normal"
-            self.load_button.configure(state=state)
-            self.analyze_button.configure(state=state)
-            self._render_analysis()
+            if self.archive_open:
+                self.history_status.configure(text=self.host.message)
+                state="disabled" if self.host.future is not None or not self.record_rows else "normal"
+                self.load_button.configure(state=state)
+                self.analyze_button.configure(state=state)
+                self._render_analysis()
             loaded=self.host.verified_loaded()
             sig=(tuple((r[0],id(h)) for r,h in loaded),m.owner,m.counter)
             if sig!=self.last_history_signature:

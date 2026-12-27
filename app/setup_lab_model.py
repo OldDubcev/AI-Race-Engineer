@@ -39,6 +39,44 @@ def changes(before, after):
                  if k in before and k in after and before[k]!=after[k])
 
 
+def practice_display(state, *, context_stage=None, simulation=False):
+    """Presentation from a fresh, already authorized LIVE worker snapshot.
+
+    Completed is the number of processed lap observations of this setup,
+    not the number of clean or comparable laps. A missing advice is not
+    evidence of a good setup. Never reuse old advice or imply permission.
+    """
+    if simulation:
+        return ("Симуляция · LIVE-анализ сетапа выключен", "", "")
+    if context_stage is not None and context_stage not in (1, 2, 3, 4):
+        return ("Инженер · аналитика сетапа только в практике",
+                "Радио текущей сессии — в LIVE ANALYTICS.", "")
+    if state is None:
+        return ("Инженер · ожидание свежих данных практики",
+                "Анализ начнётся автоматически с поступлением телеметрии.", "")
+    program = state.program
+    focus = "Инженер · " + (program.label if program else "Сбор телеметрии")
+    progress = f"Обработано кругов с текущим сетапом: {state.completed}."
+    if program and program.focus != program.nominal:
+        why = {"long_fuel": "по измеренному расходу и запасу топлива",
+               "low_fuel": "по измеренному малому запасу топлива"}.get(program.observed_run)
+        if why:
+            progress += " Фокус изменён " + why + "."
+    if state.previous_notes:
+        progress += " Есть наблюдения из предыдущих практик."
+    if state.advice:
+        advice = state.advice.text
+        if "local_ai_selection" in state.advice.evidence:
+            advice += " (Следующую проверку выбрал локальный ИИ.)"
+    elif state.effect is None:
+        advice = "Собираем данные. Сообщим, когда появится подтверждённое наблюдение."
+    else:
+        advice = ""
+    if state.effect is not None:
+        advice = "\n".join(x for x in (advice, state.effect.summary) if x)
+    return focus, progress, advice
+
+
 @dataclass(frozen=True)
 class ObservedSetup:
     number: int  # unique configuration number in this live timeline, not occurrence count

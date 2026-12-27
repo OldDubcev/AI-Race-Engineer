@@ -88,8 +88,18 @@ real-model response quality, GPU memory use and inference latency
 remain physical acceptance items; mocked local transport does not prove
 these properties.
 
-E — LIVE-first interface, synthetic/playback regression and one
-consolidated Windows/PS5 QA. No release/publication without owner approval.
+E — LIVE-first interface and consolidated Candidate acceptance.
+SETUP LAB's current and weekend views show practice focus, processed
+lap observations, active advice and automatic setup comparison, without
+an archive or an analysis button. LIVE ANALYTICS displays current practice
+progress separately from the chronological radio transcript. The archive
+workflow is an explicitly expandable additional section in History;
+live configuration comparison remains available above it. No new data
+writes or inference on the UI thread. Synthetic packet-based regressions
+exercise the automatic advice and effect workflow and radio dispatch
+without mounted views; the Windows Candidate workflow covers the frozen
+app, isolated profile root and pinned voice. Real Windows/PS5 + Ollama
+acceptance remains outstanding. No release/publication without owner approval.
 Previous evidence and archive implementation details below are retained
 for the optional retrospective workflow. Launcher and Ruslan unchanged.
 
