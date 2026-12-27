@@ -53,9 +53,40 @@ laps or 15 minutes. Flashback, telemetry discontinuity, hidden auxiliary
 setup changes, or owner change revoke pending comparisons. Archive A/B
 remains optional and still requires explicit conditions confirmation.
 
-D — next: local language model (RTX 4060 8 GB target) grounded in verified
-facts, off the UDP/UI thread, no paid API requirement. The deterministic
-engine must continue to run if inference is unavailable.
+D — implemented: optional local decision support via Ollama and
+[Qwen3 4B Instruct 2507](https://ollama.com/library/qwen3:4b-instruct)
+(Q4_K_M, approximately 2.5 GB model download). The expected model tag
+and manifest digest prefix are checked before inference. Only the
+loopback endpoint 127.0.0.1:11434 is used; no API key, remote provider,
+automatic download, or transmission of profile/recording IDs. The model
+selects an index from a bounded list of already evidence-checked
+observations or follow-up checks, including the current practice focus.
+No arbitrary generated radio, invented measurements, numeric setup
+instructions, safety decisions or gate overrides. Urgent radio and
+corroborated garage invitations bypass inference entirely.
+
+A single background worker warms the installed model in practice, uses
+a structured response, a 45-second request interval and at most two
+seconds of waiting for non-urgent advice; deterministic fallback
+continues on timeout, missing model/runtime, malformed output, or
+disable. Session/setup/rewind changes invalidate stale decisions.
+The runtime and model are optional, separately installed components,
+not bundled into the Candidate or launcher. LIVE ANALYTICS displays the
+actual runtime status and permits disabling local assistance for the
+current LIVE instance. Ollama can keep its model loaded for five minutes
+after a request; ARE does not close the external runtime.
+
+### Local model installation (optional, for final Windows QA)
+
+Install [Ollama for Windows](https://ollama.com/download/windows), then
+run `ollama pull qwen3:4b-instruct` once. Internet is required only to
+obtain the runtime/model; afterwards ARE uses the local service. For
+local-only Ollama operation set `OLLAMA_NO_CLOUD=1` in Windows user
+environment variables and restart Ollama. ARE never calls a cloud API.
+Target machine: RTX 4060 8 GB, i5-12400, 32 GB RAM. The installation,
+real-model response quality, GPU memory use and inference latency
+remain physical acceptance items; mocked local transport does not prove
+these properties.
 
 E — LIVE-first interface, synthetic/playback regression and one
 consolidated Windows/PS5 QA. No release/publication without owner approval.

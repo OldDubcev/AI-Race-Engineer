@@ -13,10 +13,12 @@ MUTED = PALETTE["muted"]
 
 
 class LiveEngineerScreen(tk.Frame):
-    def __init__(self, master, on_voice_change=None, on_voice_test=None):
+    def __init__(self, master, on_voice_change=None, on_voice_test=None, on_ai_change=None):
         super().__init__(master, bg=BG)
         self._on_voice_change = on_voice_change
         self._on_voice_test = on_voice_test
+        self._on_ai_change=on_ai_change
+        self._ai_enabled=False
         self._last_signature = None
         self._voice_enabled = True
         self._voice_backend = ""
@@ -38,6 +40,15 @@ class LiveEngineerScreen(tk.Frame):
                   command=self._test_voice).pack(side="right", padx=(0, 8))
         self.component_label = tk.Label(self, text="", bg=BG, fg=MUTED,
                                         font=("Segoe UI", 10), anchor="w", justify="left")
+        if callable(on_ai_change):
+            ai_bar=tk.Frame(self,bg=BG)
+            ai_bar.pack(fill="x",pady=(0,8))
+            self.ai_label=tk.Label(ai_bar,text="Локальный ИИ · ожидание практики",bg=BG,fg=MUTED,
+                                   anchor="w",font=("Segoe UI",10))
+            self.ai_label.pack(side="left",fill="x",expand=True)
+            self.ai_button=tk.Button(ai_bar,text="ИИ: авто",relief="flat",cursor="hand2",
+                fg=FG,bg=PALETTE["surface_raised"],padx=10,pady=4,command=self._toggle_ai)
+            self.ai_button.pack(side="right")
         viewport = tk.Frame(self, bg=BG)
         self._viewport = viewport
         viewport.pack(fill="both", expand=True)
@@ -51,6 +62,31 @@ class LiveEngineerScreen(tk.Frame):
         self._window = self.canvas.create_window((0, 0), anchor="nw", window=self.frame)
         self.frame.bind("<Configure>", self._resize)
         self.canvas.bind("<Configure>", self._width)
+
+    def _toggle_ai(self):
+        if callable(self._on_ai_change):
+            self._on_ai_change(not self._ai_enabled)
+
+    def set_local_ai_status(self,status):
+        if not hasattr(self,"ai_label"):
+            return
+        enabled,state,latency=status
+        self._ai_enabled=bool(enabled)
+        labels={"waiting":"ожидание практики","checking":"проверка компонента",
+                "loading":"загрузка Qwen3","ready":"Qwen3 4B · готов",
+                "runtime_missing":"Ollama не запущена · базовая аналитика",
+                "model_missing":"модель не установлена · базовая аналитика",
+                "model_mismatch":"неподдерживаемая версия модели · базовая аналитика",
+                "runtime_error":"недоступен · базовая аналитика",
+                "disabled":"выключен · базовая аналитика"}
+        text="Локальный ИИ · "+labels.get(state,"базовая аналитика")
+        if state=="ready" and latency is not None:
+            text+=f" · последний ответ {latency} мс"
+        if self.ai_label.cget("text")!=text:
+            self.ai_label.configure(text=text)
+        button="ИИ: авто" if enabled else "ИИ: выкл."
+        if self.ai_button.cget("text")!=button:
+            self.ai_button.configure(text=button)
 
     def _resize(self, _event=None):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))

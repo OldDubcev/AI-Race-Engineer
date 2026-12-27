@@ -331,9 +331,14 @@ class LiveScreens090:
         def engineer(parent):
             screen=LiveEngineerScreen(
                 parent, on_voice_change=self._change_voice,
-                on_voice_test=self._test_radio_voice)
+                on_voice_test=self._test_radio_voice,
+                on_ai_change=self._change_local_ai if (not self.simulation and
+                    callable(getattr(self.service,"set_local_ai_enabled",None))) else None)
             screen.set_voice(self._voice_enabled)
             screen.set_voice_backend(self._voice.backend)
+            read_ai=getattr(self.service,"local_ai_status",None)
+            if callable(read_ai):
+                screen.set_local_ai_status(read_ai())
             self._engineer_views.append(screen)
             return screen
         def race(parent):
@@ -350,6 +355,11 @@ class LiveScreens090:
         shell.register_screen("live_race",race)
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
         shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "live_analytics", engineer), position=1)
+
+    def _change_local_ai(self,enabled):
+        setter=getattr(self.service,"set_local_ai_enabled",None)
+        if callable(setter) and not self.simulation:
+            setter(enabled)
 
     def _change_voice(self, enabled):
         self._voice_enabled=bool(enabled)
@@ -475,6 +485,10 @@ class LiveScreens090:
                     view.set_voice_backend(self._voice.backend)
                     view.set_voice_error(self._voice.error)
                     view.set_component_status(self._voice.component_status)
+                    read_ai=getattr(self.service,"local_ai_status",None)
+                    set_ai=getattr(view,"set_local_ai_status",None)
+                    if callable(read_ai) and callable(set_ai):
+                        set_ai(read_ai())
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)

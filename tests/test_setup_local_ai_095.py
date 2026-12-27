@@ -1,0 +1,208 @@
+"""Deterministic local-AI contract, deadlines, isolation and real UDP projection."""
+from dataclasses import replace
+import json
+from pathlib import Path
+from threading import Event
+import sys
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+from local_engineer_ai import (MODEL, MODEL_DIGEST_PREFIX, OllamaBackend,
+                               Decision, LocalDecisionWorker, Selection, parse_choice)
+from live_setup_advisor import LiveSetupCore, LiveSetupWorker, decision_for
+from test_setup_live_advisor_095 import stream, OWNER
+from test_setup_recommendation_gate_095 import evidence
+from test_weekend_engineering import session
+from weekend_engineering import decode_weekend
+
+
+def until(fn,timeout=2):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        value=fn()
+        if value:
+            return value
+        time.sleep(.005)
+    return fn()
+
+
+def request(token=("private-profile","private-session",1)):
+    return Decision(token,{"stage":2,"focus":"race"},(
+        {"index":0,"code":"rear_wear","radio":"Проверим шины."},
+        {"index":1,"code":"steering_response","radio":"Проверим управляемость."}))
+
+
+class Backend:
+    def __init__(self,*,choice=1,available="installed",gate=None):
+        self.choice=choice
+        self.available=available
+        self.gate=gate
+        self.started=Event()
+        self.finished=Event()
+        self.requests=[]
+        self.warmed=0
+
+    def model_status(self):
+        return self.available
+
+    def warmup(self):
+        self.warmed+=1
+
+    def choose(self,decision):
+        self.requests.append(decision)
+        self.started.set()
+        if self.gate is not None:
+            self.gate.wait(2)
+        self.finished.set()
+        return self.choice
+
+
+class LocalAI095Tests(unittest.TestCase):
+    def ready(self,backend,**kw):
+        worker=LocalDecisionWorker(backend=backend,cooldown=0,**kw)
+        self.addCleanup(worker.close)
+        worker.prepare(OWNER)
+        self.assertTrue(until(lambda:worker.status[1]=="ready"))
+        return worker
+
+    def test_schema_cannot_add_unverified_radio_or_settings(self):
+        self.assertEqual(parse_choice('{"choice":1}',2),1)
+        for invalid in ('{"choice":true}','{"choice":2}','{"choice":-1}',
+                        '{"choice":1,"text":"change wing"}','{"choice":"1"}','[]','not json'):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                parse_choice(invalid,2)
+
+    def test_exact_model_and_local_http_contract(self):
+        backend=OllamaBackend()
+        tag={"name":MODEL,"digest":MODEL_DIGEST_PREFIX+"0"*52,"size":2500000000}
+        with patch.object(backend,"_request",return_value={"models":[tag]}) as req:
+            self.assertEqual(backend.model_status(),"installed")
+            req.assert_called_once_with("/api/tags",timeout=1.)
+        for bad in (dict(tag,digest="a"*64),dict(tag,size=100),dict(tag,name="qwen3:cloud")):
+            with patch.object(backend,"_request",return_value={"models":[bad]}):
+                self.assertIn(backend.model_status(),("model_mismatch","model_missing"))
+
+        response={"model":MODEL,"done":True,"done_reason":"stop",
+                  "message":{"role":"assistant","content":'{"choice":1}'}}
+        http=Mock()
+        http.getresponse.return_value.status=200
+        http.getresponse.return_value.read.return_value=json.dumps(response).encode()
+        with patch("local_engineer_ai.http.client.HTTPConnection",return_value=http) as connection:
+            self.assertEqual(backend.choose(request()),1)
+            connection.assert_called_once_with("127.0.0.1",11434,timeout=2.)
+            args,kwargs=http.request.call_args
+            self.assertEqual(args,("POST","/api/chat"))
+            payload=json.loads(kwargs["body"])
+            self.assertFalse(payload["stream"])
+            self.assertFalse(payload["think"])
+            self.assertEqual(payload["options"]["num_ctx"],2048)
+            self.assertEqual(payload["format"]["properties"]["choice"]["enum"],[0,1])
+            self.assertNotIn("private-profile",kwargs["body"].decode())
+            self.assertNotIn("private-session",kwargs["body"].decode())
+            http.close.assert_called_once()
+        with patch.object(backend,"_request",return_value=dict(response,model="other")):
+            with self.assertRaises(ValueError):
+                backend.choose(request())
+
+    def test_deadline_freezes_fallback_and_late_answer_never_replaces(self):
+        gate=Event()
+        backend=Backend(gate=gate)
+        worker=self.ready(backend,wait=.04)
+        self.addCleanup(gate.set)
+        d=request()
+        worker.offer(d)
+        self.assertTrue(backend.started.wait(1))
+        self.assertTrue(worker.resolve(d.token).pending)
+        self.assertTrue(until(lambda:not worker.resolve(d.token).pending))
+        self.assertEqual(worker.resolve(d.token),Selection())
+        gate.set()
+        self.assertTrue(backend.finished.wait(1))
+        time.sleep(.02)
+        self.assertEqual(worker.resolve(d.token),Selection())
+        worker.offer(d)
+        self.assertEqual(len(backend.requests),1)
+
+    def test_choice_owner_and_toggle_invalidation(self):
+        gate=Event()
+        backend=Backend(gate=gate)
+        worker=self.ready(backend,wait=.5)
+        self.addCleanup(gate.set)
+        d=request()
+        worker.offer(d)
+        self.assertTrue(backend.started.wait(1))
+        worker.prepare(OWNER[:3]+(2,))
+        gate.set()
+        self.assertTrue(backend.finished.wait(1))
+        self.assertEqual(worker.resolve(d.token),Selection())
+        worker.set_enabled(False)
+        self.assertEqual(worker.status[1],"disabled")
+        worker.offer(request(("new",)))
+        self.assertEqual(worker.resolve(("new",)),Selection())
+
+    def test_missing_or_wrong_model_uses_rules_without_wait(self):
+        for available in ("runtime_missing","model_missing","model_mismatch"):
+            backend=Backend(available=available)
+            worker=LocalDecisionWorker(backend=backend)
+            self.addCleanup(worker.close)
+            worker.prepare(OWNER)
+            self.assertTrue(until(lambda:worker.status[1]==available))
+            d=request()
+            worker.offer(d)
+            self.assertEqual(worker.resolve(d.token),Selection())
+            self.assertEqual(backend.requests,[])
+            self.assertEqual(backend.warmed,0)
+
+    def test_live_worker_selects_only_preverified_option(self):
+        ai=LocalDecisionWorker(backend=Backend(),cooldown=0,wait=.5)
+        worker=LiveSetupWorker(ai=ai)
+        self.addCleanup(worker.close)
+        base=time.monotonic()-30.5
+        raw=iter(stream())
+        p,t=next(raw)
+        worker.offer(p,base+t,OWNER)
+        self.assertTrue(until(lambda:ai.status[1]=="ready"))
+        for p,t in raw:
+            worker.offer(p,base+t,OWNER)
+        def selected():
+            state=worker.latest(time.monotonic(),OWNER)
+            return state if state and state.advice and "local_ai_selection" in state.advice.evidence else None
+        state=until(selected)
+        self.assertIsNotNone(state)
+        self.assertEqual(state.advice.text,state.options[1].text)
+        self.assertEqual(ai.backend.requests[0].context["stage"],1)
+        self.assertEqual(ai.backend.requests[0].context["focus"],"race")
+        worker.offer(b"",time.monotonic(),None)
+        self.assertIsNone(worker.latest(time.monotonic(),OWNER))
+        self.assertTrue(ai.backend.requests)
+
+    def test_garage_trial_and_weak_diagnostics_do_not_delegate_permission(self):
+        core=LiveSetupCore()
+        core.reset(OWNER)
+        core.context=decode_weekend(session(1))
+        laps=tuple(replace(l,source="LIVE_RAW",session_uid=OWNER[1],
+            recording_id=core.recording_id) for l in evidence().laps)
+        core.collector.laps=list(laps)
+        core.setup_id=laps[-1].setup_id
+        core.last_at=90.
+        core._completed_lap(90.)
+        self.assertEqual(core.advice.kind,"test")
+        self.assertEqual(core.state().options,())
+        self.assertIsNone(decision_for(core.state()))
+
+    def test_worker_shutdown_does_not_wait_for_local_model(self):
+        gate=Event()
+        backend=Backend(gate=gate)
+        worker=self.ready(backend,wait=.5)
+        self.addCleanup(gate.set)
+        worker.offer(request())
+        self.assertTrue(backend.started.wait(1))
+        start=time.monotonic()
+        worker.close()
+        self.assertLess(time.monotonic()-start,.5)
+        self.assertEqual(worker.resolve(request().token),Selection())
+
+
+if __name__=="__main__":
+    unittest.main()

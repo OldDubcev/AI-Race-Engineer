@@ -15,12 +15,13 @@ from measured_race_status import measured_race_status
 from recording_sink_090 import RecordingSink090
 from replay import Archive
 from live_setup_advisor import LiveSetupWorker, practice_owner
+from local_engineer_ai import LocalDecisionWorker
 from setup_telemetry import configuration_id
 
 
 class ProductionLive090:
     def __init__(self, *, context, receiver_factory=LiveTelemetryService090,
-                 host="0.0.0.0", port=20777, completed_only=False):
+                 host="0.0.0.0", port=20777, completed_only=False, ai_factory=None):
         if not callable(receiver_factory):
             raise TypeError("Receiver factory must be callable")
         if not callable(getattr(context, "is_recording", None)):
@@ -30,6 +31,12 @@ class ProductionLive090:
         self.host=host
         self.port=port
         self.completed_only=bool(completed_only)
+        # Preview/fake receivers stay offline by default; real production
+        # auto-detects an explicitly installed local model, never downloads.
+        self.ai_factory=(LocalDecisionWorker if ai_factory is None and
+                         receiver_factory is LiveTelemetryService090 else ai_factory)
+        if self.ai_factory is not None and not callable(self.ai_factory):
+            raise TypeError("Local AI factory must be callable")
         self.receiver=None
         self.sink=None
         self.setup_worker=None
@@ -61,7 +68,14 @@ class ProductionLive090:
             # packet has updated LiveAccumulator090. The deep-copy snapshot
             # is the same verified model used by visible LIVE screens.
             # Do not let the Tk thread access Archive or write SQLite.
-            self.setup_worker=LiveSetupWorker()
+            ai=None
+            if self.ai_factory is not None:
+                try:
+                    ai=self.ai_factory()
+                except (OSError,RuntimeError):
+                    # Optional local runtime must never prevent UDP from starting.
+                    pass
+            self.setup_worker=LiveSetupWorker(ai=ai)
             def receive_and_record(packet, now):
                 snapshot=self.receiver.latest()
                 accepted=self.sink.accept(packet,now,snapshot=snapshot)
@@ -146,6 +160,17 @@ class ProductionLive090:
             return None
         return from_live_weekend(self.receiver.latest(),
                                  profile_id=identity.profile_id)
+
+    def local_ai_status(self):
+        ai=self.setup_worker.ai if self.setup_worker is not None else None
+        return ai.status if ai is not None and not self._closed else (False,"disabled",None)
+
+    def set_local_ai_enabled(self,enabled):
+        ai=self.setup_worker.ai if self.setup_worker is not None else None
+        if self._closed or ai is None:
+            return False
+        ai.set_enabled(bool(enabled))
+        return True
 
     def latest_setup_status(self, *, check_profile=True):
         """Fresh practice advice from the bounded side worker, not Replay.

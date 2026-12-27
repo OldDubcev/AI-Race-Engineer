@@ -31,9 +31,21 @@
   observed configuration to the original one. Reverting to the original
   cancels the pending check. Flashback or connection interruption must
   not deliver an obsolete result.
-- Local AI is not complete yet; final physical acceptance is deferred
-  until remaining implementation blocks are ready. Archive checks below
-  are optional regression, not the intended primary player workflow.
+- Локальный ИИ: сначала проверить обычную практику без Ollama — инженер
+  продолжает работать, LIVE ANALYTICS показывает статус доступности.
+  Для отдельной проверки установить Ollama и модель по
+  [инструкции](ARE_095_INTELLIGENCE.md#local-model-installation-optional-for-final-windows-qa).
+  После запуска практики проверить статус готовности модели, обычное радио,
+  переключение авто/выкл. При наличии подходящего подтверждённого наблюдения
+  отметить, использован ли локальный выбор следующей проверки. Отсутствие
+  подходящего наблюдения — N/A, а не причина специально провоцировать ошибку.
+  Остановить Ollama: базовые подсказки должны остаться, без зависания; локальный
+  выбор не должен задерживать срочное радио. Проверить Flashback и смену
+  сетапа — устаревший ответ не должен попасть в эфир. Отдельно зафиксировать
+  фактическую нагрузку GPU/RAM и отзывчивость на Windows.
+- Финальная физическая приёмка после завершения оставшихся блоков.
+  Архивные проверки ниже — дополнительные регрессионные тесты, не основной
+  игровой сценарий.
 
 
 ## Короткая практическая сессия

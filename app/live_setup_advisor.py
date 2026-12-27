@@ -4,7 +4,7 @@ The worker has no socket, DB, Tk, voice, or game writes. A bounded queue
 never blocks the recorder. Evidence from LIVE_RAW cannot authorize archive
 A/B or an exact garage setting. A new generation invalidates old advice.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from queue import Queue, Empty, Full
 import struct
@@ -19,6 +19,7 @@ from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
 from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
 from live_setup_evaluation import LiveEvaluationTracker, LiveEffect
+from local_engineer_ai import Decision
 
 PACKETS=frozenset((0,1,2,4,5,6,7,10,13))
 MAX_PENDING=4096
@@ -40,6 +41,7 @@ class LiveSetupAdvice:
     support: tuple
     text: str
     evidence: tuple
+    detail: str = ""
 
     @property
     def key(self):
@@ -62,6 +64,7 @@ class LiveSetupStatus:
     session_link: int | None = None
     effect: LiveEffect | None = None
     setup_aux: tuple | None = None
+    options: tuple = ()
 
 
 def practice_owner(snapshot,profile_id):
@@ -104,6 +107,7 @@ class LiveSetupCore:
         self.setup_aux=None
         self.evaluation=LiveEvaluationTracker()
         self.advice=None
+        self.options=()
         self.lap=None
         self.completed=0
         self.traffic=UNKNOWN
@@ -165,12 +169,14 @@ class LiveSetupCore:
                 # Hidden setup changes invalidate the current comparison.
                 self.evaluation=LiveEvaluationTracker()
                 self.advice=None
+                self.options=()
             if observed!=self.setup_id:
                 if aux==self.setup_aux:
                     self.evaluation.change(self.setup_id,observed,self.collector.laps,
                                            self.lap,self.seq,now,self.advice)
                 self.setup_id=observed
                 self.advice=None
+                self.options=()
                 self.completed=0
                 self.program=practice_program(self.context)
             self.setup_aux=aux
@@ -194,6 +200,7 @@ class LiveSetupCore:
         if self.advice and (now-self.advice.created_at>PLAN_SECONDS
                  or self.lap is None or self.lap>self.advice.lap+PLAN_LAPS+1):
             self.advice=None
+            self.options=()
 
     def _completed_lap(self,now):
         lap=self.collector.laps[-1]
@@ -211,6 +218,13 @@ class LiveSetupCore:
                 f"effect:{outcome.change_sequence}",(),outcome.variant_laps,text,
                 ("live_setup_effect",outcome.status)+tuple(
                     f"lap:{n}@{a}-{b}" for n,a,b in outcome.source_ranges))
+            self.options=()
+            if outcome.status=="observed" and outcome.pace_status in ("observed_faster","observed_slower"):
+                followups=["На следующем выезде ещё раз проверим темп при тех же условиях."]
+                if outcome.wear_status in ("worse","mixed","better"):
+                    followups.append("В следующей серии проверим, сохраняется ли разница в износе.")
+                self.options=(self.advice,)+tuple(replace(self.advice,text=text+" "+f,
+                    detail=f) for f in followups)
             return
         if not complete_window or self.program is None:
             return
@@ -232,26 +246,60 @@ class LiveSetupCore:
             # Keep the invitation only while supported in the current window.
             if not any(d.code==self.advice.code and d.corroboration for d in report.diagnoses):
                 self.advice=None
-        if self.program.focus=="race" and not any(d.corroboration for d in report.diagnoses):
+        ordered=sorted(report.diagnoses,key=self.program.diagnosis_order)
+        strong=next((d for d in ordered if d.corroboration),None)
+        if strong is not None:
+            # Never ask a language model to decide whether an intervention is justified.
+            self.advice=self._diagnostic_advice(strong,window,now,strong=True)
+            self.options=()
+            return
+
+        if self.advice and self.advice.kind=="test":
+            return
+        choices=[]
+        if self.program.focus=="race":
             from setup_corner_phases import matched_run
             clean=matched_run(window,live_observation=True,local_traffic=True)
             resource=race_resource_observation(clean)
             if resource:
                 code,text=resource
-                self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,"observation",
+                choices.append(LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,"observation",
                     code,(),tuple(l.lap for l in clean),text,("live_raw_setup",code)+tuple(
-                    f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in clean))
-                return
-        if not report.diagnoses:
+                    f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in clean),
+                    "Repeated measured axle wear-rate imbalance on this stint."))
+        for d in ordered[:4]:
+            advice=self._diagnostic_advice(d,window,now)
+            if advice is not None:
+                choices.append(advice)
+        if not choices:
             return
-        ordered=sorted(report.diagnoses,key=self.program.diagnosis_order)
-        d=next((d for d in ordered if d.corroboration),None)
-        if d is not None:
+        self.advice=choices[0]
+        # One additional preverified driving check is available even if there
+        # is only a single weak symptom. It never requests a setup change.
+        followup=None
+        code=self.advice.code
+        if code=="steering_response":
+            followup="На следующем круге постарайся повторить траекторию и скорость входа."
+        elif code=="loaded_steering_reversal":
+            followup="На следующем круге проверь плавность руления в этой зоне."
+        elif code=="exit_throttle_lift" or code.startswith("rear_rotation_excess_"):
+            followup="На следующем круге попробуй плавнее открывать газ в этой зоне."
+        elif code=="brake_reapplication" or code.startswith("wheel_rotation_drop_"):
+            followup="Попробуй сохранить точку торможения и плавно отпускать педаль."
+        elif code=="vertical_load_change":
+            followup="На следующем круге проверь, повторяется ли это на той же траектории."
+        elif code.startswith("tyre_") or code in ("rear_wear","front_wear"):
+            followup="Сохрани стабильный темп на следующей серии, проверим шины."
+        if followup:
+            choices.append(replace(self.advice,text=self.advice.text+" "+followup,detail=followup))
+        self.options=tuple(choices[:6]) if len(choices)>1 else ()
+
+    def _diagnostic_advice(self,d,window,now,*,strong=False):
+        if strong:
             kind="test"
             text=("На разгоне повторяется раскрутка заднего колеса, следом сброс газа. "
                   "Когда будет удобно, вернись в боксы. Предлагаю проверить меньший дифференциал под газом.")
         else:
-            d=ordered[0]
             kind="observation"
             texts={"steering_response":"Повторяется рост угла руля без роста боковой нагрузки. Пока продолжай, проверим баланс на следующем выезде.",
                    "loaded_steering_reversal":"Повторяются коррекции рулём под нагрузкой. Пока продолжай, проверим стабильность.",
@@ -267,22 +315,21 @@ class LiveSetupCore:
             else:
                 text=texts.get(d.code)
             if not text:
-                return
-        if self.advice and self.advice.kind=="test" and kind!="test":
-            return  # weaker new observation cannot overwrite a still-current plan
+                return None
         support=tuple(sorted({e.lap for e in d.evidence}))
         region=(50*d.first_bin,50*(max((d.last_bin,*(e.bin_index for e in d.corroboration)))+1))
-        evidence=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
+        refs=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
             f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
         if d.corroboration:
-            evidence+=("exit_throttle_lift",)
+            refs+=("exit_throttle_lift",)
         if self.memory_ready:
             if any(n.setup_id==self.setup_id and n.code==d.code
                     and n.region_m[0]<region[1] and n.region_m[1]>region[0]
                     for n in self.memory.previous(self.owner[1],self.context)):
                 text+=" Это повторялось на прошлой практике."
             self.memory.remember(self.owner[1],self.context,self.setup_id,d.code,region,support)
-        self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,kind,d.code,region,support,text,evidence)
+        return LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,kind,d.code,region,support,text,refs,
+                               d.interpretation)
 
     def state(self):
         if self.owner is None or self.last_at is None:
@@ -290,11 +337,34 @@ class LiveSetupCore:
         return LiveSetupStatus(self.owner,self.setup_id,self.lap,self.completed,
             self.traffic,self.traffic_at,self.last_at,self.advice,self.program,
             self.memory.previous(self.owner[1],self.context) if self.memory_ready else (),
-            self.context.get("session_link"),self.evaluation.effect,self.setup_aux)
+            self.context.get("session_link"),self.evaluation.effect,self.setup_aux,
+            self.options if self.advice and self.options and self.options[0]==self.advice else ())
+
+
+def decision_for(state):
+    if (state is None or state.program is None or state.advice is None
+            or not 2<=len(state.options)<=6 or state.options[0]!=state.advice
+            or state.advice.kind=="test"):
+        return None
+    # These structures are internal, not user- or model-authored.
+    if any(a.owner!=state.owner or a.setup_id!=state.setup_id or a.kind!=state.advice.kind
+           or a.kind not in ("observation","result") or len(a.text)>400 for a in state.options):
+        return None
+    context=dict(stage=state.program.stage,focus=state.program.focus,
+                 observed_run=state.program.observed_run,previous_practice_notes=len(state.previous_notes))
+    if state.advice.kind=="result" and state.effect:
+        e=state.effect
+        context.update(pace=e.pace_status,delta_ms=e.delta_ms,wear=e.wear_status,
+                       local_counts=e.local_counts,changes=len(e.changes))
+    choices=tuple(dict(index=i,code=a.code,repeat_laps=len(a.support),region_m=a.region_m,
+                       observation=a.detail,radio=a.text) for i,a in enumerate(state.options))
+    a=state.advice
+    return Decision((a.owner,a.setup_id,a.lap,a.created_at,a.kind),context,choices)
 
 
 class LiveSetupWorker:
-    def __init__(self,*,capacity=MAX_PENDING):
+    def __init__(self,*,capacity=MAX_PENDING,ai=None):
+        self.ai=ai
         self._queue=Queue(maxsize=capacity)
         self._lock=Lock()
         self._stop=Event()
@@ -313,6 +383,8 @@ class LiveSetupWorker:
                 self._owner=owner
                 self._epoch+=1
                 self._latest=None
+                if self.ai is not None:
+                    self.ai.prepare(None)
             epoch=self._epoch
         if owner is None or len(packet)<29 or packet[6] not in PACKETS:
             return
@@ -326,12 +398,27 @@ class LiveSetupWorker:
                     self._epoch+=1
                     self._latest=None
                     self.error="Перегрузка анализа; сбор начат заново."
+                    if self.ai is not None:
+                        self.ai.prepare(None)
 
     def latest(self,now,owner):
         with self._lock:
             state=self._latest
-            return state if (owner is not None and owner==self._owner and state is not None
-                             and 0<=now-state.updated_at<=FRESH_SECONDS) else None
+            if (owner is None or owner!=self._owner or state is None
+                    or not 0<=now-state.updated_at<=FRESH_SECONDS):
+                return None
+            if self.ai is None:
+                return state
+            decision=decision_for(state)
+            if decision is None:
+                return state
+            selection=self.ai.resolve(decision.token)
+            if selection.pending:
+                return replace(state,advice=None)
+            if selection.assisted:
+                selected=state.options[selection.index]
+                return replace(state,advice=replace(selected,evidence=selected.evidence+("local_ai_selection",)))
+            return state
 
     def _loop(self):
         core=LiveSetupCore()
@@ -339,6 +426,8 @@ class LiveSetupWorker:
         last_owner=None
         last_rewind=0
         last_link=None
+        previous_decision=None
+        previous_advice=None
         while not self._stop.is_set():
             try:
                 token,packet,now,owner,rewind_count=self._queue.get(timeout=.1)
@@ -358,6 +447,8 @@ class LiveSetupWorker:
                     last_link=None
                 last_owner=owner
                 epoch=token
+                previous_decision=None
+                previous_advice=None
             try:
                 core.ingest(packet,now,owner)
                 state=core.state()
@@ -370,6 +461,19 @@ class LiveSetupWorker:
                 self.error="Анализ сброшен: неполная или несогласованная телеметрия."
             with self._lock:
                 if token==self._epoch:
+                    if self.ai is not None:
+                        # No prompt reconstruction on every telemetry packet.
+                        advice=state.advice if state is not None else None
+                        if self._latest is None or advice is not previous_advice:
+                            self.ai.prepare(owner)
+                            decision=decision_for(state)
+                            if decision is not None and decision.token!=previous_decision:
+                                self.ai.offer(decision)
+                                previous_decision=decision.token
+                            elif decision is None and previous_decision is not None:
+                                self.ai.cancel_decision()
+                                previous_decision=None
+                            previous_advice=advice
                     self._latest=state
 
     def close(self):
@@ -379,6 +483,8 @@ class LiveSetupWorker:
             self._latest=None
             self._owner=None
         self._thread.join(timeout=1.5)
+        if self.ai is not None:
+            self.ai.close()
 
 def safe_radio_window(state,facts,now):
     """Wait for garage or a straight, not braking/steering in traffic."""
