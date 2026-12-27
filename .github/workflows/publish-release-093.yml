@@ -1,10 +1,6 @@
 name: Publish ARE v0.9.3 signed intelligent radio release
 on:
-  # Main-only, workflow-file changes trigger signed QA, never publication.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/publish-release-093.yml'
+  # Historical immutable release: manual verification only by default.
   workflow_dispatch:
     inputs:
       publish:
@@ -99,6 +95,10 @@ jobs:
           Compress-Archive -Path 'out/windows-093-release/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
           $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Engineer-v0.9.3-Windows-portable.zip" "out/voice-pack-093/component" "out/voice-pack-093/samples"
       - uses: actions/upload-artifact@v6
         with:
           name: are-093-portable
@@ -137,6 +137,10 @@ jobs:
           ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
           ARE_RELEASE_093_STAGED: '1'
         run: python ci/build_release.py
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "out/AI-Race-Engineer.bundle.zip"
       - uses: actions/upload-artifact@v6
         with:
           name: are-093-signed-update
@@ -249,5 +253,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 ci/scan_delivery.py "out/release-093/AI-Race-Engineer.bundle.zip" "out/release-093/AI-Race-Engineer-v0.9.3-Windows-portable.zip" "out/voice-pack-093/component/ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip"
           gh release create v0.9.3 out/release-093/AI-Race-Engineer.bundle.zip out/release-093/are-release.json out/release-093/AI-Race-Engineer-v0.9.3-Windows-portable.zip out/release-093/AI-Race-Engineer-v0.9.3-Windows-portable.zip.sha256 out/voice-pack-093/component/ARE-Voice-Ruslan-v1.0.0-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'AI Race Engineer v0.9.3' --notes-file out/release-093/published-notes.md --draft
           gh release edit v0.9.3 --repo "$GITHUB_REPOSITORY" --draft=false

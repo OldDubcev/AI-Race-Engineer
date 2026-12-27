@@ -25,6 +25,10 @@ jobs:
           if ((Get-Item $exe).VersionInfo.FileVersion -ne '2.0.1.0') { throw 'Incorrect Launcher version' }
           $p = Start-Process -FilePath $exe -ArgumentList '--healthcheck' -PassThru
           if (-not $p.WaitForExit(40000) -or $p.ExitCode -ne 0) { throw 'Launcher healthcheck failed' }
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/windows-launcher-200/dist/AI Race Launcher"
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-201-frozen
@@ -52,6 +56,10 @@ jobs:
           python ci/sign_launcher_binary.py package/AI-Race-Launcher-v2.0.1-Windows.zip 2.0.1 docs/release-notes/launcher-v2.0.1.md
           cd package
           sha256sum AI-Race-Launcher-v2.0.1-Windows.zip > AI-Race-Launcher-v2.0.1-Windows.zip.sha256
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "package"
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-201-signed
@@ -94,4 +102,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/launcher-v2.0.1" --jq 'map(select(.ref == "refs/tags/launcher-v2.0.1")) | length')" = 0
           (cd package && sha256sum --check AI-Race-Launcher-v2.0.1-Windows.zip.sha256)
+          python3 ci/scan_delivery.py "package"
           gh release create launcher-v2.0.1 package/* --target "$GITHUB_SHA" --title 'AI Race Launcher v2.0.1' --notes-file docs/release-notes/launcher-v2.0.1.md --latest=false

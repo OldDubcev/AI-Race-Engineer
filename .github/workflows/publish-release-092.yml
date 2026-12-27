@@ -83,6 +83,10 @@ jobs:
           Compress-Archive -Path 'out/windows-092-release/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
           $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Engineer-v0.9.2-Windows-portable.zip"
       - uses: actions/upload-artifact@v6
         with:
           name: are-092-portable
@@ -106,6 +110,10 @@ jobs:
           ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
           ARE_RELEASE_092_STAGED: '1'
         run: python ci/build_release.py
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "out/AI-Race-Engineer.bundle.zip"
       - uses: actions/upload-artifact@v6
         with:
           name: are-092-signed-update
@@ -192,4 +200,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 ci/scan_delivery.py "out/release-092/AI-Race-Engineer.bundle.zip" "out/release-092/AI-Race-Engineer-v0.9.2-Windows-portable.zip"
           gh release create v0.9.2 out/release-092/AI-Race-Engineer.bundle.zip out/release-092/are-release.json out/release-092/AI-Race-Engineer-v0.9.2-Windows-portable.zip out/release-092/AI-Race-Engineer-v0.9.2-Windows-portable.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'AI Race Engineer v0.9.2' --notes-file docs/release-notes/v0.9.2.md

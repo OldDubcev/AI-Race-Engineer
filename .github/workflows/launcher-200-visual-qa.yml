@@ -13,6 +13,8 @@ on:
       - "client/launcher_v2_bridge.py"
       - "assets/launcher2/**"
       - ".github/workflows/launcher-200-visual-qa.yml"
+      - "ci/scan_delivery.py"
+      - "ci/scan_defender.ps1"
       - "tests/test_200_*.py"
       - "release/launcher-200.json"
   workflow_dispatch:
@@ -172,6 +174,10 @@ jobs:
           if ((Get-Content -LiteralPath $sentinel -Raw) -ne 'ARE-182-CI-FAKE-USER-DATA') {
             throw 'Launcher 2.0.0 changed synthetic user recording'
           }
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/windows-launcher-200/dist/AI Race Launcher"
       - name: Upload complete Launcher 2.0 unsigned Windows QA candidate
         if: success()
         uses: actions/upload-artifact@v4

@@ -33,6 +33,7 @@ RACE ANALYTICS (послегоночный брифинг, текстовый Q&
 - [Документация и история](docs/README.md) · [CHANGELOG](CHANGELOG.md) · [статус проекта](docs/PROJECT_STATUS.md).
 - [Открытые Issues](https://github.com/OldDubcev/AI-Race-Engineer/issues) · [политика разработки](docs/DEVELOPMENT_AND_RELEASE_POLICY.md).
 - Основной QA-ПК: Intel Core i5-12400, RTX 4060 8 ГБ VRAM, 32 ГБ RAM; HP ProBook 445 G7 / Ryzen 7 4700U / 16 ГБ — дополнительный стенд.
+- Перед выдачей Windows-сборок и публикацией релизов — обязательное [антивирусное сканирование в CI](docs/DEVELOPMENT_AND_RELEASE_POLICY.md#обязательный-антивирусный-контроль-поставок-28122026). Проверки Microsoft Defender/ClamAV блокируют доставку при угрозе, ошибке или отсутствии подтверждённого чистого результата.
 - Автотесты: `python -m unittest discover -s tests -v`; записанная гонка как LIVE: `python ci/replay_radio_093.py path/to/race.sqlite` (локально, без публикации личной телеметрии). [Радио QA](docs/radio-realism-093.md).
 
 Исторические срезы разработки, прежние команды QA, архитектурные решения и старые статусы из [README до ревизии](https://github.com/OldDubcev/AI-Race-Engineer/blob/1522235b507da39407058645ec8b9a43fd8a6450/README.md) сохранены в Git и в тематических документах. Не использовать их как инструкции для установки текущей версии.

@@ -1,0 +1,33 @@
+name: ARE · Delivery security contract
+on:
+  pull_request:
+    paths:
+      - 'ci/scan_delivery.py'
+      - 'ci/scan_defender.ps1'
+      - 'tests/test_delivery_security.py'
+      - '.github/workflows/delivery-security-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: delivery-security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  security-contract:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Fail-closed scanner and delivery workflow regression
+        run: python -m unittest discover -s tests -p 'test_delivery_security.py' -v
+      - name: Build harmless nested archive fixture
+        run: python -c "import io,zipfile; b=io.BytesIO(); z=zipfile.ZipFile(b,'w'); z.writestr('fixture.txt','ARE security scanner self-test'); z.close(); z=zipfile.ZipFile('delivery-security-fixture.zip','w'); z.writestr('nested.areupdate',b.getvalue()); z.close()"
+      - name: Run actual platform antivirus gate
+        run: python ci/scan_delivery.py delivery-security-fixture.zip

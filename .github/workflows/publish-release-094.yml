@@ -1,11 +1,6 @@
 name: Publish ARE v0.9.4 signed SETUP LAB Foundation
 on:
-  # One version-specific main merge authorized by the recorded owner acceptance.
-  # Re-dispatch is opt-in; the immutable release/tag can never be overwritten.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/publish-release-094.yml'
+  # Historical immutable release: manual verification only by default.
   workflow_dispatch:
     inputs:
       publish:
@@ -108,6 +103,10 @@ jobs:
           Compress-Archive -Path 'out/windows-094-release/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
           $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Engineer-v0.9.4-Windows-portable.zip"
       - uses: actions/upload-artifact@v6
         with:
           name: are-094-portable
@@ -135,6 +134,10 @@ jobs:
           ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
           ARE_RELEASE_094_STAGED: '1'
         run: python ci/build_release.py
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "out/AI-Race-Engineer.bundle.zip"
       - uses: actions/upload-artifact@v6
         with:
           name: are-094-signed-update
@@ -174,7 +177,7 @@ jobs:
 
   publish:
     needs: [verify, windows, sign, signed-install]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true
     runs-on: ubuntu-latest
     name: Publish once after all gates pass
     permissions:
@@ -231,5 +234,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 ci/scan_delivery.py "out/release-094/AI-Race-Engineer.bundle.zip" "out/release-094/AI-Race-Engineer-v0.9.4-Windows-portable.zip"
           gh release create v0.9.4 out/release-094/AI-Race-Engineer.bundle.zip out/release-094/are-release.json out/release-094/AI-Race-Engineer-v0.9.4-Windows-portable.zip out/release-094/AI-Race-Engineer-v0.9.4-Windows-portable.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'AI Race Engineer v0.9.4' --notes-file docs/release-notes/v0.9.4.md --draft
           gh release edit v0.9.4 --repo "$GITHUB_REPOSITORY" --draft=false --latest
