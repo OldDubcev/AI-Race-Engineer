@@ -32,9 +32,26 @@ persisted after application restart and cannot establish equal car
 revision or transferable setup effectiveness. A new profile/weekend
 invalidates it; rewind invalidates notes from the affected session.
 
-C — next: automatic recognition and conservative before/after evaluation
-of the actual setup change, with measured uncertainty and no causal
-claims from unmatched conditions. Archive A/B remains optional.
+C — implemented: automatic same-session setup follow-up. A recent
+three-lap baseline is retained when actual Car Setups values change; consecutive
+edits before the next measured stint form one candidate configuration.
+After three complete comparable new laps, compare paired lap times with
+the existing noise gate and measured tyre/fuel use. Multiple changed
+parameters are evaluated as a configuration, not as individually causal.
+Whole-lap pace requires confirmed clear traffic and close observed fuel,
+compound/age/wear, weather, track/air temperature, assists and car context.
+For the single recommended on-throttle differential decrease, separately
+check throttle-lift recurrence at the same measured exit points. Local
+traffic clearance, similar entry speed, controls and observed adjacent
+samples are mandatory; missing data is not improvement. This regional
+comparison permits normal bounded fuel/tyre differences and cannot certify
+whole-lap pace or wheel slip. It does not authorize a numeric setup step.
+One result is sent through the existing guarded radio; SETUP LAB also
+shows progress and evidence status. An unmatched series can be retried
+only on a new non-overlapping series, for at most eight completed variant
+laps or 15 minutes. Flashback, telemetry discontinuity, hidden auxiliary
+setup changes, or owner change revoke pending comparisons. Archive A/B
+remains optional and still requires explicit conditions confirmation.
 
 D — next: local language model (RTX 4060 8 GB target) grounded in verified
 facts, off the UDP/UI thread, no paid API requirement. The deterministic

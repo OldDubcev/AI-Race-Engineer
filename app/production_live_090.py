@@ -170,14 +170,19 @@ class ProductionLive090:
         ctx=snapshot.data["weekend"]
         if state.program is None or state.program.stage!=ctx["session_type"] or state.session_link!=ctx.get("session_link"):
             return None
-        if state.advice is not None:
+        if state.setup_id is not None:
             setup=snapshot.data.get("setup")
             age=(snapshot.data_ages or {}).get("setup")
             if (not isinstance(setup,dict) or type(age) not in (float,int) or not 0<=age<=2.
                     or (snapshot.data_ages or {}).get("weekend",float("inf"))>1.):
                 return None
             try:
-                if state.advice.setup_id!=configuration_id(setup):
+                if state.setup_id!=configuration_id(setup):
+                    return None
+                meta=snapshot.data.get("setup_metadata") or {}
+                if state.setup_aux!=(meta.get("engine_braking_percent"),meta.get("ballast")):
+                    return None
+                if state.advice is not None and state.advice.setup_id!=state.setup_id:
                     return None
             except (ValueError,KeyError,TypeError):
                 return None

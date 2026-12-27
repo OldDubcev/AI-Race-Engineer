@@ -20,10 +20,20 @@
   advice. Prior verified practice notes may inform newly measured
   recurrence during the same identified weekend; the current-session
   notes are discarded on rewind.
-- The automatic before/after effect and local AI are not complete yet;
-  final physical acceptance is deferred until these implementation blocks
-  are ready. Archive checks below are optional regression, not the intended
-  primary player workflow.
+- After at least three measured timed laps, make a single setup change
+  in the garage and drive normally. The current setup view should report
+  automatic checking; no button or manual selection. A new matched
+  three-lap series should produce one guarded result in the radio and
+  measured pace/wear status in SETUP LAB. A mismatched fuel/tyre series or
+  traffic cannot support a whole-lap conclusion; a locally observed
+  comparable acceleration can still support a regional finding.
+- Change a setting twice before leaving the garage: compare the final
+  observed configuration to the original one. Reverting to the original
+  cancels the pending check. Flashback or connection interruption must
+  not deliver an obsolete result.
+- Local AI is not complete yet; final physical acceptance is deferred
+  until remaining implementation blocks are ready. Archive checks below
+  are optional regression, not the intended primary player workflow.
 
 
 ## Короткая практическая сессия

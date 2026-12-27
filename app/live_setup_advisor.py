@@ -18,6 +18,7 @@ from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
 from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
+from live_setup_evaluation import LiveEvaluationTracker, LiveEffect
 
 PACKETS=frozenset((0,1,2,4,5,6,7,10,13))
 MAX_PENDING=4096
@@ -59,6 +60,8 @@ class LiveSetupStatus:
     program: object = None
     previous_notes: tuple = ()
     session_link: int | None = None
+    effect: LiveEffect | None = None
+    setup_aux: tuple | None = None
 
 
 def practice_owner(snapshot,profile_id):
@@ -98,6 +101,8 @@ class LiveSetupCore:
         self.last_at=None
         self.collector=None
         self.setup_id=None
+        self.setup_aux=None
+        self.evaluation=LiveEvaluationTracker()
         self.advice=None
         self.lap=None
         self.completed=0
@@ -155,11 +160,20 @@ class LiveSetupCore:
             source="LIVE_RAW")
         if row.packet_id==5:
             observed=configuration_id(row.setup.as_dict()) if row.setup is not None else None
+            aux=(row.setup.engine_braking_percent,row.setup.ballast) if row.setup is not None else None
+            if aux!=self.setup_aux and self.setup_id is not None:
+                # Hidden setup changes invalidate the current comparison.
+                self.evaluation=LiveEvaluationTracker()
+                self.advice=None
             if observed!=self.setup_id:
+                if aux==self.setup_aux:
+                    self.evaluation.change(self.setup_id,observed,self.collector.laps,
+                                           self.lap,self.seq,now,self.advice)
                 self.setup_id=observed
                 self.advice=None
                 self.completed=0
                 self.program=practice_program(self.context)
+            self.setup_aux=aux
         old_count=len(self.collector.laps)
         self.collector.feed((row,))
         if self.context and self.collector.team_id is not None:
@@ -176,6 +190,7 @@ class LiveSetupCore:
         if len(self.collector.laps)>old_count:
             self._completed_lap(now)
             del self.collector.laps[:-KEEP_LAPS]
+        self.evaluation.expire(now)
         if self.advice and (now-self.advice.created_at>PLAN_SECONDS
                  or self.lap is None or self.lap>self.advice.lap+PLAN_LAPS+1):
             self.advice=None
@@ -186,10 +201,26 @@ class LiveSetupCore:
             return
         self.completed+=1
         window=tuple(self.collector.laps[-3:])
-        if len(window)!=3 or any(l.setup_id!=self.setup_id for l in window):
+        complete_window=len(window)==3 and all(l.setup_id==self.setup_id for l in window)
+        if complete_window:
+            self.program=practice_program(self.context,window)
+        outcome=self.evaluation.advance(self.collector.laps,now)
+        if outcome and outcome.radio_text:
+            text=outcome.radio_text
+            self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,"result",
+                f"effect:{outcome.change_sequence}",(),outcome.variant_laps,text,
+                ("live_setup_effect",outcome.status)+tuple(
+                    f"lap:{n}@{a}-{b}" for n,a,b in outcome.source_ranges))
             return
-        self.program=practice_program(self.context,window)
-        if self.program is None:
+        if not complete_window or self.program is None:
+            return
+        if self.advice and self.advice.kind=="result":
+            # Give the completed evaluation a full delivery window.
+            if now-self.advice.created_at<=PLAN_SECONDS and lap.lap<=self.advice.lap+PLAN_LAPS:
+                return
+            self.advice=None
+        if self.evaluation.effect and self.evaluation.effect.status=="collecting":
+            # Don't request another change during the monitored trial.
             return
         # LIVE observations can span normal fuel burn and other regions with
         # traffic; this is NOT an A/B result or a numerical setup instruction.
@@ -259,7 +290,7 @@ class LiveSetupCore:
         return LiveSetupStatus(self.owner,self.setup_id,self.lap,self.completed,
             self.traffic,self.traffic_at,self.last_at,self.advice,self.program,
             self.memory.previous(self.owner[1],self.context) if self.memory_ready else (),
-            self.context.get("session_link"))
+            self.context.get("session_link"),self.evaluation.effect,self.setup_aux)
 
 
 class LiveSetupWorker:

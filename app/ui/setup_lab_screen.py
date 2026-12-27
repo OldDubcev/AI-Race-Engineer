@@ -1145,8 +1145,10 @@ class SetupLabScreen(tk.Frame):
                 live_text="Инженер · "+(live.program.label if live.program else "Сбор телеметрии")
                 if live.advice:
                     live_text+="\n"+live.advice.text
-                else:
+                elif live.effect is None:
                     live_text+="\nАнализируем текущий выезд."
+                if live.effect is not None:
+                    live_text+="\n"+live.effect.summary
                 if live.previous_notes:
                     live_text+="\nПредыдущие практики: сохранены наблюдения ("+str(len(live.previous_notes))+")."
         sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,live_text,

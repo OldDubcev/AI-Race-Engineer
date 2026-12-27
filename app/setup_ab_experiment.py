@@ -79,9 +79,11 @@ def _mad(values):
     return median(abs(v-center) for v in values)
 
 
-def _measured(lap):
+def _measured(lap, *, source="REPLAY", local_traffic=False):
+    from setup_traffic import TRAFFIC_EXCLUSIONS
     c=lap.conditions
-    if (lap.source!="REPLAY" or not lap.eligible or c is None or lap.context is None or len(lap.context)!=13
+    usable=lap.eligible or (local_traffic and set(lap.exclusions)<=TRAFFIC_EXCLUSIONS)
+    if (lap.source!=source or not usable or c is None or lap.context is None or len(lap.context)!=13
             or any(lap.context[i] is None for i in (0,1,2,3,4,5,9,10,11,12))
             or lap.context[9] not in (1,2,3,4) or lap.context[11:]!=(0,0)
             or lap.weather not in (0,1,2) or lap.compound not in (16,17,18)
@@ -110,13 +112,13 @@ def _measured(lap):
         return False
 
 
-def _trial(laps):
+def _trial(laps, *, source="REPLAY", local_traffic=False):
     first=laps[0]
     def key(l):
         c=l.conditions
         return (l.recording_id,l.session_uid,l.player_index,l.setup_id,l.context,
                 l.weather,l.compound,c.team_id,c.environment[2:],c.track_length_m,c.auxiliary_setup)
-    return (all(_measured(l) for l in laps)
+    return (all(_measured(l,source=source,local_traffic=local_traffic) for l in laps)
             and all(key(l)==key(first) for l in laps)
             and all(a.end_sequence==b.start_sequence and a.lap+1==b.lap
                     for a,b in zip(laps,laps[1:]))
@@ -146,6 +148,29 @@ def _fuel(laps):
             return None
         deltas.append(l.fuel_start_kg-end)
     return sum(deltas)/len(deltas)
+
+
+def observed_pace(a,b):
+    """Paired measured lap times; no causal claim or universal optimum."""
+    at,bt=tuple(l.lap_time_ms for l in a),tuple(l.lap_time_ms for l in b)
+    delta=tuple(v-u for u,v in zip(at,bt))
+    mid=median(delta)
+    am,bm=_mad(at),_mad(bt)
+    noise=max(150,2*am,2*bm,2*_mad(delta))
+    votes=sum(d<0 if mid<0 else d>0 for d in delta)
+    pace=("observed_faster" if mid<0 else "observed_slower") if (
+        abs(mid)>noise and votes*4>=len(delta)*3) else "inconclusive"
+    return delta,mid,am,bm,noise,pace
+
+
+def observed_wear(a,b):
+    aw,bw=_wear(a),_wear(b)
+    wear=None
+    if aw is not None and bw is not None:
+        wd=tuple(v-u for u,v in zip(aw,bw))
+        wear=("mixed" if max(wd)>.2 and min(wd)<-.2 else "worse" if max(wd)>.2
+              else "better" if min(wd)<-.2 else "inconclusive")
+    return aw,bw,wear
 
 
 def evaluate(context, baseline, variant):
@@ -201,21 +226,9 @@ def evaluate(context, baseline, variant):
         if abs(l.tyre_age_start-r.tyre_age_start)>1 or any(
                 abs(u-v)>2 for u,v in zip(lc.wear_start,rc.wear_start)):
             return reject("incomparable","tyre_age_or_wear_mismatch")
-    at,bt=tuple(l.lap_time_ms for l in a),tuple(l.lap_time_ms for l in b)
-    delta=tuple(v-u for u,v in zip(at,bt))
-    mid=median(delta)
-    am,bm=_mad(at),_mad(bt)
-    noise=max(150,2*am,2*bm,2*_mad(delta))
-    votes=sum(d<0 if mid<0 else d>0 for d in delta)
-    pace=("observed_faster" if mid<0 else "observed_slower") if (
-        abs(mid)>noise and votes*4>=len(delta)*3) else "inconclusive"
+    delta,mid,am,bm,noise,pace=observed_pace(a,b)
     consistency=None if len(a)<5 else ("better" if am-bm>100 else "worse" if bm-am>100 else "inconclusive")
-    aw,bw=_wear(a),_wear(b)
-    wear=None
-    if aw is not None and bw is not None:
-        wd=tuple(v-u for u,v in zip(aw,bw))
-        wear=("mixed" if max(wd)>.2 and min(wd)<-.2 else "worse" if max(wd)>.2
-              else "better" if min(wd)<-.2 else "inconclusive")
+    aw,bw,wear=observed_wear(a,b)
     status="descriptive"
     if (pace=="observed_faster" and (wear in ("worse","mixed") or consistency=="worse")
             or pace=="observed_slower" and (wear in ("better","mixed") or consistency=="better")):
