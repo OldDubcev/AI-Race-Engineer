@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from setup_ab_experiment import (ExperimentContext, ExperimentRecipe, ExperimentResult, evaluate, reference)
 from setup_corner_phases import matched_run
-from setup_diagnostics import diagnose_run
+from setup_diagnostics import diagnose_run, observe_lap
 from setup_knowledge import CONTROLS
 from setup_lab_model import PARAMETERS, format_value
 from setup_run_evidence import LapEvidence
@@ -31,6 +31,17 @@ class Stint:
 
 
 @dataclass(frozen=True)
+class LapObservation:
+    lap: int
+    lap_time_ms: int | None
+    coverage: float
+    sample_count: int
+    exclusions: tuple
+    symptoms: tuple
+    start_sequence: int
+
+
+@dataclass(frozen=True)
 class IntelligenceReport:
     profile_id: str
     recording_id: str
@@ -39,6 +50,7 @@ class IntelligenceReport:
     exclusions: tuple
     stints: tuple[Stint, ...]
     omitted_stints: int
+    observations: tuple[LapObservation, ...] = ()
 
 
 def analyze_recording(laps, *, profile_id, recording_id):
@@ -86,9 +98,63 @@ def analyze_recording(laps, *, profile_id, recording_id):
                         if (candidate:=matched_run(group[j:j+3]))),())
         report=diagnose_run(selected)
         stints.append(Stint(i,numbers.get(group[0].setup_id,0),group,report))
+    observations=[]
+    for lap in laps:
+        if not (lap.samples or lap.rotation_episodes):
+            continue
+        # Retain at most one original witness per symptom code and lap.
+        # The separate strict diagnostic retains its own detailed regions.
+        witnesses={}
+        for event in observe_lap(lap):
+            witnesses.setdefault(event.code,event)
+        observations.append(LapObservation(lap.lap,lap.lap_time_ms,lap.coverage,
+            len(lap.samples),lap.exclusions,tuple(witnesses.values()),lap.start_sequence))
     return IntelligenceReport(profile_id,recording_id,len(laps),sum(l.eligible for l in laps),
         tuple(Counter(reason for lap in laps for reason in lap.exclusions).most_common()),
-        tuple(stints),max(0,len(groups)-MAX_STINTS))
+        tuple(stints),max(0,len(groups)-MAX_STINTS),tuple(observations))
+
+
+
+OBSERVATION_LABELS = {
+    "steering_response":"рост угла руля без соответствующего роста боковой нагрузки",
+    "loaded_steering_reversal":"смена направления руля под боковой нагрузкой",
+    "exit_throttle_lift":"сброс газа на выходе из поворота",
+    "brake_reapplication":"повторное нажатие тормоза",
+    "vertical_load_change":"резкое изменение вертикальной нагрузки",
+    "tyre_surface":"разница поверхностной температуры шин одной оси",
+    "tyre_wear":"разница износа шин одной оси",
+    "wheel_rotation_drop":"падение скорости вращения колеса относительно машины",
+    "rear_rotation_excess":"ускоренное вращение заднего колеса",
+}
+
+
+def observation_text(report):
+    """Evidence from all stages, including laps excluded from controlled A/B.
+
+    No causal interpretation, setup recommendation or eligible-lap promotion.
+    """
+    rows=report.observations
+    if not rows:
+        return "Наблюдения: нет измеренных участков кругов."
+    covered=sum(x.sample_count>0 for x in rows)
+    lines=[f"Наблюдения по телеметрии: {covered} из {report.completed_laps} кругов с измеренными участками."]
+    if covered:
+        coverage=[x.coverage for x in rows if x.sample_count]
+        lines.append(f"Покрытие участков: {min(coverage):.0%}–{max(coverage):.0%}.")
+    families={}
+    for row in rows:
+        for event in row.symptoms:
+            family=next((k for k in OBSERVATION_LABELS if event.code==k or
+                         event.code.startswith(k+"_")),None)
+            if family:
+                families.setdefault(family,set()).add((row.lap,row.start_sequence))
+    for family, seen in sorted(families.items(),key=lambda item:(-len(item[1]),item[0]))[:5]:
+        laps=", ".join(map(str,sorted({n for n,_ in seen})[:8]))
+        lines.append(f"• {OBSERVATION_LABELS[family]} — круги {laps} ({len(seen)}).")
+    if not families:
+        lines.append("По доступным измерениям выделенных эпизодов нет.")
+    lines.append("Это наблюдения, не доказательство проблемы сетапа. Трафик, ошибки пилота и условия могут влиять на результат.")
+    return "\n".join(lines)
 
 
 def compare_stints(report, baseline, variant, *, count, car_revision, objective,

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 import zlib
 
-from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
+from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text, observation_text
 from test_setup_ab_experiment_095 import trial
 from test_setup_diagnostics_095 import scenario, series
 from test_weekend_engineering import session, team, setup, UID
@@ -68,6 +68,25 @@ class SetupIntelligence095Tests(unittest.TestCase):
         self.assertEqual(r.clean_laps,0)
         with self.assertRaises(ValueError):
             analyze_recording(laps,profile_id="not-p",recording_id="fp")
+
+    def test_six_excluded_laps_still_have_measured_observations(self):
+        laps=series(scenario("exit_throttle_lift"),count=6)
+        for stage_reason in ((),("practice_context_unknown",)):
+            excluded=tuple(replace(l,exclusions=("traffic_or_unknown",)+stage_reason)
+                           for l in laps)
+            report=analyze_recording(excluded,profile_id="p",recording_id="fp")
+            self.assertEqual((report.completed_laps,report.clean_laps,report.stints),(6,0,()))
+            self.assertEqual(len(report.observations),6)
+            self.assertTrue(all(o.exclusions for o in report.observations))
+            self.assertTrue(all(o.symptoms for o in report.observations))
+            self.assertTrue(all(s.sequences for o in report.observations for s in o.symptoms))
+            summary=observation_text(report)
+            self.assertIn("6 из 6",summary)
+            self.assertIn("сброс газа",summary)
+            self.assertIn("не доказательство",summary)
+            self.assertNotIn("Гипотеза для теста",summary)
+            with self.assertRaises(ValueError):
+                compare_stints(report,0,1,count=3,car_revision="R1",objective="pace",confirmed=True)
 
     def test_actual_owned_archive_and_revocation(self):
         with tempfile.TemporaryDirectory() as td:

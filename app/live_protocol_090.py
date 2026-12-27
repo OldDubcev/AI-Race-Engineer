@@ -5,6 +5,7 @@ same verified packet layout as deployed 0.8.4 race.py WITHOUT importing or
 modifying that signed executable entrypoint. A future host owns the sole UDP
 receiver and recorder; independent feature screens consume snapshot() only.
 """
+from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass
 import math
@@ -181,6 +182,8 @@ class LiveSnapshot090:
     generation: int
     data_ages: dict | None = None  # per-channel monotonic seconds, for G4 only
     flashback_count: int = 0
+    setup_timeline_epoch: int | None = None
+    setup_rewinds: tuple = ()  # (epoch-local ordinal, target game seconds)
 
 
 class LiveAccumulator090:
@@ -203,6 +206,13 @@ class LiveAccumulator090:
         self.field_at = {}
         self.generation = 0
         self.flashback_count = 0
+        self.setup_timeline_epoch = 0
+        self.setup_rewinds = deque(maxlen=128)
+        self._rewind_ordinal = 0
+        self._pending_target = None
+        self._rewind_frame = None
+        self._last_rewind = None
+        self._weekend_context = None
 
     def ingest(self, packet, now=None):
         now = time.monotonic() if now is None else float(now)
@@ -217,14 +227,38 @@ class LiveAccumulator090:
             if (self.uid is not None and packet[7:15] == self.uid
                     and packet[27] == self.player):
                 if packet[29:33] == b"FLBK":
+                    target = struct.unpack_from("<f", packet, 37)[0]
+                    overall = struct.unpack_from("<I", packet, 23)[0]
+                    if packet == self._last_rewind and (overall or self._pending_target is not None):
+                        return False
                     self.flashback_count += 1
-                self.invalidate()
+                    self._last_rewind = packet
+                    if math.isfinite(target) and target >= 0:
+                        self._rewind_ordinal += 1
+                        self.setup_rewinds.append((self._rewind_ordinal, target))
+                        self._pending_target = target
+                        self._rewind_frame = overall or None
+                    else:
+                        # Unknown target cannot establish surviving history.
+                        self._new_setup_timeline()
+                self._clear_live()
             return False
         decoded = decode_packet(packet)
         if decoded is None:
             return False
         uid, player, packet_id, own, field = decoded
-        old_weekend = self.data.get("weekend")
+        same_owner = self.uid == uid and self.player == player
+        if same_owner and self._rewind_frame is not None:
+            overall = struct.unpack_from("<I", packet, 23)[0]
+            # Overall frame ID never rewinds, unlike frame ID at byte 19.
+            if overall and overall < self._rewind_frame:
+                return False
+        if same_owner and self._pending_target is not None:
+            game = struct.unpack_from("<f", packet, 15)[0]
+            if not math.isfinite(game) or not 0 <= game <= self._pending_target + 1.0:
+                return False
+            self._pending_target = None
+        old_weekend = self._weekend_context
         new_weekend = own.get("weekend")
         # A game can reuse its UID across a session type transition. Never
         # attach old setup or participants to the new stage of that weekend.
@@ -236,13 +270,11 @@ class LiveAccumulator090:
                                          "game_build", "game_mode", "rule_set",
                                          "equal_car", "spectating", "network_game"))))
         if self.uid != uid or self.player != player or context_changed:
-            self.data.clear()
-            self.field.clear()
-            self.data_at.clear()
-            self.field_at.clear()
+            self._new_setup_timeline()
+            self._clear_live()
             self.uid, self.player = uid, player
-            self.generation += 1
-            self.health = PacketHealth(stale=self.stale_seconds)
+        if packet_id == 1:
+            self._weekend_context = new_weekend
         for key in PACKET_CHANNELS.get(packet_id, ()):
             self.data.pop(key, None)
             self.data_at.pop(key, None)
@@ -264,9 +296,21 @@ class LiveAccumulator090:
         self.health.record(now)
         return True
 
+    def _new_setup_timeline(self):
+        self.setup_timeline_epoch += 1
+        self.setup_rewinds.clear()
+        self._rewind_ordinal = 0
+        self._pending_target = self._rewind_frame = self._last_rewind = None
+        self._weekend_context = None
+
     def invalidate(self):
         """Clear all retained details when switching source/profile."""
         self.uid = self.player = None
+        self._new_setup_timeline()
+        self._clear_live()
+
+    def _clear_live(self):
+        """Invalidate freshness and tactical trends, not session identity."""
         self.data.clear()
         self.field.clear()
         self.data_at.clear()
@@ -299,5 +343,7 @@ class LiveAccumulator090:
             packet_rate=status.get("rate", 0.0),
             age_seconds=status.get("age"),
             generation=self.generation, data_ages=own_ages,
-            flashback_count=self.flashback_count)
+            flashback_count=self.flashback_count,
+            setup_timeline_epoch=self.setup_timeline_epoch,
+            setup_rewinds=tuple(self.setup_rewinds))
 

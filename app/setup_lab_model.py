@@ -1,5 +1,5 @@
 """Presentation-only SETUP LAB model. No IO, no advice, no fake garage edits."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from setup_telemetry import FIELDS, configuration_id
 from weekend_engineering import from_live_weekend
@@ -65,6 +65,8 @@ class SetupLabModel:
         self.versions=[]
         self._configuration_numbers={}
         self.counter=0
+        self._rewind_seen=0
+        self._configuration_first_seen={}
         self.highlight_until=0.0
         self.last_changes=()
         self.simulation=False
@@ -76,17 +78,33 @@ class SetupLabModel:
         """Track observed snapshots even with another screen selected.
 
         Missing data never becomes a change. Source/generation/profile
-        boundaries discard live comparison state; a disconnected unchanged
-        owner may show its last observation only as historical.
+        boundaries discard live comparison state; the native timeline epoch
+        survives rewind/SCAR, and only abandoned observations are removed.
+        A disconnected unchanged owner shows its last observation as historical.
         """
         uid=getattr(snapshot,"session_uid",None)
         idx=getattr(snapshot,"player_car_index",None)
-        gen=getattr(snapshot,"generation",None)
-        owner=(profile_id,source,uid,idx,gen,bool(simulation))
+        epoch=getattr(snapshot,"setup_timeline_epoch",None)
+        if epoch is None:
+            epoch=getattr(snapshot,"generation",None)
+        owner=(profile_id,source,uid,idx,epoch,bool(simulation))
         if self.owner != owner:
             self.reset()
             self.owner=owner
         self.simulation=bool(simulation)
+        rewinds=getattr(snapshot,"setup_rewinds",())
+        pending=[(ordinal,target) for ordinal,target in rewinds if ordinal>self._rewind_seen]
+        if pending and pending[0][0]!=self._rewind_seen+1:
+            # Bounded event history overflow: surviving branch is unknown.
+            self.versions.clear()
+            self._configuration_numbers.clear()
+            self._configuration_first_seen.clear()
+            self.last_changes=()
+            self.highlight_until=0.0
+            self.counter+=1
+        for ordinal,target in pending:
+            self._rewind(target)
+            self._rewind_seen=ordinal
         self.view=from_live_weekend(snapshot,profile_id=profile_id)
         if not self.view or not self.view.setup:
             return
@@ -99,12 +117,27 @@ class SetupLabModel:
         self.counter+=1
         identity=configuration_id(data)
         number=self._configuration_numbers.setdefault(identity,len(self._configuration_numbers)+1)
+        self._configuration_first_seen.setdefault(identity,self.view.setup_metadata["session_time"])
         self.versions.append(ObservedSetup(number,
             self.view.setup_metadata["session_time"],signature,diff,self.view.stage))
         if len(self.versions)>MAX_LIVE_VERSIONS:
             del self.versions[:-MAX_LIVE_VERSIONS]
         self.last_changes=diff
         self.highlight_until=now+5.0 if diff else 0.0
+
+    def _rewind(self, target):
+        # Match RAW Replay: observations at the target are re-observed,
+        # not assumed to survive. Keep stable numbers for surviving IDs.
+        self.versions[:] = [v for v in self.versions if v.game_seconds < target]
+        self._configuration_first_seen = {
+            k:t for k,t in self._configuration_first_seen.items() if t < target}
+        self._configuration_numbers = {
+            k:i for i,k in enumerate(self._configuration_first_seen,start=1)}
+        self.versions[:] = [replace(v,number=self._configuration_numbers[v.configuration_id])
+                            for v in self.versions]
+        self.last_changes=()
+        self.highlight_until=0.0
+        self.counter+=1
 
     def current(self):
         if self.view is not None and self.view.setup is not None:

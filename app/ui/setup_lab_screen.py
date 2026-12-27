@@ -18,7 +18,7 @@ from setup_run_evidence import read_run_evidence
 from setup_ab_experiment import recompute_owned
 from setup_experiment_store import ExperimentRepository
 from setup_recommendation_gate import (candidate_from_stint, GarageConfirmation, prepare, still_valid)
-from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text
+from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text, observation_text
 from setup_qualifying_briefing import build_briefing
 from weekend_engineering import from_live_weekend
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
@@ -873,19 +873,29 @@ class SetupLabScreen(tk.Frame):
         self.analysis_signature=sig
         self.analysis_report=report
         self.analysis_summary.configure(text=f"Завершённых кругов: {report.completed_laps} · "
-            f"чистых для анализа: {report.clean_laps} · серий: {len(report.stints)}."
-            + (" Недостаточно подтверждённых кругов практики." if not report.stints else "")
-            + (f" Ещё серий вне лимита: {report.omitted_stints}." if report.omitted_stints else ""))
+            f"для строгой оценки сетапа: {report.clean_laps} · серий: {len(report.stints)}."
+            + (" Сопоставимые серии не подтверждены; наблюдения доступны ниже." if not report.stints else "")
+            + (f" Ещё серий вне лимита: {report.omitted_stints}." if report.omitted_stints else "")
+            + "\n\n"+observation_text(report))
         if not report.stints:
             labels={"practice_context_unknown":"не практика или неизвестный контекст",
-                "traffic_or_unknown":"трафик не подтверждён", "caution_or_unknown":"флаги/режим безопасности",
-                "partial_start":"неполный круг", "setup_changed":"изменение сетапа",
+                "traffic_or_unknown":"нет подтверждения свободной трассы (или машина близко)",
+                "caution_or_unknown":"флаги/режим безопасности не подтверждены",
+                "caution":"режим безопасности", "partial_start":"начало круга не записано",
+                "partial_finish":"конец круга не записан", "setup_changed":"изменение сетапа",
+                "setup_missing_or_changed":"нет стабильного сетапа",
                 "tyre_or_fuel_unknown":"неполные данные шин/топлива",
-                "coverage":"недостаточное покрытие телеметрией"}
+                "damage_or_unknown":"повреждения или нет данных о состоянии машины",
+                "invalid_or_unknown":"круг аннулирован или статус неизвестен",
+                "pit_or_non_flying":"въезд/выезд из боксов или не быстрый круг",
+                "weather_missing_or_changed":"погода изменилась или неизвестна",
+                "weather_changed":"погода изменилась", "controls_unknown":"нет данных управления",
+                "distance_gap":"пропуск участка трассы", "distance_regression":"скачок дистанции назад",
+                "lap_time":"время круга не подтверждено", "coverage":"недостаточное покрытие телеметрией"}
             reasons=[f"{labels[k]}: {n}" for k,n in report.exclusions if k in labels][:4]
             if reasons:
                 self.analysis_summary.configure(text=self.analysis_summary.cget("text")+
-                    "\nОсновные причины исключения: "+"; ".join(reasons)+".")
+                    "\nПочему круги исключены из строгой оценки (причины могут пересекаться): "+"; ".join(reasons)+".")
             return
         self.analysis_details.pack(fill="x")
         names=[stint.title for stint in report.stints]
