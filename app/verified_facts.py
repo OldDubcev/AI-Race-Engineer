@@ -11,6 +11,7 @@ from dynamics_telemetry import UNITS as DYNAMICS_UNITS
 
 # Deliberately small verified scalar subset; expand only against decoded tests.
 SCALAR_UNITS = {
+    "session_type_id": "code",
     "speed": "km/h",
     "rpm": "rpm",
     "throttle": "fraction",

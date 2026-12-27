@@ -557,7 +557,7 @@ class SetupLabScreen(tk.Frame):
         self.records_box=ttk.Combobox(tools,state="readonly",width=24)
         self.records_box.pack(side="left",fill="x",expand=True)
         button(tools,"Обновить",self._refresh_records).pack(side="left",padx=4)
-        self.load_button=button(tools,"Прочитать",self._load_selected)
+        self.load_button=button(tools,"Загрузить историю сетапов",self._load_selected)
         self.load_button.pack(side="left")
         self.analyze_button=button(tools,"Анализ инженера",self._analyze_selected)
         self.analyze_button.pack(side="left",padx=(4,0))

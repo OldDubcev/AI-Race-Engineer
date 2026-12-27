@@ -352,3 +352,7 @@ native version, offline host/briefing, exact QA registry path, voice synthesis
 and asset. No deployment or signing credentials. [Physical consolidated QA](ARE_095_QA.md)
 remains required; candidate CI is not physical FP calibration or owner
 approval. No Launcher changes.
+
+## Candidate QA corrections
+
+Race-only radio commands now require a fresh explicit race/sprint session fact at generation and speech revalidation. Unknown session context suppresses race tactics. Practice and qualifying still receive applicable condition warnings. The history-only button is renamed to distinguish it from engineer analysis. Physical regression remains required. Other owner-reported issues remain open until separately corrected and validated.

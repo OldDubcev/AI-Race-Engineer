@@ -320,6 +320,9 @@ class LocalRadioVoice:
         v = self._values
         if not v:
             return False
+        from engineer_conversation import RACE_ONLY, race_context_confirmed
+        if entry.code in RACE_ONLY and not race_context_confirmed(v):
+            return False
         if not active:
             for channel, original in entry.measurements:
                 if channel in ("gap_ahead", "gap_behind") and entry.code not in ERS_TACTICAL:

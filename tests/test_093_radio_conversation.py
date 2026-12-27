@@ -11,7 +11,7 @@ from verified_facts import VerifiedFact
 
 
 def facts(now, *, session="uid:21:1", rewind=0, **values):
-    values = {"lap": 2, "ers": .5, "safety_car": 0, "pit_status": 0, **values, "flashback_count": rewind}
+    values = {"session_type_id": 15, "lap": 2, "ers": .5, "safety_car": 0, "pit_status": 0, **values, "flashback_count": rewind}
     return tuple(VerifiedFact(key, float(value), "", "LIVE", session, "pilot",
                               now, 0, "native-event-counter" if key == "flashback_count" else "test")
                  for key, value in values.items())

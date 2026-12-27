@@ -11,6 +11,10 @@ from verified_facts import VerifiedFact
 # model or the game's detection-line entitlement. A charge alone is not advice.
 ERS_TACTICAL = frozenset(("ERS_BUILD_ATTACK", "ERS_BUILD_DEFENCE", "ERS_ATTACK_READY"))
 ERS_CODES = ERS_TACTICAL | {"ENERGY_LIMITED"}
+RACE_ONLY = ERS_TACTICAL | {"DEFEND", "ATTACK", "CLOSING", "PIT_APPROACH", "FUEL_DEFICIT", "GREEN_FLAG", "PENALTY"}
+
+def race_context_confirmed(values):
+    return values.get("session_type_id") in (15, 16, 17)
 
 
 # Spoken cardinal numerals for measured radio values. The numeric evidence
@@ -85,6 +89,8 @@ def ers_tactic_valid(code, v, *, active=False):
         return False
     if code == "ENERGY_LIMITED":
         return charge <= (.08 if active else .05)
+    if not race_context_confirmed(v):
+        return False
     # Position is required to distinguish the adjacent rival before/after
     # a pass. Missing gap is unknown, not an empty track.
     if v.get("lap", 0) < 2 or not 1 <= v.get("position", 0) <= 24:
@@ -242,6 +248,8 @@ class EngineerConversation:
             return ()
         candidates = []
         def offer(code, priority, text, evidence, cooldown=90):
+            if code in RACE_ONLY and not race_context_confirmed(v):
+                return
             if now - self._last.get(code, -math.inf) >= cooldown:
                 candidates.append((priority, code, text, evidence))
         def sustained(code, active, seconds):
@@ -276,7 +284,7 @@ class EngineerConversation:
             if self._pit_count is None or stops < self._pit_count:
                 self._pit_count = stops
             elif stops > self._pit_count and pit == 0:
-                offer("PIT_COMPLETE", 2, "Пит-стоп завершён. Прогрей шины перед атакой.", ("pit_stops", "pit_status"), 30)
+                offer("PIT_COMPLETE", 2, "Пит-стоп завершён. Прогрей шины.", ("pit_stops", "pit_status"), 30)
         age, compound = v.get("age"), v.get("compound")
         if not green or wear is None or age is None or compound is None or lap is None:
             self._wear_laps.clear()
@@ -361,10 +369,10 @@ class EngineerConversation:
                 offer("TYRES_WORN", 2, f"Износ шин — {radio_count(wear, ('процент', 'процента', 'процентов'))}. Контролируй скольжение.", ("tyre_wear_max",), 90)
         if sustained("fuel", reserve is not None and reserve < -.15, 4):
             offer("FUEL_DEFICIT", 1, "По оценке игры не хватает топлива до финиша. Экономь на прямых.", ("reserve",), 120)
-        if not green:
+        if not green or not race_context_confirmed(v):
             self._since.pop("close_behind", None)
             self._since.pop("close_ahead", None)
-        if green and lap is not None and lap >= 2 and lap != self._lap_called:
+        if race_context_confirmed(v) and green and lap is not None and lap >= 2 and lap != self._lap_called:
             behind, ahead = v.get("gap_behind"), v.get("gap_ahead")
             own, peer = v.get("lastlap"), v.get("ahead_lastlap")
             if sustained("close_behind", behind is not None and .1 <= behind <= 1.2, 2):
