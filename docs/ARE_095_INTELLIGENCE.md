@@ -390,3 +390,18 @@ independent, only published for confirmed full laps with sufficient relevant
 coverage, distinct boundary sources, and no contradictory resource changes.
 Tyre asymmetry uses each measured axle and its own provenance, independent
 of lateral-G. No synthetic resource values or automatic garage edits.
+
+## Candidate QA: recommendation evidence
+Repeated single-signal observations remain useful diagnostics, but do not
+authorize numerical garage trials: throttle lift can be intentional and
+steering correction can be normal driving. A directional on-throttle diff
+trial now requires repeated Motion Ex rear-wheel relative rotation excess
+plus separately measured subsequent throttle lift within two distance bins
+on each of at least three comparable consecutive laps. Both locations must
+have confirmed clear traffic; no claim of physical slip percentage. The
+gate recomputes the paired evidence from the owned lap samples before
+preparing a step, and checks integer percent bounds, existing menu and
+freshness validations. Radio includes both observed signal codes, region and
+lap source ranges and frames the step as an experiment. Other inspections
+remain informative but do not activate garage or voice commands. No changes
+to the Ruslan model or Launcher.

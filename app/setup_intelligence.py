@@ -260,10 +260,14 @@ def diagnosis_text(stint):
                      f"Зона: {d.first_bin*50}–{(d.last_bin+1)*50} м от линии старта.\n"
                      f"{d.interpretation}\n"
                      f"Другие причины: {'; '.join(d.alternatives)}.")
+        if d.corroboration:
+            lines.append("Дополнительное подтверждение: на тех же кругах рядом по дистанции измерены изменение вращения заднего колеса и сброс газа. Допустим контролируемый пробный шаг при проверке гаража.")
         for test in d.possible_tests:
             direction={"increase":"увеличение","decrease":"уменьшение","inspect":"проверка"}.get(test.direction,"проверка")
             lines.append(f"Гипотеза для теста: {CONTROLS[test.parameter].title} — {direction}. "
                          f"{test.rationale}\nКомпромисс: {test.tradeoff}")
+    if not any(d.corroboration for d in report.diagnoses):
+        lines.append("Независимого подтверждения для конкретной корректировки пока нет; доступны проверки, а не численная рекомендация.")
     lines.append("Изменение не предписано. Доступность в гараже, шаг, условия и эффект требуют проверки.")
     return "\n\n".join(lines)
 

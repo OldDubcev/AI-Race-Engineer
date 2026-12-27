@@ -11,18 +11,29 @@ from setup_intelligence import analyze_recording
 from setup_telemetry import FIELDS
 from test_setup_diagnostics_095 import scenario
 from test_setup_ab_experiment_095 import trial
+from setup_wheel_rotation import RotationDetector, WheelFrame
 
 
-def evidence(code="exit_throttle_lift"):
+def evidence(code="exit_throttle_lift", *, corroborated=True, near=False,
+             other_zone=False, count=3):
     lap=scenario(code)
     laps=[]
-    for l in trial(n=3):
-        n=l.start_sequence-lap.start_sequence
-        samples=tuple(replace(p,sequence=p.sequence+n,control_sequence=p.control_sequence+n,
-            g_sequence=p.g_sequence+n,motion_sequence=p.motion_sequence+n,
-            damage_sequence=p.damage_sequence+n if p.damage_sequence is not None else None)
-            for p in lap.samples)
-        laps.append(replace(l,samples=samples))
+    for i,l in enumerate(trial(n=3)):
+        seq=l.start_sequence
+        samples=tuple(replace(p,sequence=seq+10+j*10,control_sequence=seq+8+j*10,
+            g_sequence=seq+9+j*10,motion_sequence=seq+7+j*10,
+            damage_sequence=seq+6+j*10 if p.damage_sequence is not None else None)
+            for j,p in enumerate(lap.samples))
+        events=[]
+        if code=="exit_throttle_lift" and corroborated and i<count:
+            detector=RotationDetector()
+            for j,ratio in enumerate((1.,1.,1.7,1.7,1.7,1.)):
+                d=(645 if other_zone else 145)+j*2.5
+                events.extend(detector.feed(WheelFrame(2.4+j*.05,seq+41+j,seq+40,seq+38,
+                    d,175,.8,0,.12,(100*ratio,100,100,100))))
+            assert any(e.code=="rear_rotation_excess" for e in events)
+        bins=tuple((j,"near" if near and j==3 else state) for j,state in lap.traffic_bins)
+        laps.append(replace(l,samples=samples,rotation_episodes=tuple(events),traffic_bins=bins))
     return analyze_recording(laps,profile_id="p",recording_id="fp").stints[0]
 
 
@@ -84,6 +95,40 @@ class RecommendationGateTests(unittest.TestCase):
         snap=live(self.c)
         snap.data_ages["speed"]=.6
         self.assertIsNone(prepare(self.c,self.confirm,snap,**self.kw))
+
+    def test_only_independent_same_region_signal_authorizes_direction(self):
+        self.assertIn("exit_throttle_lift",self.c.evidence_codes)
+        self.assertIn("rear_rotation_excess_rl",self.c.evidence_codes)
+        for kwargs in ({"corroborated":False},{"near":True},{"other_zone":True},{"count":2}):
+            with self.subTest(kwargs=kwargs):
+                stint=evidence(**kwargs)
+                self.assertTrue(stint.report.diagnoses)
+                self.assertFalse(any(candidate_from_stint(stint,i,"on_throttle_diff")
+                    for i in range(len(stint.report.diagnoses))))
+        for code in ("steering_response","loaded_steering_reversal"):
+            stint=evidence(code)
+            self.assertTrue(stint.report.diagnoses)
+            self.assertTrue(all(h.direction=="inspect" for d in stint.report.diagnoses
+                                for h in d.possible_tests))
+
+    def test_gate_recomputes_and_rejects_removed_corroboration(self):
+        original=evidence()
+        counterfeit=replace(original,laps=tuple(replace(l,rotation_episodes=()) for l in original.laps))
+        self.assertIsNone(candidate_from_stint(counterfeit,0,"on_throttle_diff"))
+        counterfeit=replace(original,laps=tuple(replace(l,traffic_bins=()) for l in original.laps))
+        self.assertIsNone(candidate_from_stint(counterfeit,0,"on_throttle_diff"))
+        self.assertIsNone(prepare(replace(self.c,evidence_codes=()),self.confirm,self.snap,**self.kw))
+
+    def test_radio_trial_explains_observed_signals_and_retains_evidence(self):
+        from setup_recommendation_gate import trial_radio_payload
+        p=prepare(self.c,self.confirm,self.snap,**self.kw)
+        text,codes=trial_radio_payload(p)
+        self.assertIn("сброс газа",text)
+        self.assertIn("тридцать пять процентов",text)
+        self.assertIn("exit_throttle_lift",codes)
+        self.assertIn("rear_rotation_excess_rl",codes)
+        self.assertIsNone(trial_radio_payload(replace(p,candidate=replace(self.c,evidence_codes=()))))
+        self.assertIsNone(prepare(self.c,replace(self.confirm,step=".5"),self.snap,**self.kw))
 
     def test_inspection_not_direction(self):
         stint=evidence("brake_reapplication")

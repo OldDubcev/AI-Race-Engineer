@@ -375,22 +375,14 @@ class LiveScreens090:
             if validator() is not True:
                 return False
             c=proposal.confirmation
-            from setup_lab_model import PARAMETERS, format_value
-            from engineer_conversation import radio_count, _cardinal
-            parameter=proposal.candidate.parameter
-            # All currently directional controls have integral menu steps.
-            value=proposal.after
-            number=(radio_count(value,("процент","процента","процентов"))
-                    if PARAMETERS[parameter][1]=="%" and value==int(value)
-                    else _cardinal(int(value)) if value==int(value) and not PARAMETERS[parameter][1]
-                    else format_value(parameter,value))
-            text=(f"На следующий выезд попробуй: {PARAMETERS[parameter][0].lower()} — {number}. "
-                  "Сравним темп и стабильность.")
+            from setup_recommendation_gate import trial_radio_payload
+            payload=trial_radio_payload(proposal)
+            if payload is None:
+                return False
+            text,evidence=payload
             entry=self._radio.setup_trial(profile_id=c.profile_id,session_uid=c.session_uid,
                 player_index=c.player_index,generation=c.generation,now=time.monotonic(),
-                text=text,evidence=("setup_hypothesis",parameter,"driver_confirmed_menu",
-                    "recording:"+proposal.candidate.recording_id)+tuple(
-                        f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in proposal.candidate.source_refs),
+                text=text,evidence=evidence,
                 validator=validator)
             if entry is None:
                 return False

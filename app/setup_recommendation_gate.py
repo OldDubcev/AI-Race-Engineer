@@ -9,6 +9,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import math
 
 from setup_ab_experiment import _measured, reference
+from setup_diagnostics import observe_lap, traction_corroboration
+from setup_corner_phases import matched_run
+from collections import defaultdict
 from setup_telemetry import configuration_id
 from weekend_engineering import from_live_weekend, PRACTICE
 
@@ -31,6 +34,8 @@ class Candidate:
     direction: str
     rationale: str
     tradeoff: str
+    evidence_codes: tuple[str,...] = ()
+    region_m: tuple[int,int] = ()
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,24 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
     laps=tuple(l for l in stint.laps if l.lap in evidence)
     if len(laps)<3 or len(evidence)!=len(laps) or not all(_measured(l) for l in laps):
         return None
+    # Recompute from the retained lap measurements rather than trusting a
+    # display-level diagnosis or an isolated throttle lift.
+    if parameter!="on_throttle_diff" or match[0].direction!="decrease":
+        return None
+    try:
+        if not matched_run(laps):
+            return None
+    except (ValueError,TypeError):
+        return None
+    groups=defaultdict(list)
+    for lap in laps:
+        for event in observe_lap(lap):
+            groups[(event.code,event.bin_index)].append(event)
+    if any(e not in groups.get((e.code,e.bin_index),()) for e in d.evidence):
+        return None
+    corroboration=traction_corroboration(d.evidence,groups)
+    if not corroboration or corroboration!=d.corroboration:
+        return None
     first=laps[0]
     c=first.conditions
     ctx=first.context
@@ -93,7 +116,9 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
     h=match[0]
     return Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)),
                      first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
-                     parameter,h.direction,h.rationale,h.tradeoff)
+                     parameter,h.direction,h.rationale,h.tradeoff,
+                     tuple(sorted({e.code for e in d.evidence+corroboration})),
+                     (50*d.first_bin,50*(max(d.last_bin,*(e.bin_index for e in corroboration))+1)))
 
 
 def _fresh(snapshot,name,elapsed,limit=1.):
@@ -167,9 +192,23 @@ def _step(value,confirmation,direction):
         return None
 
 
+def directional_evidence(candidate):
+    """A prepared radio trial must carry the two measured signal codes."""
+    return (isinstance(candidate,Candidate) and candidate.parameter=="on_throttle_diff"
+            and candidate.direction=="decrease" and isinstance(candidate.evidence_codes,tuple)
+            and "exit_throttle_lift" in candidate.evidence_codes
+            and any(code in ("rear_rotation_excess_rl","rear_rotation_excess_rr")
+                    for code in candidate.evidence_codes)
+            and isinstance(candidate.region_m,tuple) and len(candidate.region_m)==2
+            and all(type(v) is int for v in candidate.region_m)
+            and 0<=candidate.region_m[0]<candidate.region_m[1]<=30000
+            and isinstance(candidate.source_refs,tuple)
+            and len(candidate.source_refs)>=3)
+
+
 def prepare(candidate,confirmation,snapshot,*,profile_id,received_at,now,simulation,source_verified):
     """Return only a provisional target; caller must not infer menu permission."""
-    if not isinstance(candidate,Candidate) or not isinstance(confirmation,GarageConfirmation):
+    if not directional_evidence(candidate) or not isinstance(confirmation,GarageConfirmation):
         return None
     if (confirmation.menu_available is not True or confirmation.comparable_conditions is not True
             or not isinstance(confirmation.car_revision,str) or not 1<=len(confirmation.car_revision.strip())<=80
@@ -189,7 +228,8 @@ def prepare(candidate,confirmation,snapshot,*,profile_id,received_at,now,simulat
     except Exception:
         return None
     pair=_step(view.setup.get(candidate.parameter),confirmation,candidate.direction)
-    if pair is None:
+    if pair is None or not all(0<=v<=100 and v==int(v) for v in pair):
+        # UDP on-throttle differential is an integer percent.
         return None
     return Proposal(candidate,confirmation,*pair,confirmation.confirmed_at+TTL_SECONDS)
 
@@ -199,3 +239,25 @@ def still_valid(proposal,snapshot,**kwargs):
     if not isinstance(proposal,Proposal):
         return False
     return prepare(proposal.candidate,proposal.confirmation,snapshot,**kwargs)==proposal
+
+
+def trial_radio_payload(proposal):
+    """Short Russian test call; retain measured signal and raw-range references."""
+    if (not isinstance(proposal,Proposal) or not directional_evidence(proposal.candidate)
+            or not _finite_percent(proposal.before) or not _finite_percent(proposal.after)
+            or not proposal.after<proposal.before):
+        return None
+    from engineer_conversation import radio_count
+    c=proposal.candidate
+    number=radio_count(proposal.after,("процент","процента","процентов"))
+    text=("На разгоне повторяются раскрутка заднего колеса и сброс газа. "
+          f"На следующий выезд попробуй: дифференциал под газом — {number}. "
+          "Проверим тягу и стабильность.")
+    evidence=("setup_hypothesis",c.parameter,"driver_confirmed_menu",
+              "recording:"+c.recording_id,f"region:{c.region_m[0]}-{c.region_m[1]}m")+c.evidence_codes+tuple(
+                 f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)
+    return text,evidence
+
+
+def _finite_percent(value):
+    return type(value) in (int,float) and math.isfinite(value) and 0<=value<=100 and value==int(value)

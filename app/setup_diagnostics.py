@@ -27,6 +27,7 @@ class Symptom:
     sequences: tuple[int, ...]
     excluded_reasons: tuple[str, ...]
     traffic_state: str = UNKNOWN
+    event_sequence: int | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class Diagnosis:
     last_bin: int
     possible_tests: tuple[ParameterHypothesis,...]
     status: str = "hypothesis_only"
+    corroboration: tuple[Symptom,...] = ()
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ def observe_lap(lap):
     def record(code,s,metrics,*refs):
         if all(_source(r,s) for r in refs):
             out.append(Symptom(code,lap.lap,s.bin_index,s.distance_m,s.speed_kph,
-                tuple(metrics),tuple(sorted(set((s.sequence,*refs)))),lap.exclusions))
+                tuple(metrics),tuple(sorted(set((s.sequence,*refs)))),lap.exclusions,event_sequence=s.sequence))
     for s in lap.samples:
         # Tyre facts need their own valid measurement and location, not
         # lateral-G or unrelated wheels. No causal diagnosis from this alone.
@@ -161,12 +163,14 @@ def observe_lap(lap):
                 or (e.code=="rear_rotation_excess" and
                     (e.wheel not in ("rl","rr") or e.extreme_ratio<=1.35))
                 or not lap.start_sequence<=e.start_sequence<=e.end_sequence<lap.end_sequence
+                or not isinstance(e.source_sequences,tuple) or len(e.source_sequences)<3
+                or e.start_sequence not in e.source_sequences or e.end_sequence not in e.source_sequences
                 or not all(type(n) is int and 1<=n<lap.end_sequence for n in e.source_sequences)):
             continue
         out.append(Symptom(e.code+"_"+e.wheel,lap.lap,int(e.distance_m//BIN_METRES),
             e.distance_m,e.speed_kph,(("wire_speed_ratio",e.extreme_ratio),
              ("duration_s",e.duration_s),("samples",float(e.samples))),
-            e.source_sequences,lap.exclusions))
+            e.source_sequences,lap.exclusions,event_sequence=e.start_sequence))
     # Use surrounding bins because several symptoms depend on previous
     # controls or sustained rotation. This is proximity, not causation.
     bins=dict(lap.traffic_bins)
@@ -178,22 +182,22 @@ def _test(key,direction,why):
     return ParameterHypothesis(key,direction,why,CONTROLS[key].tradeoff)
 
 
-def _explain(code, symptoms):
+def _explain(code, symptoms, corroboration=()):
     speed=median(s.speed_kph for s in symptoms)
     if code=="steering_response":
-        tests=(_test("front_wing","increase","Проверить аэродинамический баланс на скорости."),) if speed>=180 else (
-                _test("front_anti_roll_bar","decrease","Проверить баланс механического сцепления."),)
+        tests=(_test("front_wing","inspect","Сопоставить траекторию и аэродинамический баланс на скорости."),) if speed>=180 else (
+                _test("front_anti_roll_bar","inspect","Сопоставить траекторию и баланс механического сцепления."),)
         return ("Реакция на руление","Команда руления растёт без роста боковой нагрузки; возможна недостаточная поворачиваемость.",
             ("Траектория и точка входа","Состояние передних шин","Изменение радиуса поворота"),tests)
     if code=="loaded_steering_reversal":
-        tests=(_test("rear_wing","increase","Проверить аэродинамическую стабильность."),) if speed>=180 else (
-                _test("rear_anti_roll_bar","decrease","Проверить стабильность задней оси."),)
+        tests=(_test("rear_wing","inspect","Проверить аэродинамическую стабильность и траекторию."),) if speed>=180 else (
+                _test("rear_anti_roll_bar","inspect","Сопоставить коррекцию рулём и стабильность задней оси."),)
         return ("Коррекция рулём под нагрузкой","Повторяется смена направления руления при боковой нагрузке; возможна избыточная поворачиваемость.",
             ("Намеренная смена направления","Поребрик","Действия пилота и траектория"),tests)
     if code=="exit_throttle_lift":
         return ("Сброс газа на разгоне","После начала разгона повторяется сброс газа без торможения. Причина потери тяги не установлена.",
             ("Дозирование газа пилотом","Следующий поворот","Сцепление задних шин"),
-            (_test("on_throttle_diff","decrease","Проверить гипотезу более плавной передачи тяги."),))
+            (_test("on_throttle_diff","inspect","Сначала отличить намеренный сброс газа от потери тяги."),))
     if code=="brake_reapplication":
         return ("Повторное торможение","В одной зоне повторяется отпускание и повторное нажатие тормоза. Блокировка колёс не подтверждена.",
             ("Тормозная техника","Изменение траектории","Особенность связки поворотов"),
@@ -210,9 +214,13 @@ def _explain(code, symptoms):
             (_test("brake_pressure","inspect","Проверить дозирование тормозов и подтверждение блокировки."),
              _test("front_brake_bias","inspect","Проверить баланс тормозов без неподтверждённого направления.")))
     if code.startswith("rear_rotation_excess_"):
-        return ("Избыточная скорость вращения заднего колеса","Под газом повторяется относительное ускорение вращения заднего колеса. Возможна пробуксовка, но физический коэффициент скольжения неизвестен.",
+        direction="decrease" if corroboration else "inspect"
+        explanation=(" На тех же кругах рядом по дистанции подтверждён последующий сброс газа."
+                     if corroboration else " Сопутствующая потеря тяги не подтверждена.")
+        return ("Избыточная скорость вращения заднего колеса","Под газом повторяется относительное ускорение вращения заднего колеса. Возможна пробуксовка, но физический коэффициент скольжения неизвестен."+explanation,
             ("Разгрузка колеса","Техника газа","Особенность сигнала Motion Ex"),
-            (_test("on_throttle_diff","decrease","Проверить гипотезу более плавной передачи тяги."),))
+            (_test("on_throttle_diff",direction,"Проверить гипотезу более плавной передачи тяги." if corroboration
+                   else "Сопоставить вращение задних колёс с реакцией пилота на разгоне."),))
     if code.startswith(("tyre_surface_","tyre_wear_")):
         axle,side=code.split("_")[-2:]
         wheel=axle+"_"+side
@@ -221,6 +229,32 @@ def _explain(code, symptoms):
             (_test(wheel+"_pressure","inspect","Проверить давление и рабочее состояние конкретной шины."),
              _test(axle+"_camber","inspect","Проверить геометрию без предположения о направлении изменения.")))
     raise ValueError("Unknown symptom")
+
+
+def traction_corroboration(primary, groups):
+    """Directional trial requires two distinct measured signals on >=3 laps.
+
+    No independent confirmation from a different lap, different corner, or
+    an unconfirmed traffic region. Relative wheel speed still isn't slip ratio.
+    """
+    if (len({s.lap for s in primary})<3 or
+            any(not s.code.startswith("rear_rotation_excess_") or s.traffic_state!=CLEAR
+                for s in primary)):
+        return ()
+    supporting=[]
+    for rotation in primary:
+        candidates=[e for i in range(rotation.bin_index,rotation.bin_index+3)
+                    for e in groups.get(("exit_throttle_lift",i),())
+                    if e.lap==rotation.lap and e.traffic_state==CLEAR
+                    and 0<=e.distance_m-rotation.distance_m<=100
+                    and type(rotation.event_sequence) is int and type(e.event_sequence) is int
+                    and rotation.event_sequence<e.event_sequence
+                    and set(rotation.sequences)-set(e.sequences)
+                    and set(e.sequences)-set(rotation.sequences)]
+        if not candidates:
+            return ()
+        supporting.append(min(candidates,key=lambda e:(e.bin_index,min(e.sequences))))
+    return tuple(supporting)
 
 
 LIMITATIONS=("Шаг, доступность регулировки и Parc Fermé не проверены.",
@@ -263,12 +297,13 @@ def diagnose_run(laps, *, local_traffic=False):
             regions[-1].append(item)
         for region in regions:
             _,evidence=max(region,key=lambda item:len(item[1]))
-            title,meaning,alternatives,tests=_explain(code,evidence)
+            corroboration=traction_corroboration(evidence,groups) if code.startswith("rear_rotation_excess_") else ()
+            title,meaning,alternatives,tests=_explain(code,evidence,corroboration)
             result.append(Diagnosis(code,title,meaning,alternatives,evidence,
-                region[0][0],region[-1][0],tests))
+                region[0][0],region[-1][0],tests,corroboration=corroboration))
     # Bounded display payload: order by support and distance, not a fabricated
     # severity. Full observations remain available to audit.
-    result.sort(key=lambda d:(-len(d.evidence),d.first_bin,d.code))
+    result.sort(key=lambda d:(not bool(d.corroboration),-len(d.evidence),d.first_bin,d.code))
     def family(d):
         if d.code.startswith("tyre_"):
             return "tyres"
