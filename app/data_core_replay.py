@@ -12,6 +12,7 @@ from live_protocol_090 import decode_packet
 from replay_stream_090 import ReplayTimelineError090
 from setup_telemetry import SetupSnapshot, decode_setup
 from verified_facts import VerifiedFact, from_replay_observation
+from setup_traffic import decode_lap_slots, decode_roster_count
 
 MAX_BATCH = 256
 
@@ -34,6 +35,8 @@ class CleanMeasurement:
     track_length_m: int | None = None
     environment: tuple | None = None
     team_id: int | None = None
+    traffic_slots: tuple | None = None
+    roster_count: int | None = None
 
 
 def read_clean_measurements(cursor, index, *, recording_id, session_uid,
@@ -109,8 +112,11 @@ def read_clean_measurements(cursor, index, *, recording_id, session_uid,
             r.sequence, r.packet_id, struct.unpack_from("<I", p, 19)[0],
             r.capture_seconds, r.game_seconds,
             previous is not None and r.sequence != previous + 1,
-            facts, setup, context_key, length, environment, values.get("player_team")))
+            facts, setup, context_key, length, environment, values.get("player_team"),
+            decode_lap_slots(p) if r.packet_id == 2 else None,
+            decode_roster_count(p) if r.packet_id == 4 else None))
         previous = r.sequence
     cursor._authorized()
     return tuple(result)
+
 

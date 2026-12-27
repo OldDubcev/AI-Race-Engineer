@@ -9,6 +9,7 @@ from statistics import median
 
 from setup_telemetry import configuration_id
 from setup_wheel_rotation import RotationDetector, WheelFrame
+from setup_traffic import classify, merge, CLEAR, NEAR, UNKNOWN, ROSTER_TTL
 
 BIN_METRES = 50
 MAX_LAPS = 256
@@ -92,6 +93,7 @@ class LapEvidence:
     exclusions: tuple[str, ...]
     rotation_episodes: tuple = ()
     conditions: LapConditions | None = None
+    traffic_bins: tuple = ()  # ordered (distance bin, context), independent of control sampling
 
     @property
     def eligible(self):
@@ -118,6 +120,7 @@ class RunEvidenceCollector:
         self.setup_id = None
         self.setup_values = self.environment = self.team_id = self.team_sequence = None
         self.auxiliary_setup = None
+        self.roster = None
         self.current = None
         self.laps = []
         self.rotation = RotationDetector()
@@ -128,6 +131,7 @@ class RunEvidenceCollector:
         self.context = self.length = self.setup_id = self.current = None
         self.setup_values = self.environment = self.team_id = self.team_sequence = None
         self.auxiliary_setup = None
+        self.roster = None
 
     def _get(self, kind, clock):
         entry = self.cache.get(kind)
@@ -141,7 +145,7 @@ class RunEvidenceCollector:
                             setup=None, context=self.context, length=self.length,
                             weather=None, compound=None, fuel=None, age=None,
                             wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
-                            ab_initialized=False)
+                            ab_initialized=False, traffic={})
         if not observed_boundary or not -20 <= distance <= 100:
             self.current["reasons"].add("partial_start")
 
@@ -189,6 +193,8 @@ class RunEvidenceCollector:
                     if c["length"] else 0.)
         if coverage < MIN_COVERAGE:
             reasons.add("coverage")
+        if not c["length"] or len(c["traffic"]) < math.ceil(c["length"]/BIN_METRES):
+            reasons.add("traffic_unknown")
         if type(lastlap) not in (int, float) or not 30000 <= lastlap <= 600000:
             lastlap = None
             reasons.add("lap_time")
@@ -211,7 +217,7 @@ class RunEvidenceCollector:
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"]),conditions))
+            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items()))))
 
     def feed(self, rows):
         for row in rows:
@@ -256,6 +262,7 @@ class RunEvidenceCollector:
                 if self.current and self.team_id != row.team_id:
                     self.current["ab_invalid"] = True
                 self.team_id, self.team_sequence = row.team_id, row.sequence
+                self.roster = (now,row.roster_count)
             if kind == 5:
                 s = row.setup
                 if s is not None and (s.session_uid != self.owner[2] or
@@ -349,13 +356,15 @@ class RunEvidenceCollector:
                 r.add("tyre_or_fuel_unknown")
             if damage.get("damage_max") != 0 or damage.get("tyre_wear_max") is None:
                 r.add("damage_or_unknown")
-            # An absent adjacent gap is not a clear track; even positive gaps
-            # cannot detect every lapped car. A/B must additionally verify traffic.
-            gaps = (facts.get("gap_ahead"), facts.get("gap_behind"))
-            if any(g is None or g < 3 for g in gaps):
-                r.add("traffic_or_unknown")
             if self.length is None or not 0 <= distance < self.length:
                 continue
+            roster_count = (self.roster[1] if self.roster is not None and
+                            0 <= now-self.roster[0] <= ROSTER_TTL else None)
+            traffic=classify(row.traffic_slots,self.owner[3],self.length,roster_count)
+            i = int(distance // BIN_METRES)
+            c["traffic"][i]=merge(c["traffic"].get(i,CLEAR),traffic)
+            if traffic != CLEAR:
+                r.add("traffic_near" if traffic==NEAR else "traffic_unknown")
             if not all(k in control for k in ("speed","throttle","brake","steer")):
                 r.add("controls_unknown")
                 continue
@@ -420,3 +429,4 @@ def read_run_evidence(cursor, index, *, recording_id, session_uid, player_index,
             progress(start,min(start+MAX_BATCH,len(index.references)))
     cursor._authorized()
     return collector.finish()
+

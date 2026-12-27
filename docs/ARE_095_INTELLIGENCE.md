@@ -356,3 +356,21 @@ approval. No Launcher changes.
 ## Candidate QA corrections
 
 Race-only radio commands now require a fresh explicit race/sprint session fact at generation and speech revalidation. Unknown session context suppresses race tactics. Practice and qualifying still receive applicable condition warnings. The history-only button is renamed to distinguish it from engineer analysis. Physical regression remains required. Other owner-reported issues remain open until separately corrected and validated.
+
+## Candidate QA: traffic-aware local evidence
+
+Do not use leaderboard gap channels to screen practice laps. Exact player
+and peer LapData slot distances use circular track coordinates with the
+Participants count (fresh within 60 game seconds) as a completeness check.
+This can flag outlap/lapped cars and wrap across the start line. Explicit
+garage cars do not count as nearby traffic. Missing/inconsistent roster
+or distance is unknown, not clear. A conservative 250 m radius is a
+provisional proximity heuristic, not evidence of obstruction or aero wake.
+Aggregate the worst observed context per 50 m bin. Keep all measured
+telemetry, including near/unknown traffic. Regional recurrence can use
+three consecutive otherwise comparable laps with only traffic exclusions,
+but requires confirmed locally clear observations around each symptom.
+Preserve original exclusions/provenance; regional results are not A/B
+stints and cannot authorize a garage or radio setup command.
+Whole-lap A/B remains strict, including unresolved coverage/traffic.
+No changes to live race gap semantics or signed launcher/voice assets.

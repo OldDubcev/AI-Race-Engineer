@@ -11,7 +11,7 @@ from preflight_candidate_094 import download,BUNDLE_SHA,VOICE_SHA,REQUIRED as FO
 from build_windows_release_090 import portable_command
 from voice_component import descriptor,install
 
-REQUIRED=FOUNDATION|{"setup_run_evidence.py","setup_corner_phases.py","setup_diagnostics.py",
+REQUIRED=FOUNDATION|{"setup_traffic.py","setup_run_evidence.py","setup_corner_phases.py","setup_diagnostics.py",
     "setup_knowledge.py","setup_wheel_rotation.py","setup_ab_experiment.py","setup_intelligence.py",
     "setup_experiment_store.py","setup_recommendation_gate.py","setup_qualifying_briefing.py",
     "profile_portability_095.py","ui/profile_transfer_095.py","engineer_conversation.py","engineer_voice.py"}

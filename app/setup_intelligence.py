@@ -12,6 +12,7 @@ from setup_diagnostics import diagnose_run, observe_lap
 from setup_knowledge import CONTROLS
 from setup_lab_model import PARAMETERS, format_value
 from setup_run_evidence import LapEvidence
+from setup_traffic import TRAFFIC_EXCLUSIONS, CLEAR, NEAR, UNKNOWN
 
 MAX_STINTS = 32
 MAX_TRIAL_LAPS = 8
@@ -39,6 +40,7 @@ class LapObservation:
     exclusions: tuple
     symptoms: tuple
     start_sequence: int
+    traffic_bins: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class IntelligenceReport:
     stints: tuple[Stint, ...]
     omitted_stints: int
     observations: tuple[LapObservation, ...] = ()
+    regional_stints: tuple[Stint, ...] = ()
 
 
 def analyze_recording(laps, *, profile_id, recording_id):
@@ -106,12 +109,29 @@ def analyze_recording(laps, *, profile_id, recording_id):
         # The separate strict diagnostic retains its own detailed regions.
         witnesses={}
         for event in observe_lap(lap):
-            witnesses.setdefault(event.code,event)
+            witnesses.setdefault((event.code,event.traffic_state),event)
         observations.append(LapObservation(lap.lap,lap.lap_time_ms,lap.coverage,
-            len(lap.samples),lap.exclusions,tuple(witnesses.values()),lap.start_sequence))
+            len(lap.samples),lap.exclusions,tuple(witnesses.values()),lap.start_sequence,lap.traffic_bins))
+    # Separate regional hypotheses. Never insert these laps into A/B or
+    # the garage gate. A traffic-only exclusion outside an observed region
+    # is not a reason to discard measured recurring behaviour in that region.
+    regional=[]
+    for i in range(len(laps)-2):
+        window=laps[i:i+3]
+        if all(l.eligible for l in window) or not all(
+                set(l.exclusions)<=TRAFFIC_EXCLUSIONS for l in window):
+            continue
+        if any(key(a)!=key(b) or a.end_sequence!=b.start_sequence or
+               b.lap!=a.lap+1 for a,b in zip(window,window[1:])):
+            continue
+        diagnosis=diagnose_run(window,local_traffic=True)
+        if diagnosis.diagnoses:
+            regional.append(Stint(len(regional)+1,numbers.get(window[0].setup_id,0),window,diagnosis))
+        if len(regional)>=MAX_STINTS:
+            break
     return IntelligenceReport(profile_id,recording_id,len(laps),sum(l.eligible for l in laps),
         tuple(Counter(reason for lap in laps for reason in lap.exclusions).most_common()),
-        tuple(stints),max(0,len(groups)-MAX_STINTS),tuple(observations))
+        tuple(stints),max(0,len(groups)-MAX_STINTS),tuple(observations),tuple(regional))
 
 
 
@@ -141,18 +161,46 @@ def observation_text(report):
     if covered:
         coverage=[x.coverage for x in rows if x.sample_count]
         lines.append(f"Покрытие участков: {min(coverage):.0%}–{max(coverage):.0%}.")
+    traffic=Counter(state for row in rows for _,state in row.traffic_bins)
+    if traffic:
+        lines.append(f"Измеренные участки по 50 м: {traffic[CLEAR]} без близких машин, "
+                     f"{traffic[NEAR]} рядом с машинами, {traffic[UNKNOWN]} с неизвестным трафиком.")
     families={}
+    states={}
     for row in rows:
         for event in row.symptoms:
             family=next((k for k in OBSERVATION_LABELS if event.code==k or
                          event.code.startswith(k+"_")),None)
             if family:
                 families.setdefault(family,set()).add((row.lap,row.start_sequence))
+                states.setdefault(family,set()).add(event.traffic_state)
     for family, seen in sorted(families.items(),key=lambda item:(-len(item[1]),item[0]))[:5]:
         laps=", ".join(map(str,sorted({n for n,_ in seen})[:8]))
-        lines.append(f"• {OBSERVATION_LABELS[family]} — круги {laps} ({len(seen)}).")
+        qualifiers=[]
+        if CLEAR in states[family]:
+            qualifiers.append("в том числе без близких машин")
+        if NEAR in states[family]:
+            qualifiers.append("рядом с машинами")
+        if UNKNOWN in states[family]:
+            qualifiers.append("трафик не подтверждён")
+        lines.append(f"• {OBSERVATION_LABELS[family]} — круги {laps} ({len(seen)}); "
+                     +", ".join(qualifiers)+".")
     if not families:
         lines.append("По доступным измерениям выделенных эпизодов нет.")
+    if report.regional_stints:
+        lines.append("Повторяющиеся симптомы в подтверждённых свободных участках (отдельно от A/B):")
+        shown=set()
+        for stint in report.regional_stints:
+            for d in stint.report.diagnoses:
+                identity=(stint.setup_number,d.code,d.first_bin,d.last_bin)
+                if identity in shown or len(shown)>=4:
+                    continue
+                shown.add(identity)
+                lines.append(f"• SETUP №{stint.setup_number}: {d.title}, "
+                             f"{50*d.first_bin}–{50*(d.last_bin+1)} м, "
+                             f"круги {', '.join(str(e.lap) for e in d.evidence)}. "
+                             f"{d.interpretation}")
+        lines.append("Локальные симптомы не разрешают команду изменения сетапа или сравнение полного времени кругов.")
     lines.append("Это наблюдения, не доказательство проблемы сетапа. Трафик, ошибки пилота и условия могут влиять на результат.")
     return "\n".join(lines)
 

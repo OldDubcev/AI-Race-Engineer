@@ -205,7 +205,7 @@ class RepeatedPhase:
     points: tuple[PhasePoint, ...]
 
 
-def matched_run(laps, *, min_laps=3):
+def matched_run(laps, *, min_laps=3, local_traffic=False):
     """Select consecutive comparable measured laps within one stable setup run.
 
     Strict prefilter and same owner/session/configuration/conditions required.
@@ -218,7 +218,9 @@ def matched_run(laps, *, min_laps=3):
         raise ValueError("Lap evidence limit")
     if any(not isinstance(l,LapEvidence) for l in laps):
         raise TypeError("Measured laps required")
-    clean=sorted((l for l in laps if l.eligible),key=lambda l:l.start_sequence)
+    from setup_traffic import TRAFFIC_EXCLUSIONS
+    clean=sorted((l for l in laps if l.eligible or
+        (local_traffic and set(l.exclusions)<=TRAFFIC_EXCLUSIONS)),key=lambda l:l.start_sequence)
     if len(clean)<min_laps:
         return ()
     if any(a.end_sequence>b.start_sequence or a.lap>=b.lap for a,b in zip(clean,clean[1:])):
@@ -250,3 +252,4 @@ def repeated_phases(laps, *, min_laps=3):
     return tuple(RepeatedPhase(k[0],k[1],tuple(l for l,_ in pairs),
                  tuple(p for _,p in pairs)) for k,pairs in sorted(groups.items())
                  if len(pairs)>=min_laps)
+

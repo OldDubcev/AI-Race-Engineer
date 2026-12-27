@@ -18,12 +18,12 @@ OWNER = dict(profile_id="p",recording_id="fp",session_uid=UID,player_index=0)
 
 def fixture(*, bad=None):
     rows = []
-    def packet(kind, clock, data, setup=None, context=None, length=None):
+    def packet(kind, clock, data, setup=None, context=None, length=None, slots=None, roster=None):
         seq = len(rows)+1
         facts = tuple(VerifiedFact(k,float(v),"test","REPLAY",UID,"p",clock,0.,
                                    f"clean-raw:fp:{seq}") for k,v in data.items())
         rows.append(CleanMeasurement("fp","p",UID,0,seq,kind,seq,clock,clock,
-                                     False,facts,setup,context,length))
+                                     False,facts,setup,context,length,traffic_slots=slots,roster_count=roster))
     for n in range(42):
         clock = n*.5
         lap, distance = ((1,950) if n==0 else
@@ -35,6 +35,7 @@ def fixture(*, bad=None):
                12,50,0)
         packet(1,clock,{"weather":0,"safety_car":1 if bad=="caution" and n==10 else 0},
                context=CTX,length=1000)
+        packet(4,clock,{},roster=2)
         packet(5,clock,{},setup=setup)
         packet(7,clock,{"fuel":12,"age":3,"compound":16})
         packet(10,clock,{"damage_max":2 if bad=="damage" and n==10 else 0,"tyre_wear_max":8})
@@ -43,9 +44,14 @@ def fixture(*, bad=None):
         facts={"lap":lap,"lap_distance":distance,"lastlap":80000,
                "lap_invalid":int(bad=="invalid" and n==10),"pit_status":0,
                "driver_status":1,"gap_ahead":5,"gap_behind":5}
+        # Same lap-data packet: a classified-leading car can have no
+        # scoreboard gap while a lapped or outlap car is physically nearby.
+        facts.pop("gap_ahead")
+        other=(distance+(80 if bad=="near" and n==10 else 500))%1000
+        slots=((float(distance),1,0,1,2),(other,0,0,3,2))+((0.,0,0,0,0),)*22
         if bad=="traffic" and n==10:
-            facts.pop("gap_ahead")
-        packet(2,clock,facts)
+            slots=None
+        packet(2,clock,facts,slots=slots)
     return rows
 
 
@@ -68,20 +74,29 @@ class SetupRunEvidence095Tests(unittest.TestCase):
 
     def test_exclusion_reasons(self):
         for bad, reason in (("setup","setup_changed"),("invalid","invalid_or_unknown"),
-                            ("traffic","traffic_or_unknown"),("damage","damage_or_unknown"),("caution","caution")):
+                            ("traffic","traffic_unknown"),("near","traffic_near"),("damage","damage_or_unknown"),("caution","caution")):
             with self.subTest(bad=bad):
                 c=RunEvidenceCollector(**OWNER)
                 result=c.feed(fixture(bad=bad))
                 self.assertIn(reason,result[1].exclusions)
                 self.assertFalse(result[1].eligible)
 
+    def test_traffic_only_marks_affected_bins(self):
+        result=RunEvidenceCollector(**OWNER).feed(fixture(bad="near"))
+        lap=result[1]
+        self.assertFalse(lap.eligible)
+        self.assertEqual(lap.exclusions,("traffic_near",))
+        self.assertEqual(dict(lap.traffic_bins)[9],"near")
+        self.assertEqual(sum(state=="clear" for _,state in lap.traffic_bins),19)
+        self.assertEqual(len(lap.samples),20)
+
     def test_rewind_seam_and_gap_do_not_finish_old_lap(self):
         for mode in ("seam","drop"):
             rows=fixture()
             if mode=="seam":
-                rows[70]=replace(rows[70],break_before=True)
+                rows[80]=replace(rows[80],break_before=True)
             else:
-                del rows[70]
+                del rows[80]
             c=RunEvidenceCollector(**OWNER)
             result=c.feed(rows)
             self.assertFalse(any(x.lap==2 and x.eligible for x in result))
@@ -120,10 +135,10 @@ class SetupRunEvidence095Tests(unittest.TestCase):
 
     def test_context_change_drops_pending_lap(self):
         rows=fixture()
-        r=rows[70]
+        r=rows[80]
         self.assertEqual(r.packet_id,1)
         ctx=tuple(9 if i==9 else v for i,v in enumerate(CTX))
-        rows[70]=replace(r,session_context=ctx)
+        rows[80]=replace(r,session_context=ctx)
         c=RunEvidenceCollector(**OWNER)
         self.assertFalse(any(x.lap==2 and x.eligible for x in c.feed(rows)))
 
@@ -135,3 +150,4 @@ class SetupRunEvidence095Tests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

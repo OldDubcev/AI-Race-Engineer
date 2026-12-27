@@ -114,10 +114,8 @@ class ABTests(unittest.TestCase):
             if row.packet_id==10:
                 f=row.facts[-1]
                 row=replace(row,facts=row.facts+tuple(replace(f,channel="tyre_wear_"+w) for w in ("rl","rr","fl","fr")))
-            # Existing fixture's Motion Ex packet becomes a team observation;
-            # high-rate rotation is not needed for this metadata test.
-            if row.packet_id==13:
-                row=replace(row,packet_id=4,team_id=7,facts=())
+            if row.packet_id==4:
+                row=replace(row,team_id=7)
             updated.append(row)
         c=RunEvidenceCollector(**OWNER)
         laps=c.feed(updated)
@@ -130,3 +128,4 @@ class ABTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

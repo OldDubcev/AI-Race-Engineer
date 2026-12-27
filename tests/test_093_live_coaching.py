@@ -143,7 +143,10 @@ class NativeBoundaryTests(unittest.TestCase):
         event=bytearray(header_packet(3))
         event[29:33]=b"FLBK"
         self.assertFalse(a.ingest(bytes(event),now=10.3))
-        self.assertIsNone(a.uid)
+        rewound=a.snapshot(now=10.31)
+        self.assertEqual(rewound.session_uid,before.session_uid)
+        self.assertEqual(rewound.setup_timeline_epoch,before.setup_timeline_epoch)
+        self.assertEqual(rewound.data,{})
         self.assertGreater(a.generation,before.generation)
         self.assertTrue(a.ingest(header_packet(2,lap=5),now=10.5))
         after=a.snapshot(now=10.6)

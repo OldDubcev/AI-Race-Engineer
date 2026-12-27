@@ -880,6 +880,8 @@ class SetupLabScreen(tk.Frame):
         if not report.stints:
             labels={"practice_context_unknown":"не практика или неизвестный контекст",
                 "traffic_or_unknown":"нет подтверждения свободной трассы (или машина близко)",
+                "traffic_near":"машина рядом на участке трассы",
+                "traffic_unknown":"недостаточно данных о машинах на трассе",
                 "caution_or_unknown":"флаги/режим безопасности не подтверждены",
                 "caution":"режим безопасности", "partial_start":"начало круга не записано",
                 "partial_finish":"конец круга не записан", "setup_changed":"изменение сетапа",

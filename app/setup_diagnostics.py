@@ -5,7 +5,7 @@ Wheel slip wire values are not interpreted as percentages or physical units.
 No recommendation, garage range, execution, radio or optimising an unsafe lap.
 """
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from statistics import median
 
@@ -13,6 +13,7 @@ from setup_corner_phases import classify_lap_phases, matched_run, _valid, _adjac
 from setup_knowledge import CONTROLS
 from setup_run_evidence import LapEvidence, BIN_METRES
 from setup_wheel_rotation import RotationEpisode
+from setup_traffic import event_state, CLEAR, UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Symptom:
     metrics: tuple[tuple[str,float], ...]
     sequences: tuple[int, ...]
     excluded_reasons: tuple[str, ...]
+    traffic_state: str = UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,11 @@ def observe_lap(lap):
             e.distance_m,e.speed_kph,(("wire_speed_ratio",e.extreme_ratio),
              ("duration_s",e.duration_s),("samples",float(e.samples))),
             e.source_sequences,lap.exclusions))
-    return tuple(out)
+    # Use surrounding bins because several symptoms depend on previous
+    # controls or sustained rotation. This is proximity, not causation.
+    bins=dict(lap.traffic_bins)
+    return tuple(replace(e,traffic_state=event_state(bins,e.bin_index,
+                     radius=0 if e.code.startswith("tyre_") else 2)) for e in out)
 
 
 def _test(key,direction,why):
@@ -217,13 +223,13 @@ LIMITATIONS=("Шаг, доступность регулировки и Parc Ferm
     "Причина и эффект изменения сетапа требуют контролируемого A/B; не инструкция к изменению.")
 
 
-def diagnose_run(laps):
+def diagnose_run(laps, *, local_traffic=False):
     """Require same owner, setup, conditions and >=3 consecutive usable laps.
 
     For each symptom use same bin and code, support from distinct laps.
     All candidates must persist on at least 3 laps; no exact values or actions.
     """
-    clean=matched_run(laps)
+    clean=matched_run(laps,local_traffic=local_traffic)
     if not clean:
         return DiagnosticReport("insufficient_comparable_laps",(),LIMITATIONS)
     # Restrict repeated evidence to supported dry sessions: no calibrating dry
@@ -233,6 +239,8 @@ def diagnose_run(laps):
     groups=defaultdict(list)
     for lap in clean:
         for s in observe_lap(lap):
+            if local_traffic and s.traffic_state!=CLEAR:
+                continue
             groups[(s.code,s.bin_index)].append(s)
     # Adjacent repeated bins of the same symptom are one region, not
     # dozens of messages. Keep evidence at the strongest observed bin.
@@ -313,3 +321,4 @@ def diagnose_recording(laps):
     if current:
         stints.append(tuple(current))
     return tuple(diagnose_run(s) for s in stints)
+
