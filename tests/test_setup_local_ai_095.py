@@ -67,6 +67,29 @@ class LocalAI095Tests(unittest.TestCase):
         self.assertTrue(until(lambda:worker.status[1]=="ready"))
         return worker
 
+    def test_preload_before_telemetry_and_survives_rewind(self):
+        class SlowWarmup(Backend):
+            def warmup(self):
+                self.warmed+=1
+                self.started.set()
+                self.gate.wait(1)
+        gate=Event()
+        backend=SlowWarmup(gate=gate)
+        worker=LocalDecisionWorker(backend=backend)
+        self.addCleanup(worker.close)
+        self.addCleanup(gate.set)
+        self.assertTrue(backend.started.wait(1))  # no owner, lap or decision yet
+        self.assertEqual(worker.status[1],"loading")
+        worker.prepare(OWNER)
+        worker.prepare(None)
+        worker.prepare(OWNER[:3]+(2,))
+        gate.set()
+        self.assertTrue(until(lambda:worker.status[1]=="ready"))
+        self.assertEqual(backend.warmed,1)
+        self.assertEqual(backend.requests,[])
+        worker.offer(request())
+        self.assertTrue(until(lambda:worker.resolve(request().token).assisted))
+
     def test_schema_cannot_add_unverified_radio_or_settings(self):
         self.assertEqual(parse_choice('{"choice":1}',2),1)
         for invalid in ('{"choice":true}','{"choice":2}','{"choice":-1}',

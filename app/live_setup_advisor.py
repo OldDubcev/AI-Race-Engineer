@@ -24,6 +24,8 @@ from local_engineer_ai import Decision
 PACKETS=frozenset((0,1,2,4,5,6,7,10,13))
 MAX_PENDING=4096
 KEEP_LAPS=8
+MAX_SETUP_MARKS=4096  # compact timeline, independent of the bounded evidence window
+MAX_LAP_MARKS=1024
 FRESH_SECONDS=2.
 PLAN_LAPS=2
 PLAN_SECONDS=150.
@@ -110,6 +112,8 @@ class LiveSetupCore:
         self.options=()
         self.lap=None
         self.completed=0
+        self.lap_marks=[]  # (end sequence, game time, counted for its active setup)
+        self.setup_marks=[]  # (sequence, game time, setup ID, auxiliary setup)
         self.traffic=UNKNOWN
         self.traffic_at=None
         if owner is not None:
@@ -117,6 +121,63 @@ class LiveSetupCore:
             self.recording_id=f"live:{uid}:{generation}"
             self.collector=RunEvidenceCollector(profile_id=profile,recording_id=self.recording_id,
                 session_uid=uid,player_index=player,source="LIVE_RAW")
+
+    def rewind(self,owner,target):
+        """Preserve completed observations strictly before the native FLBK target.
+
+        The interrupted lap, packet caches, old decisions and A/B result are
+        not transferable. The live sequence stays monotonic; matching still
+        requires contiguous fully measured laps and never joins a broken lap.
+        """
+        if (self.owner is None or owner[:3]!=self.owner[:3]
+                or not math.isfinite(target) or target<0):
+            self.reset(owner,invalidate=True)
+            return
+        prior_evaluation=self.evaluation
+        self.memory.invalidate_session(owner[1],self.context.get("session_link"))
+        self.lap_marks=[m for m in self.lap_marks if m[1]<target]
+        self.setup_marks=[m for m in self.setup_marks if m[1]<target]
+        keep={m[0] for m in self.lap_marks}
+        retained=[l for l in self.collector.laps if l.end_sequence in keep]
+        self.owner=owner
+        self._resume(retained)
+        if self.setup_marks:
+            start,_,self.setup_id,self.setup_aux=self.setup_marks[-1]
+            self.completed=sum(counted for seq,_,counted in self.lap_marks if seq>start)
+            effect=prior_evaluation.effect
+            # Retain a still-valid original series when the actual setup edit
+            # survived; discard the old result and recalculate after fresh laps.
+            if (effect is not None and effect.change_sequence==start
+                    and effect.setup_id==self.setup_id and prior_evaluation.baseline
+                    and all(l.end_sequence in keep for l in prior_evaluation.baseline)
+                    and (effect.status=="collecting" or
+                         (effect.status=="observed" and any(end not in keep
+                          for _,_,end in effect.source_ranges)))):
+                self.evaluation.change(prior_evaluation.baseline[0].setup_id,
+                    self.setup_id,prior_evaluation.baseline,None,start,prior_evaluation.changed_at)
+                self.evaluation.region=prior_evaluation.region
+                for i,lap in enumerate(retained):
+                    if lap.start_sequence>=start and lap.setup_id==self.setup_id:
+                        self.evaluation.advance(retained[:i+1],prior_evaluation.changed_at)
+        else:
+            self.setup_id=self.setup_aux=None
+            self.completed=0
+
+    def _resume(self,retained):
+        """Discard in-flight evidence, not verified completed laps."""
+        profile,uid,player,_=self.owner
+        self.collector=RunEvidenceCollector(profile_id=profile,recording_id=self.recording_id,
+            session_uid=uid,player_index=player,source="LIVE_RAW")
+        self.collector.laps=list(retained)
+        self.last_game=self.last_frame=self.last_at=None
+        self.lap=None
+        self.traffic=UNKNOWN
+        self.traffic_at=None
+        self.program=practice_program(self.context)
+        self.memory_ready=False
+        self.evaluation=LiveEvaluationTracker()
+        self.advice=None
+        self.options=()
 
     def ingest(self,packet,now,owner):
         if owner!=self.owner:
@@ -130,13 +191,19 @@ class LiveSetupCore:
         frame=struct.unpack_from("<I",packet,23)[0]
         if not math.isfinite(game) or game<0:
             return
+        if self.last_game is None and self.lap_marks and game<self.lap_marks[-1][1]:
+            # A resumed clock earlier than the recorded target cannot keep
+            # evidence from its future, even if a datagram arrived late.
+            self.rewind(owner,game)
         if self.last_game is not None:
             if game<self.last_game:
                 if self.last_game-game<=.25:
                     return  # out-of-order UDP, no future facts
                 self.reset(owner,invalidate=True)
             elif game-self.last_game>1 or now-self.last_at>FRESH_SECONDS:
-                self.reset(owner)
+                # Forward-only interruption proves no new complete lap, but
+                # does not erase already measured laps in the same session.
+                self._resume(self.collector.laps)
         if frame and self.last_frame is not None and frame<self.last_frame:
             return
         self.last_game,self.last_at=game,now
@@ -170,8 +237,8 @@ class LiveSetupCore:
                 self.evaluation=LiveEvaluationTracker()
                 self.advice=None
                 self.options=()
-            if observed!=self.setup_id:
-                if aux==self.setup_aux:
+            if observed!=self.setup_id or aux!=self.setup_aux:
+                if observed!=self.setup_id and aux==self.setup_aux:
                     self.evaluation.change(self.setup_id,observed,self.collector.laps,
                                            self.lap,self.seq,now,self.advice)
                 self.setup_id=observed
@@ -179,6 +246,8 @@ class LiveSetupCore:
                 self.options=()
                 self.completed=0
                 self.program=practice_program(self.context)
+                self.setup_marks.append((self.seq,game,observed,aux))
+                del self.setup_marks[:-MAX_SETUP_MARKS]
             self.setup_aux=aux
         old_count=len(self.collector.laps)
         self.collector.feed((row,))
@@ -194,6 +263,10 @@ class LiveSetupCore:
             self.traffic=classify(row.traffic_slots,player,self.collector.length,roster_count)
             self.traffic_at=now
         if len(self.collector.laps)>old_count:
+            lap=self.collector.laps[-1]
+            counted=(self.setup_id is not None and lap.setup_id==self.setup_id)
+            self.lap_marks.append((lap.end_sequence,game,counted))
+            del self.lap_marks[:-MAX_LAP_MARKS]
             self._completed_lap(now)
             del self.collector.laps[:-KEEP_LAPS]
         self.evaluation.expire(now)
@@ -375,7 +448,7 @@ class LiveSetupWorker:
         self._thread=Thread(target=self._loop,name="ARE-setup-live",daemon=True)
         self._thread.start()
 
-    def offer(self,packet,now,owner,*,rewind_count=0):
+    def offer(self,packet,now,owner,*,rewind_count=0,timeline_epoch=None,rewinds=()):
         if self._stop.is_set():
             return
         with self._lock:
@@ -389,7 +462,7 @@ class LiveSetupWorker:
         if owner is None or len(packet)<29 or packet[6] not in PACKETS:
             return
         try:
-            self._queue.put_nowait((epoch,packet,now,owner,rewind_count))
+            self._queue.put_nowait((epoch,packet,now,owner,rewind_count,timeline_epoch,rewinds))
         except Full:
             # Lose analysis rather than UDP/recording. All pending old epoch
             # packets become unusable; next successful offer starts afresh.
@@ -426,35 +499,52 @@ class LiveSetupWorker:
         last_owner=None
         last_rewind=0
         last_link=None
+        last_timeline=None
+        last_ordinal=0
+        last_ai_check=-float("inf")
         previous_decision=None
         previous_advice=None
         while not self._stop.is_set():
             try:
-                token,packet,now,owner,rewind_count=self._queue.get(timeout=.1)
+                token,packet,now,owner,rewind_count,timeline_epoch,rewinds=self._queue.get(timeout=.1)
             except Empty:
                 continue
             with self._lock:
                 if token!=self._epoch:
                     continue
             if token!=epoch:
-                if last_owner is not None and owner!=last_owner:
-                    if owner[0]!=last_owner[0] or owner[2]!=last_owner[2]:
-                        core.memory=WeekendMemory()
-                    elif owner[1]==last_owner[1] and rewind_count>last_rewind:
-                        core.memory.invalidate_session(owner[1],last_link)
-                core.reset(owner)
-                if last_owner!=owner:
-                    last_link=None
+                pending=tuple((ordinal,target) for ordinal,target in rewinds if ordinal>last_ordinal)
+                native_rollback=(last_owner is not None and owner[:3]==last_owner[:3]
+                    and timeline_epoch is not None and timeline_epoch==last_timeline
+                    and rewind_count>last_rewind and len(pending)==rewind_count-last_rewind
+                    and all(ordinal==last_ordinal+i and math.isfinite(target) and target>=0
+                            for i,(ordinal,target) in enumerate(pending,1)))
+                if native_rollback:
+                    core.rewind(owner,min(target for _,target in pending))
+                else:
+                    # Missing/unknown target, new profile/stage or overflow:
+                    # do not carry potentially abandoned completed evidence.
+                    if last_owner is not None and owner!=last_owner:
+                        if owner[0]!=last_owner[0] or owner[2]!=last_owner[2]:
+                            core.memory=WeekendMemory()
+                        elif owner[1]==last_owner[1] and rewind_count>last_rewind:
+                            core.memory.invalidate_session(owner[1],last_link)
+                    core.reset(owner)
+                    if last_owner!=owner:
+                        last_link=None
                 last_owner=owner
                 epoch=token
                 previous_decision=None
                 previous_advice=None
+                last_ai_check=-float("inf")
             try:
                 core.ingest(packet,now,owner)
                 state=core.state()
                 if core.context.get("session_link") is not None:
                     last_link=core.context["session_link"]
                 last_rewind=rewind_count
+                last_timeline=timeline_epoch
+                last_ordinal=rewinds[-1][0] if rewinds else 0
             except (ValueError,TypeError,RuntimeError,OverflowError,struct.error):
                 core.reset(owner)
                 state=None
@@ -464,8 +554,10 @@ class LiveSetupWorker:
                     if self.ai is not None:
                         # No prompt reconstruction on every telemetry packet.
                         advice=state.advice if state is not None else None
-                        if self._latest is None or advice is not previous_advice:
+                        if now-last_ai_check>=1.:
                             self.ai.prepare(owner)
+                            last_ai_check=now
+                        if self._latest is None or advice is not previous_advice:
                             decision=decision_for(state)
                             if decision is not None and decision.token!=previous_decision:
                                 self.ai.offer(decision)

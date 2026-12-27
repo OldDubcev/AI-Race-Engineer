@@ -149,14 +149,17 @@ class LocalDecisionWorker:
         self._stop=False
         self._epoch=0
         self._owner=None
-        self._probe=False
+        # Runtime readiness is independent of the LIVE advice generation.
+        # Warm the explicitly installed model as soon as the service starts.
+        self._probe=self._enabled
+        self._probe_epoch=0
         self._work=None
         self._token=None
         self._deadline=0.
         self._selection=Selection()
         self._last_request=-float("inf")
         self._last_probe=-float("inf")
-        self._status="waiting" if enabled else "disabled"
+        self._status="checking" if enabled else "disabled"
         self._last_latency_ms=None
         self._thread=Thread(target=self._loop,name="ARE-local-AI",daemon=True)
         self._thread.start()
@@ -170,11 +173,11 @@ class LocalDecisionWorker:
         with self._cv:
             self._enabled=bool(enabled)
             self._invalidate_locked()
-            self._status="waiting" if self._enabled else "disabled"
+            self._probe_epoch+=1
+            self._probe=self._enabled
+            self._status="checking" if self._enabled else "disabled"
             self._last_probe=-float("inf")
             self._last_latency_ms=None
-            if self._enabled and self._owner is not None:
-                self._probe=True
             self._cv.notify()
 
     def _invalidate_locked(self):
@@ -182,7 +185,6 @@ class LocalDecisionWorker:
         self._work=None
         self._token=None
         self._selection=Selection()
-        self._probe=False
 
     def prepare(self,owner):
         """Only schedule local probing/preload; never block the packet worker."""
@@ -196,13 +198,15 @@ class LocalDecisionWorker:
             if not self._enabled or owner is None:
                 return
             now=self._clock()
-            if (changed or self._status not in ("ready","loading","checking")
-                    and now-self._last_probe>=RETRY_SECONDS):
-                if self._status!="ready" or now-self._last_probe>180.:
-                    self._probe=True
-                    self._status="checking"
-                    self._last_probe=now
-                    self._cv.notify()
+            # Native rewinds invalidate decisions, never cancel a model
+            # preload. Retry unavailable runtimes while collecting, before
+            # the first analytical finding; refresh the five-minute lease.
+            if (self._status not in ("loading","checking")
+                    and now-self._last_probe>=(180. if self._status=="ready" else RETRY_SECONDS)):
+                self._probe=True
+                self._status="checking"
+                self._last_probe=now
+                self._cv.notify()
 
     def cancel_decision(self):
         with self._cv:
@@ -244,7 +248,7 @@ class LocalDecisionWorker:
                     return
                 if self._probe:
                     self._probe=False
-                    epoch=self._epoch
+                    probe_epoch=self._probe_epoch
                     probe=True
                     task=None
                 else:
@@ -256,7 +260,7 @@ class LocalDecisionWorker:
                     status=self.backend.model_status()
                     if status=="installed":
                         with self._cv:
-                            if self._stop or epoch!=self._epoch:
+                            if self._stop or probe_epoch!=self._probe_epoch or not self._enabled:
                                 continue
                             self._status="loading"
                         self.backend.warmup()
@@ -264,7 +268,7 @@ class LocalDecisionWorker:
                 except (OSError,ValueError,TypeError,RuntimeError,http.client.HTTPException):
                     status="runtime_error"
                 with self._cv:
-                    if epoch==self._epoch and not self._stop:
+                    if probe_epoch==self._probe_epoch and self._enabled and not self._stop:
                         self._status=status
                         self._last_probe=self._clock()
                 continue

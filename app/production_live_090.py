@@ -84,7 +84,9 @@ class ProductionLive090:
                     # Only accumulator-accepted packets may become LIVE evidence.
                     live_packet=packet if getattr(self.receiver,"last_packet_accepted",True) else b""
                     self.setup_worker.offer(live_packet,now,practice_owner(snapshot,self.context.identity.profile_id),
-                        rewind_count=getattr(snapshot,"flashback_count",0))
+                        rewind_count=getattr(snapshot,"flashback_count",0),
+                        timeline_epoch=getattr(snapshot,"setup_timeline_epoch",None),
+                        rewinds=getattr(snapshot,"setup_rewinds",()))
                 return accepted
             self.receiver=self.receiver_factory(
                 host=self.host,port=self.port,

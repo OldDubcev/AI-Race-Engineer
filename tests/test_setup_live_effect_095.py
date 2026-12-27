@@ -84,6 +84,23 @@ class LiveEffectTests(unittest.TestCase):
         core.reset(OWNER[:3]+(2,),invalidate=True)
         self.assertIsNone(core.state())
 
+    def test_rewind_after_setup_edit_preserves_baseline_but_not_old_result(self):
+        core=LiveSetupCore()
+        for packet,t in stream():
+            core.ingest(packet,t,OWNER)
+        for packet,t in raw_variant():
+            core.ingest(packet,t,OWNER)
+        previous=core.state()
+        self.assertEqual(previous.effect.status,"observed")
+        core.rewind(OWNER[:3]+(2,),52.)
+        self.assertEqual(core.setup_id,previous.setup_id)
+        self.assertGreater(core.completed,0)
+        self.assertLess(core.completed,previous.completed)
+        self.assertIsNone(core.advice)
+        self.assertEqual(core.evaluation.effect.status,"collecting")
+        self.assertEqual(core.evaluation.effect.baseline_laps,(2,3,4))
+        self.assertIsNone(core.evaluation.effect.delta_ms)
+
     def test_traffic_elsewhere_does_not_hide_local_followup(self):
         a,b=targeted_series()
         r=evaluate_live(a,b,setup_id=b[0].setup_id,change_sequence=500,region=(150,250))

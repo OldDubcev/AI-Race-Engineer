@@ -17,7 +17,7 @@ from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from verified_facts import VerifiedFact
 from test_setup_telemetry import sample
-from test_weekend_engineering import session
+from test_weekend_engineering import session, flbk
 from test_setup_recommendation_gate_095 import evidence
 
 UID=b"12345678"
@@ -147,6 +147,95 @@ class LiveAdvisorTests(unittest.TestCase):
         worker.offer(packet,time.monotonic(),None)
         self.assertIsNone(worker.latest(time.monotonic(),owner))
 
+    def test_native_flashback_keeps_completed_laps_and_rejects_future_advice(self):
+        # Real wire packet path: accumulator -> practice owner -> worker.
+        worker=LiveSetupWorker()
+        self.addCleanup(worker.close)
+        acc=LiveAccumulator090()
+        base=time.monotonic()-31.
+        raw=list(stream())
+        def deliver(packet,at):
+            accepted=acc.ingest(packet,at)
+            snap=acc.snapshot(at)
+            owner=practice_owner(snap,"p")
+            worker.offer(packet if accepted else b"",at,owner,
+                         rewind_count=snap.flashback_count,
+                         timeline_epoch=snap.setup_timeline_epoch,rewinds=snap.setup_rewinds)
+            return owner
+        def await_state(owner,at,check):
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline:
+                value=worker.latest(at,owner)
+                if value is not None and check(value):
+                    return value
+                time.sleep(.005)
+            self.fail("Expected a fresh worker state")
+        for packet,t in raw:
+            owner=deliver(packet,base+t)
+        old=await_state(owner,base+30.5,lambda s:s.advice is not None)
+        self.assertGreaterEqual(old.completed,3)
+        def rewind(target,frame,at):
+            b=bytearray(flbk(32.,target))
+            b[27]=0
+            struct.pack_into("<I",b,23,frame)
+            deliver(bytes(b),at)
+        def burst(game,frame,at):
+            source=[p for p,t in raw if t==game]
+            for p in source:
+                b=bytearray(p)
+                struct.pack_into("<I",b,23,frame)
+                result=deliver(bytes(b),at)
+            return result
+        now=base+31.
+        # Flashback within the current lap; previous completed laps survive.
+        rewind(30.5+.25,100,now)
+        self.assertIsNone(worker.latest(now,owner))
+        # Fresh packet timestamps must return to the confirmed target.
+        # Last complete boundary is at 30.5; reuse its wire values at 30.75.
+        for packet,t in raw[-8:]:
+            b=bytearray(packet)
+            struct.pack_into("<fI",b,15,30.75,100)
+            struct.pack_into("<I",b,23,101)
+            owner2=deliver(bytes(b),now+.01)
+        surviving=await_state(owner2,now+.01,lambda s:s.setup_id==old.setup_id and s.lap is not None)
+        self.assertEqual(surviving.completed,old.completed)
+        self.assertIsNone(surviving.advice)
+        self.assertIsNone(surviving.effect)
+        # Cross a completed-lap boundary; only the abandoned suffix is lost.
+        rewind(20.5,110,now+.02)
+        owner3=burst(20.5,111,now+.03)
+        earlier=await_state(owner3,now+.03,lambda s:s.setup_id==old.setup_id and s.lap is not None)
+        self.assertEqual(earlier.completed,old.completed-2)
+        self.assertIsNone(earlier.advice)
+        # A second unknown target is not proof that any lap survived.
+        rewind(float("nan"),120,now+.04)
+        owner4=burst(20.5,121,now+.05)
+        reset=await_state(owner4,now+.05,lambda s:s.setup_id==old.setup_id and s.lap is not None)
+        self.assertEqual(reset.completed,0)
+
+    def test_rollback_restores_previous_setup_progress_and_keeps_sequence(self):
+        core=LiveSetupCore()
+        for packet,t in stream():
+            core.ingest(packet,t,OWNER)
+        old_count=core.completed
+        old_id=core.setup_id
+        old_seq=core.seq
+        changed=bytearray(sample(player=0))
+        changed[31]=55
+        struct.pack_into("<fII",changed,15,31.,63,63)
+        core.ingest(bytes(changed),31.,OWNER)
+        self.assertEqual(core.completed,0)
+        self.assertNotEqual(core.setup_id,old_id)
+        core.rewind(OWNER[:3]+(2,),30.75)
+        self.assertEqual(core.setup_id,old_id)
+        self.assertEqual(core.completed,old_count)
+        self.assertGreaterEqual(core.seq,old_seq)
+        self.assertIsNone(core.collector.current)
+        self.assertIsNone(core.advice)
+        self.assertIsNone(core.evaluation.effect)
+        self.assertTrue(core.collector.laps)
+        self.assertTrue(all(l.end_sequence<=old_seq for l in core.collector.laps))
+
     def test_production_receiver_fans_out_without_second_socket(self):
         from unittest.mock import patch,Mock
         from production_live_090 import ProductionLive090
@@ -162,7 +251,7 @@ class LiveAdvisorTests(unittest.TestCase):
             def latest(self):
                 return self.acc.snapshot(self.capture_time if self.capture_time is not None else time.monotonic())
             def feed(self,packet,now):
-                self.acc.ingest(packet,now)
+                self.last_packet_accepted=self.acc.ingest(packet,now)
                 self.capture_time=now
                 try:
                     self.callback(packet,now)
@@ -194,9 +283,29 @@ class LiveAdvisorTests(unittest.TestCase):
             self.assertIsNotNone(state)
             self.assertIsNotNone(state.advice)
             self.assertGreater(recorder.accept.call_count,100)
+            count=state.completed
+            event=bytearray(flbk(32.,30.75))
+            event[27]=0
+            struct.pack_into("<I",event,23,100)
+            receiver.feed(bytes(event),time.monotonic())
+            self.assertIsNone(live.latest_setup_status())
+            for packet,t in list(stream())[-8:]:
+                b=bytearray(packet)
+                struct.pack_into("<fII",b,15,30.75,63,101)
+                receiver.feed(bytes(b),time.monotonic())
+            deadline=time.monotonic()+1
+            after=None
+            while time.monotonic()<deadline:
+                after=live.latest_setup_status()
+                if after is not None and after.setup_id==state.setup_id and after.lap is not None:
+                    break
+                time.sleep(.01)
+            self.assertIsNotNone(after)
+            self.assertEqual(after.completed,count)
+            self.assertIsNone(after.advice)
             changed=bytearray(sample(player=0))
             changed[31]=55
-            struct.pack_into("<fII",changed,15,31.,63,63)
+            struct.pack_into("<fII",changed,15,31.,64,102)
             receiver.feed(bytes(changed),time.monotonic())
             current=live.latest_setup_status()
             self.assertTrue(current is None or current.advice is None)

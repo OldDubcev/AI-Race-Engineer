@@ -49,9 +49,18 @@ whole-lap pace or wheel slip. It does not authorize a numeric setup step.
 One result is sent through the existing guarded radio; SETUP LAB also
 shows progress and evidence status. An unmatched series can be retried
 only on a new non-overlapping series, for at most eight completed variant
-laps or 15 minutes. Flashback, telemetry discontinuity, hidden auxiliary
-setup changes, or owner change revoke pending comparisons. Archive A/B
-remains optional and still requires explicit conditions confirmation.
+laps or 15 minutes. Native Flashback retains completed lap evidence and
+processed-lap counters strictly before the verified target, rolls back
+abandoned setup marks, and discards the interrupted lap and queued advice.
+A surviving original A/B baseline and actual setup edit may resume a
+pending comparison without reusing an abandoned result. No stitching
+across a partial lap; matching still requires consecutive measured
+laps. The bounded detailed evidence window is eight laps; the separate
+compact timeline retains processed counts beyond that window. Unknown
+targets and a real session/owner change clear unverified continuity.
+Telemetry discontinuity and hidden auxiliary changes invalidate pending
+recommendations. Archive A/B remains optional and still requires explicit
+conditions confirmation.
 
 D — implemented: optional local decision support via Ollama and
 [Qwen3 4B Instruct 2507](https://ollama.com/library/qwen3:4b-instruct)
@@ -65,7 +74,11 @@ No arbitrary generated radio, invented measurements, numeric setup
 instructions, safety decisions or gate overrides. Urgent radio and
 corroborated garage invitations bypass inference entirely.
 
-A single background worker warms the installed model in practice, uses
+A single background worker checks and warms the installed model on LIVE
+service startup, even before telemetry or completed laps; it retries
+unavailable local runtimes in practice without waiting for a finding.
+Rewinds invalidate inference decisions independently of runtime readiness
+and never cancel a model warmup. The worker uses
 a structured response, a 45-second request interval and at most two
 seconds of waiting for non-urgent advice; deterministic fallback
 continues on timeout, missing model/runtime, malformed output, or
@@ -78,7 +91,7 @@ after a request; ARE does not close the external runtime.
 
 ### Local model installation (optional, for final Windows QA)
 
-Install [Ollama for Windows](https://ollama.com/download/windows), then
+Before the first practice, install [Ollama for Windows](https://ollama.com/download/windows), then
 run `ollama pull qwen3:4b-instruct` once. Internet is required only to
 obtain the runtime/model; afterwards ARE uses the local service. For
 local-only Ollama operation set `OLLAMA_NO_CLOUD=1` in Windows user
