@@ -16,7 +16,17 @@ from recording_sink_090 import RecordingSink090
 from replay import Archive
 from live_setup_advisor import LiveSetupWorker, practice_owner
 from local_engineer_ai import LocalDecisionWorker
+from ai_component import ManagedBackend, runtime_enabled, default_cache, default_enabled
 from setup_telemetry import configuration_id
+
+
+def _managed_ai_worker():
+    # Normal bootstrap explicitly enables the production-only component.
+    # Offline smoke/preview and fake receivers never start downloads.
+    if not runtime_enabled():
+        return None
+    cache=default_cache()
+    return LocalDecisionWorker(backend=ManagedBackend(cache),enabled=default_enabled(cache))
 
 
 class ProductionLive090:
@@ -31,9 +41,9 @@ class ProductionLive090:
         self.host=host
         self.port=port
         self.completed_only=bool(completed_only)
-        # Preview/fake receivers stay offline by default; real production
-        # auto-detects an explicitly installed local model, never downloads.
-        self.ai_factory=(LocalDecisionWorker if ai_factory is None and
+        # Real production owns its private local runtime; never connect to a
+        # global Ollama installation. Fake receivers and probes remain offline.
+        self.ai_factory=(_managed_ai_worker if ai_factory is None and
                          receiver_factory is LiveTelemetryService090 else ai_factory)
         if self.ai_factory is not None and not callable(self.ai_factory):
             raise TypeError("Local AI factory must be callable")

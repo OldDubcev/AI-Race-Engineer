@@ -85,14 +85,30 @@ class LiveEngineerScreen(tk.Frame):
             self.ai_button.configure(state="normal")
         enabled,state,latency=status
         self._ai_enabled=bool(enabled)
-        labels={"waiting":"ожидание практики","checking":"проверка компонента",
-                "loading":"загрузка Qwen3","ready":"Qwen3 4B · готов",
-                "runtime_missing":"Ollama не запущена · базовая аналитика",
-                "model_missing":"модель не установлена · базовая аналитика",
+        stage,_,percent=state.partition(":")
+        labels={"waiting":"подготовка","checking":"проверка компонента",
+                "download_runtime":"скачивание ИИ-движка",
+                "verify_runtime":"проверка ИИ-движка",
+                "extract_runtime":"установка ИИ-движка",
+                "download_model":"скачивание Qwen3",
+                "verify_model":"проверка модели",
+                "starting":"запуск ИИ-движка",
+                "loading":"прогрев Qwen3","ready":"Qwen3 4B · готов",
+                "disk_space":"недостаточно места · базовая аналитика",
+                "download_error":"загрузка недоступна · повторим автоматически",
+                "integrity_error":"проверка целостности не пройдена · базовая аналитика",
+                "busy":"другая установка · повторим автоматически",
+                "unsupported":"платформа не поддерживается · базовая аналитика",
+                "runtime_missing":"ИИ-движок недоступен · базовая аналитика",
+                "model_missing":"модель недоступна · базовая аналитика",
                 "model_mismatch":"неподдерживаемая версия модели · базовая аналитика",
                 "runtime_error":"недоступен · базовая аналитика",
                 "disabled":"выключен · базовая аналитика"}
-        text="Локальный ИИ · "+labels.get(state,"базовая аналитика")
+        text="Локальный ИИ · "+labels.get(stage,"базовая аналитика")
+        if percent.isdigit():
+            text+=f" · {percent}%"
+        if stage in ("download_runtime","extract_runtime","download_model","verify_runtime","verify_model","starting","loading"):
+            text+=" · базовый инженер работает"
         if state=="ready" and latency is not None:
             text+=f" · последний ответ {latency} мс"
         if self.ai_label.cget("text")!=text:

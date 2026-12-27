@@ -1,7 +1,7 @@
 """Optional loopback-only decision support for confirmed practice evidence.
 
-No free-text model output enters radio, no downloads, remote endpoints,
-commands, tools or game writes. The model selects one bounded, permitted
+No free-text model output enters radio, no remote inference, commands,
+tools or game writes. Provisioning belongs to the dedicated AI component. The model selects one bounded, permitted
 next observation/follow-up; all facts and guard decisions are deterministic.
 """
 from dataclasses import dataclass
@@ -14,6 +14,7 @@ import time
 MODEL="qwen3:4b-instruct"
 # Ollama's published Q4_K_M manifest ID. Do not silently select another model.
 MODEL_DIGEST_PREFIX="0edcdef34593"
+MODEL_DIGEST="0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
 PORT=11434
 MAX_REPLY=65536
 MAX_REQUEST=16384
@@ -59,12 +60,19 @@ def parse_choice(content,n):
 
 
 class OllamaBackend:
-    """A fixed native Ollama endpoint, no proxies, redirects or cloud fallback."""
+    """Only a selected loopback port; production always uses its owned server."""
+    def __init__(self,*,port=PORT,digest=MODEL_DIGEST,warmup_timeout=8.):
+        if type(port) is not int or not 1<=port<=65535 or not re.fullmatch(r"[a-f0-9]{64}",digest):
+            raise ValueError("Invalid local model descriptor")
+        self.port=port
+        self.digest=digest
+        self.warmup_timeout=warmup_timeout
+
     def _request(self,path,body=None,*,timeout=WAIT_SECONDS):
         payload=None if body is None else json.dumps(body,ensure_ascii=False,allow_nan=False).encode("utf-8")
         if payload is not None and len(payload)>MAX_REQUEST:
             raise ValueError("Decision payload too large")
-        conn=http.client.HTTPConnection("127.0.0.1",PORT,timeout=timeout)
+        conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=timeout)
         try:
             conn.request("GET" if payload is None else "POST",path,body=payload,
                          headers={"Content-Type":"application/json","Accept":"application/json"})
@@ -89,7 +97,7 @@ class OllamaBackend:
                     continue
                 digest=str(item.get("digest","")).removeprefix("sha256:")
                 size=item.get("size")
-                if (re.fullmatch(r"[0-9a-f]{64}",digest) and digest.startswith(MODEL_DIGEST_PREFIX) and type(size) is int
+                if (re.fullmatch(r"[0-9a-f]{64}",digest) and digest==self.digest and type(size) is int
                         and 2_000_000_000<=size<=3_000_000_000):
                     return "installed"
                 return "model_mismatch"
@@ -100,11 +108,11 @@ class OllamaBackend:
     def warmup(self):
         response=self._request("/api/generate",
             {"model":MODEL,"prompt":"","stream":False,"keep_alive":KEEP_ALIVE,
-             "options":{"num_ctx":CONTEXT}},timeout=8.)
+             "options":{"num_ctx":CONTEXT}},timeout=self.warmup_timeout)
         if response.get("done") is not True or response.get("model")!=MODEL:
             raise ValueError("Unexpected warmup model")
 
-    def choose(self,decision):
+    def choose(self,decision,*,timeout=WAIT_SECONDS):
         schema=decision_schema(len(decision.choices))
         # Only a fixed set of trusted, bounded domain fields is supplied;
         # token/profile/session identifiers are never included.
@@ -115,7 +123,7 @@ class OllamaBackend:
               "stream":False,"think":False,"format":schema,
               "options":{"num_ctx":CONTEXT,"num_predict":24,"temperature":0},
               "keep_alive":KEEP_ALIVE}
-        result=self._request("/api/chat",body)
+        result=self._request("/api/chat",body,timeout=timeout)
         if (result.get("done") is not True or result.get("model")!=MODEL
                 or result.get("done_reason") not in (None,"stop")):
             raise ValueError("Incomplete or unexpected model response")
@@ -167,11 +175,22 @@ class LocalDecisionWorker:
     @property
     def status(self):
         with self._cv:
-            return self._enabled,self._status,self._last_latency_ms
+            status=self._status
+            if status=="checking" and self._enabled:
+                progress=getattr(self.backend,"progress",None)
+                if progress is not None:
+                    stage,done,total=progress
+                    status=stage
+                    if type(total) is int and total>0:
+                        status+=f":{max(0,min(100,int(100*done/total)))}"
+            return self._enabled,status,self._last_latency_ms
 
     def set_enabled(self,enabled):
         with self._cv:
             self._enabled=bool(enabled)
+            setter=getattr(self.backend,"set_enabled",None)
+            if callable(setter):
+                setter(self._enabled)
             self._invalidate_locked()
             self._probe_epoch+=1
             self._probe=self._enabled
@@ -201,7 +220,7 @@ class LocalDecisionWorker:
             # Native rewinds invalidate decisions, never cancel a model
             # preload. Retry unavailable runtimes while collecting, before
             # the first analytical finding; refresh the five-minute lease.
-            if (self._status not in ("loading","checking")
+            if (self._status not in ("loading","checking","integrity_error","unsupported")
                     and now-self._last_probe>=(180. if self._status=="ready" else RETRY_SECONDS)):
                 self._probe=True
                 self._status="checking"
@@ -243,7 +262,15 @@ class LocalDecisionWorker:
         while True:
             with self._cv:
                 while not self._stop and not self._probe and self._work is None:
-                    self._cv.wait()
+                    self._cv.wait(timeout=1.)
+                    # Initial network failure before the PS5 sends anything
+                    # must recover automatically, including in the garage.
+                    if (self._enabled and hasattr(self.backend,"progress")
+                            and self._status in ("download_error","runtime_error","runtime_missing","busy","disk_space")
+                            and self._clock()-self._last_probe>=RETRY_SECONDS):
+                        self._probe=True
+                        self._status="checking"
+                        self._last_probe=self._clock()
                 if self._stop:
                     return
                 if self._probe:
@@ -278,7 +305,8 @@ class LocalDecisionWorker:
                 continue
             try:
                 # Recheck exact locally installed model before sending data.
-                if self.backend.model_status()!="installed":
+                check=getattr(self.backend,"decision_status",self.backend.model_status)
+                if check()!="installed":
                     raise ValueError("Local model unavailable")
                 with self._cv:
                     if (self._stop or epoch!=self._epoch or decision.token!=self._token
@@ -307,5 +335,8 @@ class LocalDecisionWorker:
             self._stop=True
             self._invalidate_locked()
             self._cv.notify_all()
-        # A local runtime may be warming; don't hold app shutdown on it.
+        # The managed process is ours; terminate its job and cancel downloads.
+        closer=getattr(self.backend,"close",None)
+        if callable(closer):
+            closer()
         self._thread.join(timeout=.15)

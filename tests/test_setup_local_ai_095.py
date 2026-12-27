@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
-from local_engineer_ai import (MODEL, MODEL_DIGEST_PREFIX, OllamaBackend,
+from local_engineer_ai import (MODEL, MODEL_DIGEST_PREFIX, MODEL_DIGEST, OllamaBackend,
                                Decision, LocalDecisionWorker, Selection, parse_choice)
 from live_setup_advisor import LiveSetupCore, LiveSetupWorker, decision_for
 from test_setup_live_advisor_095 import stream, OWNER
@@ -99,11 +99,11 @@ class LocalAI095Tests(unittest.TestCase):
 
     def test_exact_model_and_local_http_contract(self):
         backend=OllamaBackend()
-        tag={"name":MODEL,"digest":MODEL_DIGEST_PREFIX+"0"*52,"size":2500000000}
+        tag={"name":MODEL,"digest":MODEL_DIGEST,"size":2500000000}
         with patch.object(backend,"_request",return_value={"models":[tag]}) as req:
             self.assertEqual(backend.model_status(),"installed")
             req.assert_called_once_with("/api/tags",timeout=1.)
-        for bad in (dict(tag,digest="a"*64),dict(tag,size=100),dict(tag,name="qwen3:cloud")):
+        for bad in (dict(tag,digest="a"*64),dict(tag,digest=MODEL_DIGEST_PREFIX+"0"*52),dict(tag,size=100),dict(tag,name="qwen3:cloud")):
             with patch.object(backend,"_request",return_value={"models":[bad]}):
                 self.assertIn(backend.model_status(),("model_mismatch","model_missing"))
 

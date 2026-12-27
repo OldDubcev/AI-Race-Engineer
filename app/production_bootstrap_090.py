@@ -258,7 +258,9 @@ def main(argv=None):
         # Only real application startup provisions the voice package. CI probes
         # and previews must not initiate network traffic.
         from voice_component import enable_runtime
+        from ai_component import enable_runtime as enable_ai_runtime
         enable_runtime(base)
+        enable_ai_runtime(base)
         host = G1IntegratedHost090(
             root, store=store, identity=identity,
             app_version="v" + version, shell_label="LIVE RACE")

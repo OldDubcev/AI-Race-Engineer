@@ -62,44 +62,52 @@ Telemetry discontinuity and hidden auxiliary changes invalidate pending
 recommendations. Archive A/B remains optional and still requires explicit
 conditions confirmation.
 
-D — implemented: optional local decision support via Ollama and
-[Qwen3 4B Instruct 2507](https://ollama.com/library/qwen3:4b-instruct)
-(Q4_K_M, approximately 2.5 GB model download). The expected model tag
-and manifest digest prefix are checked before inference. Only the
-loopback endpoint 127.0.0.1:11434 is used; no API key, remote provider,
-automatic download, or transmission of profile/recording IDs. The model
-selects an index from a bounded list of already evidence-checked
-observations or follow-up checks, including the current practice focus.
-No arbitrary generated radio, invented measurements, numeric setup
-instructions, safety decisions or gate overrides. Urgent radio and
-corroborated garage invitations bypass inference entirely.
+D — implemented: independently versioned, managed AI Engine 1.0.0.
+The normal Windows x64 ARE startup automatically provisions the portable
+Ollama 0.40.25 runtime and exact Qwen3 4B Instruct 2507 Q4_K_M model.
+Runtime archive SHA-256, official model manifest SHA-256 and every OCI
+blob digest are pinned to reviewed upstream sources. The archive is
+retained as the integrity anchor for all extracted DLLs/executables;
+the app verifies the existing tree and model before starting them.
+Resumable HTTPS transfers, bounded safe extraction, app-owned staging,
+atomic installation and cache locking protect interrupted installs.
+AI Engine files are cached in the ARE user-data root (separate Candidate
+QA root), not in the signed app or Launcher binary. New ARE releases can
+pin a new AI Engine/runtime/model version independently; unchanged
+verified files are reused. Initial transfer approx. 4.2 GB; allow about
+10 GB free for the retained archive, extracted runtime and model.
 
-A single background worker checks and warms the installed model on LIVE
-service startup, even before telemetry or completed laps; it retries
-unavailable local runtimes in practice without waiting for a finding.
-Rewinds invalidate inference decisions independently of runtime readiness
-and never cancel a model warmup. The worker uses
-a structured response, a 45-second request interval and at most two
-seconds of waiting for non-urgent advice; deterministic fallback
-continues on timeout, missing model/runtime, malformed output, or
-disable. Session/setup/rewind changes invalidate stale decisions.
-The runtime and model are optional, separately installed components,
-not bundled into the Candidate or launcher. LIVE ANALYTICS displays the
-actual runtime status and permits disabling local assistance for the
-current LIVE instance. Ollama can keep its model loaded for five minutes
-after a request; ARE does not close the external runtime.
+ARE starts a private owned Ollama process on a free loopback port, with
+an isolated model/home directory and cloud disabled. It never starts a
+global service, edits PATH, installs a system application, uses a global
+Ollama instance or requires an API key. Automatic provisioning is
+enabled only in normal production bootstrap, not offline/frozen probes.
+The Windows job object stops the owned child process tree when disabled
+or the app closes. The user's AI toggle persists; missing internet or
+space, cancellation and invalid integrity never block deterministic
+telemetry/recording/voice. Transient failures retry in the background.
+No update comes from an unpinned upstream latest tag. No third-party
+runtime archive is uploaded to the ARE repository.
 
-### Local model installation (optional, for final Windows QA)
+The model selects one bounded option from already evidence-checked
+observations or follow-up checks. The local worker prepares the model
+before the drive and never cancels model warmup on Flashback. Urgent radio
+and corroborated garage invitations bypass inference; the production
+non-urgent decision deadline remains two seconds, with deterministic
+fallback and no free-text model radio, setting writes or cloud inference.
+Prior response quality, latency and NVIDIA GPU fit still require physical
+QA at RTX 4060 8 GB, i5-12400 and 32 GB RAM. CPU-smoke qualification of
+the actual external sources includes mandatory Windows Defender scan
+before launching the pinned runtime; it is not a GPU benchmark.
+The standard portable runtime targets Windows x64 (NVIDIA/CPU);
+additional AMD-specific acceleration is not yet physically qualified.
 
-Before the first practice, install [Ollama for Windows](https://ollama.com/download/windows), then
-run `ollama pull qwen3:4b-instruct` once. Internet is required only to
-obtain the runtime/model; afterwards ARE uses the local service. For
-local-only Ollama operation set `OLLAMA_NO_CLOUD=1` in Windows user
-environment variables and restart Ollama. ARE never calls a cloud API.
-Target machine: RTX 4060 8 GB, i5-12400, 32 GB RAM. The installation,
-real-model response quality, GPU memory use and inference latency
-remain physical acceptance items; mocked local transport does not prove
-these properties.
+Sources: [Ollama standalone Windows](https://docs.ollama.com/windows),
+[Ollama v0.40.25 assets](https://github.com/ollama/ollama/releases/expanded_assets/v0.40.25),
+[Qwen3 official tag](https://ollama.com/library/qwen3:4b-instruct).
+The component is optional internally, but installation is automatic for
+the user; they only download Launcher and launch ARE. Launcher 2.0.1
+and Ruslan Voice Engine 1.0.0 are unchanged.
 
 E — LIVE-first interface and consolidated Candidate acceptance.
 SETUP LAB's current and weekend views show practice focus, processed
