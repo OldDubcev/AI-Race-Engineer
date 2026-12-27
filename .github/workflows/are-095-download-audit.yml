@@ -1,0 +1,115 @@
+name: ARE 0.9.5 original artifact security audit
+on:
+  push:
+    branches: [security/are-095-download-audit]
+    paths: ['.github/workflows/are-095-download-audit.yml']
+permissions:
+  actions: read
+  contents: read
+env:
+  ARTIFACT_URL: https://api.github.com/repos/OldDubcev/AI-Race-Engineer/actions/artifacts/18000065161/zip
+  ARTIFACT_SHA256: 95f7327a9624986ba9b6506d5a7bacccee5b5e1ea9923210e08d9168d6873d02
+  INNER_ZIP: AI-Race-Engineer-v0.9.5-Windows-Candidate-Unsigned.zip
+jobs:
+  defender:
+    if: github.repository == 'OldDubcev/AI-Race-Engineer'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obtain and verify original immutable artifact (do not execute)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'are-original-artifact-audit'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $zip=Join-Path $root 'original.zip'
+          curl.exe --silent --show-error --fail --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -o $zip $env:ARTIFACT_URL
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant() -ne $env:ARTIFACT_SHA256) { throw 'Artifact digest mismatch' }
+          $outer=Join-Path $root 'outer'
+          Expand-Archive -LiteralPath $zip -DestinationPath $outer
+          $inner=Join-Path $outer $env:INNER_ZIP
+          $expected=((Get-Content -LiteralPath ($inner+'.sha256') -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+          if ($expected -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -Algorithm SHA256 $inner).Hash.ToLowerInvariant() -ne $expected) { throw 'Candidate inner checksum mismatch' }
+          Expand-Archive -LiteralPath $inner -DestinationPath (Join-Path $root 'extracted')
+          Write-Host "Verified outer SHA256: $env:ARTIFACT_SHA256"
+          Write-Host "Verified candidate ZIP SHA256: $expected"
+      - name: Update Defender signatures and scan original archive and extracted contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $status=Get-MpComputerStatus
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled) { throw 'Defender antivirus is not active on this runner; no clean verdict' }
+          $platform=Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
+          $scanner=Get-ChildItem -LiteralPath $platform -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object { Join-Path $_.FullName 'MpCmdRun.exe' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$scanner) { $scanner=Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          if (!(Test-Path -LiteralPath $scanner)) { throw 'Defender command line not available' }
+          & $scanner -SignatureUpdate
+          if ($LASTEXITCODE -ne 0) { throw 'Defender signature update failed' }
+          $status=Get-MpComputerStatus
+          $status | Select-Object AMRunningMode,AntivirusEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated,AMEngineVersion | Format-List
+          if (!$status.AntivirusSignatureLastUpdated -or ((Get-Date)-$status.AntivirusSignatureLastUpdated).TotalHours -gt 48) { throw 'Defender signatures stale' }
+          $root=Join-Path $env:RUNNER_TEMP 'are-original-artifact-audit'
+          # Report-only custom scan on this disposable runner; protection is not changed.
+          # Defender ignores exclusions and scans archives with this option.
+          & $scanner -Scan -ScanType 3 -File $root -DisableRemediation
+          if ($LASTEXITCODE -ne 0) { throw "Defender detection or scan error: $LASTEXITCODE" }
+          if ((Get-FileHash -Algorithm SHA256 (Join-Path $root 'original.zip')).Hash.ToLowerInvariant() -ne $env:ARTIFACT_SHA256) { throw 'Original altered during scan' }
+          Write-Host 'DEFENDER original artifact scan completed with exit 0'
+  clamav:
+    if: github.repository == 'OldDubcev/AI-Race-Engineer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obtain and verify original immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/are-original-artifact-audit"
+          mkdir -p "$root"
+          curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -o "$root/original.zip" "$ARTIFACT_URL"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$root/original.zip" | sha256sum --check
+          python3 - <<'PY'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'are-original-artifact-audit'
+          def extract(archive,dest):
+              with zipfile.ZipFile(archive) as z:
+                  if sum(i.file_size for i in z.infolist())>2_000_000_000:
+                      raise ValueError('Unexpected expanded archive size')
+                  for info in z.infolist():
+                      if not (dest/info.filename).resolve().is_relative_to(dest.resolve()):
+                          raise ValueError('Unsafe archive path')
+                  z.extractall(dest)
+          outer=root/'outer'
+          extract(root/'original.zip',outer)
+          inner=outer/os.environ['INNER_ZIP']
+          expected=pathlib.Path(str(inner)+'.sha256').read_text().split()[0].lower()
+          with inner.open('rb') as f:
+              actual=hashlib.file_digest(f,'sha256').hexdigest()
+          if actual!=expected:
+              raise ValueError('Inner candidate hash mismatch')
+          print('Verified candidate ZIP SHA256:',actual)
+          extract(inner,root/'extracted')
+          PY
+      - name: Install distro ClamAV and update official signature database
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
+          if systemctl is-active --quiet clamav-freshclam; then
+            sudo systemctl stop clamav-freshclam
+          fi
+          sudo freshclam --stdout
+          clamscan --version
+      - name: Scan archive and extracted contents without executing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/are-original-artifact-audit"
+          clamscan --recursive --infected --max-filesize=512M --max-scansize=2048M --max-recursion=30 --max-files=50000 --alert-exceeds-max=yes "$root"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$root/original.zip" | sha256sum --check
