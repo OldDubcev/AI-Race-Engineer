@@ -396,7 +396,7 @@ class LiveSetupCore:
                 "damage_or_unknown":"повреждения не подтверждены", "distance_gap":"пропуск участков",
                 "weather_missing_or_changed":"погода не подтверждена", "lap_time":"нет времени круга"}
         clean=sum(l.eligible for l in laps)
-        detail=", ".join(f"{labels.get(k,"другие условия сравнения")} ({n})" for k,n in reasons.most_common(3))
+        detail=", ".join(f"{labels.get(k,'другие условия сравнения')} ({n})" for k,n in reasons.most_common(3))
         return f"Последние {len(laps)}: для строгого сравнения — {clean}."+(" Причины: "+detail+"." if detail else "")
 
     def _progress_report(self,now):
