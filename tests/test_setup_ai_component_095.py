@@ -4,10 +4,13 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import sys
 from threading import Event
 import unittest
 from unittest.mock import patch, Mock
 import zipfile
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 
 from ai_component import (AIComponentError, ManagedBackend, MODEL_MANIFEST, MODEL_SHA,
     RUNTIME_SHA, RUNTIME_VERSION, default_enabled, download, install_model,
