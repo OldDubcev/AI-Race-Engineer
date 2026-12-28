@@ -95,7 +95,11 @@ class LiveAdvisorTests(unittest.TestCase):
             if state and state.advice and state.advice.code.startswith("progress:"):
                 reports[state.advice.code]=decision_for(state)
         self.assertGreaterEqual(len(reports),3)
-        for decision in reports.values():
+        self.assertIn("progress:2:pace", reports)
+        self.assertIsNone(reports["progress:2:pace"])
+        for code,decision in reports.items():
+            if code.startswith("progress:2:"):
+                continue
             self.assertIsNotNone(decision)
             self.assertIn("evidence_quality",decision.context)
             self.assertTrue(any("Замер" in c["radio"] or "замер" in c["radio"] for c in decision.choices))
@@ -272,7 +276,7 @@ class LiveAdvisorTests(unittest.TestCase):
             self.fail("Expected a fresh worker state")
         for packet,t in raw:
             owner=deliver(packet,base+t)
-        old=await_state(owner,base+30.5,lambda s:s.advice is not None)
+        old=await_state(owner,base+30.5,lambda s:s.advice is not None and s.lap==5 and s.updated_at==base+30.5)
         self.assertGreaterEqual(old.completed,3)
         def rewind(target,frame,at):
             b=bytearray(flbk(32.,target))

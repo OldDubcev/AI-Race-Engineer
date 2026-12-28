@@ -86,6 +86,13 @@ class OwnedReplayHost090:
         except (OSError, RuntimeError, TypeError, ValueError):
             return ()
 
+    def refresh_browser(self):
+        """Refresh a mounted library after publication, never disrupt playback."""
+        if (not self._closed and self._player_choice is None
+                and self.shell.current_section == "replay"
+                and (self._import_future is None or self._import_future.done())):
+            self.shell.select("replay")
+
     def _build_browser(self, parent):
         if self._player_choice is not None and self._session is not None:
             if not self._session.closed:
@@ -102,12 +109,12 @@ class OwnedReplayHost090:
                  bg=PALETTE["canvas"], fg=PALETTE["text"],
                  font=("Segoe UI", 22, "bold"), anchor="w").pack(
                      fill="x", pady=(8, 3))
-        tk.Label(frame, text="МОИ ГОНКИ  /  БИБЛИОТЕКА ЗАПИСЕЙ",
+        tk.Label(frame, text="МОИ СЕССИИ  /  БИБЛИОТЕКА ЗАПИСЕЙ",
                  bg=PALETTE["canvas"], fg=PALETTE["accent"],
                  font=("Segoe UI", 10, "bold"), anchor="w").pack(
                      fill="x", pady=(1, 4))
         tk.Label(frame,
-                 text="Одна история гонки с учётом Flashback. "
+                 text="История сессии с учётом Flashback. "
                       "Только завершённые записи текущего пилота.",
                  bg=PALETTE["canvas"], fg=PALETTE["muted"],
                  font=("Segoe UI", 10), anchor="w").pack(
@@ -119,7 +126,7 @@ class OwnedReplayHost090:
                         highlightbackground=PALETTE["divider"],
                         highlightthickness=1)
         card.pack(fill="x", pady=(0, 13))
-        tk.Label(card, text="Выберите гонку",
+        tk.Label(card, text="Выберите сессию",
                  bg=PALETTE["surface"], fg=PALETTE["text"],
                  font=("Segoe UI", 13, "bold"), anchor="w").pack(
                      fill="x", padx=18, pady=(16, 2))
@@ -146,12 +153,12 @@ class OwnedReplayHost090:
         for i, (filename, _) in enumerate(sources):
             # The archive has no trusted race/date metadata in its ledger.
             # Do not invent track, date, number of laps or classification.
-            race_list.insert("end", f"  {i + 1:02d}    Запись гонки   ·   {filename}")
+            race_list.insert("end", f"  {i + 1:02d}    Запись сессии   ·   {filename}")
         if sources:
             race_list.selection_set(0)
             race_list.activate(0)
         else:
-            race_list.insert("end", "  Завершённых гонок пока нет")
+            race_list.insert("end", "  Завершённых сессий пока нет")
 
         def selected_index():
             selected = race_list.curselection()

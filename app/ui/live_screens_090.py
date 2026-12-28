@@ -413,6 +413,11 @@ class LiveScreens090:
         if self.simulation or not callable(read) or not facts:
             return
         state=read()
+        # The asynchronous worker can publish a newer timestamp between
+        # the UI's facts snapshot and this read. Use the latest observed
+        # time within one UI tick, not a negative traffic age.
+        if state is not None and 0<state.updated_at-now<=.25:
+            now=state.updated_at
         if not safe_radio_window(state,facts,now):
             return state
         advice=state.advice
@@ -546,5 +551,3 @@ class LiveScreens090:
         self._radio.reset()
         self._voice.close()
         self._race_context.reset("closed")
-
-

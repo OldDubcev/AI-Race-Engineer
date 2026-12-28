@@ -114,7 +114,7 @@ class LocalAI095Tests(unittest.TestCase):
         http.getresponse.return_value.read.return_value=json.dumps(response).encode()
         with patch("local_engineer_ai.http.client.HTTPConnection",return_value=http) as connection:
             self.assertEqual(backend.choose(request()),1)
-            connection.assert_called_once_with("127.0.0.1",11434,timeout=8.)
+            connection.assert_called_once_with("127.0.0.1",11434,timeout=3.)
             args,kwargs=http.request.call_args
             self.assertEqual(args,("POST","/api/chat"))
             payload=json.loads(kwargs["body"])

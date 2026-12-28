@@ -19,9 +19,11 @@ PORT=11434
 MAX_REPLY=65536
 MAX_REQUEST=16384
 CONTEXT=2048
-WAIT_SECONDS=10.0
+# At a lap boundary a usable straight may last only a few seconds.
+# Freeze the verified default if the optional model misses that radio window.
+WAIT_SECONDS=3.5
 REQUEST_TIMEOUT=2.0
-DECISION_TIMEOUT=8.0
+DECISION_TIMEOUT=3.0
 COOLDOWN_SECONDS=45.
 RETRY_SECONDS=60.
 KEEP_ALIVE="5m"

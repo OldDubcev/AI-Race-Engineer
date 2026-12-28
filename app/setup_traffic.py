@@ -48,10 +48,14 @@ def classify(slots, player, length, roster_count):
             type(player) is not int or not 0<=player<24 or
             type(length) is not int or not 1000<=length<=30000):
         return UNKNOWN
-    def valid_distance(x):
-        return type(x) in (int,float) and math.isfinite(x) and -100<=x<=length+100
+    def valid_distance(x, driver):
+        # F1 reports a signed distance from the timing line. Outlaps (and
+        # interrupted inlaps) can run almost one full lap below zero.
+        # Modulo is valid only inside the bounded physical lap range.
+        minimum = -length if driver in (2, 3) else -100
+        return type(x) in (int,float) and math.isfinite(x) and minimum<=x<=length+100
     own,pos,pit,driver,result=slots[player]
-    if not valid_distance(own) or driver not in (1,2,3,4) or result!=2 or pit!=0:
+    if not valid_distance(own,driver) or driver not in (1,2,3,4) or result!=2 or pit!=0:
         return UNKNOWN
     # Occupied slots require a real result state; classification position
     # is not required in practice. Inactive unranked slots are ambiguous.
@@ -69,7 +73,7 @@ def classify(slots, player, length, roster_count):
             continue
         if d==0 and r in (1,2):
             continue
-        if d==0 or not valid_distance(dist):
+        if d==0 or not valid_distance(dist,d):
             uncertain=True
             continue
         delta=(dist-own)%length

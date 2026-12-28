@@ -387,7 +387,7 @@ class LocalRadioVoice:
         if entry.code=="SETUP_CHECK":
             if v.get("session_type_id") not in (1,2,3,4) or v.get("safety_car")!=0:
                 return False
-            if not active and not (v.get("speed")==0 and v.get("driver_status")==0):
+            if not active and not (0<=v.get("speed",-1)<=2 and v.get("driver_status")==0):
                 if (v.get("pit_status")!=0 or v.get("driver_status") not in (1,4)
                         or v.get("speed",0)<80 or abs(v.get("steer",1))>.08
                         or v.get("brake",1)>.10 or v.get("throttle",0)<.35):

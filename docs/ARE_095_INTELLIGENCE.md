@@ -93,7 +93,7 @@ The model selects one bounded option from already evidence-checked
 observations or follow-up checks. The local worker prepares the model
 before the drive and never cancels model warmup on Flashback. Urgent radio
 and corroborated garage invitations bypass inference; the production
-non-urgent practice decision deadline is ten seconds (eight-second inference HTTP timeout), with deterministic
+practice decision deadline is 3.5 seconds (three-second inference HTTP timeout), with deterministic
 fallback and no free-text model radio, setting writes or cloud inference.
 Prior response quality, latency and NVIDIA GPU fit still require physical
 QA at RTX 4060 8 GB, i5-12400 and 32 GB RAM. CPU-smoke qualification of
@@ -526,15 +526,35 @@ to the Ruslan model or Launcher.
   context. A rejected packet remains in the original RAW recording, invalidates
   current setup freshness, but cannot reset LIVE series or create a version.
   Raw archive analysis retains its own original evidence semantics.
-- In a normal stint, after each three completed observations beyond the first
-  transition, the engineer can report measured valid lap timing, fuel or tyre
-  wear even without a strict handling diagnosis. Incomplete data produces
+- In a normal stint, after two confirmed timed laps the engineer publishes
+  a first deterministic progress report; on every third subsequent completed
+  observation beyond the first transition, the engineer can report measured
+  valid lap timing, fuel or tyre wear even without a strict handling diagnosis. Incomplete data produces
   explicit quality information; no forced change or causal attribution.
   The local model ranks only verified report/follow-up choices; timeout or
   unavailable model keeps the deterministic default. Factual reports can use
-  a safe straight with incomplete traffic classification, but not confirmed
-  nearby traffic. Strong garage advice and strict A/B retain their guards.
+  a safe straight with incomplete or near traffic classification, while
+  directional garage advice still requires clear traffic. Strict A/B retains
+  its original guards.
 - SETUP LAB and LIVE ANALYTICS display recent comparison exclusion reasons and
   per-service actual local request/accepted response counters; raw telemetry
   and personal identifiers are not sent as a prompt.
 
+
+## Candidate QA: recorded FP1 regression
+
+The completed FP1 recording was valid and registered, but the global active
+writer check hid it during FP2. Use the same path-specific proof in Replay
+and Setup Lab: the completed-only sink writes under .pending; previously
+sealed and registered sibling SQLite files remain readable. Unknown, legacy
+active writers, unregistered and staged files are not authorized.
+
+The 2026 LapData stream includes signed distances down to one track length
+for outlaps and inlaps. Accept these within that bounded range and compare
+cyclic distance; do not downgrade the entire field to unknown merely because
+an outlap has not passed the timing line. The supplied FP1 improved from
+zero to three of the last three strictly comparable laps. The first report
+is independent of model latency; grounded later options have a 3.5-second
+deadline. Replaying the real packet stream through the LIVE and radio
+pipeline produced two analytical journal entries and two voice submissions
+with a simulated inference deadline. This is not physical audio or GPU QA.

@@ -407,16 +407,18 @@ class LiveSetupCore:
             return
         start=self.setup_marks[-1][0] if self.setup_marks else 0
         count=max(0,sum(seq>start for seq,_,_ in self.lap_marks)-1)  # omit initial transition observation
-        if count<3 or count%3 or (self.advice and self.advice.kind in ("test","result")):
+        if count<2 or (count!=2 and count%3) or (self.advice and self.advice.kind in ("test","result")):
             return
         laps=self._stint_laps()[-3:]
-        if len(laps)<3:
+        if len(laps)<2:
             return
         blocked={"partial_start","partial_finish","distance_regression",
                  "pit_or_non_flying","invalid_or_unknown","lap_time","caution","caution_or_unknown",
                  "setup_missing_or_changed","setup_changed","damage_or_unknown"}
         timed=[l for l in laps if l.setup_id==self.setup_id and l.lap_time_ms is not None
                and not blocked.intersection(l.exclusions)]
+        if count==2 and len(timed)<2:
+            return
         resource=[l for l in timed if l.resources is not None]
         choices=[]
         def add(code,text,detail,support):
@@ -493,7 +495,9 @@ class LiveSetupCore:
             choices.append(replace(choices[0],text=choices[0].text+" Учитываем трафик при сравнении.",
                                    detail=choices[0].detail+" Repeat the run; no setup change asserted."))
         self.advice=choices[0]
-        self.options=tuple(choices) if len(choices)>1 else ()
+        # Give the first two measured laps immediate factual feedback.
+        # Let Qwen choose between richer verified options starting on lap 3.
+        self.options=tuple(choices) if count>=3 and len(choices)>1 else ()
 
     def _diagnostic_advice(self,d,window,now,*,strong=False):
         if strong:
@@ -507,8 +511,27 @@ class LiveSetupCore:
                    "exit_throttle_lift":"Повторяется сброс газа на разгоне. Пока продолжай, причину ещё проверяем.",
                    "brake_reapplication":"Повторяется дополнительное нажатие тормоза в одной зоне. Проверим торможение.",
                    "vertical_load_change":"В одной зоне повторяется резкое изменение вертикальной нагрузки. Проверим траекторию."}
-            if d.code.startswith("tyre_"):
-                text="Повторяется разница состояния шин одной оси. Проверим шины на следующем выезде."
+            if d.code.startswith(("tyre_surface_","tyre_wear_")):
+                axle,side=d.code.split("_")[-2:]
+                side_word={"left":"Левая","right":"Правая"}[side]
+                axle_word={"front":"передняя","rear":"задняя"}[axle]
+                surface=d.code.startswith("tyre_surface_")
+                metric="surface_delta_c" if surface else "wear_delta_pp"
+                deltas=[abs(value) for e in d.evidence for key,value in e.metrics
+                        if key==metric and math.isfinite(value)]
+                if not deltas:
+                    return None
+                delta=round(median(deltas))
+                opposite="правой" if side=="left" else "левой"
+                form=0 if delta%10==1 and delta%100!=11 else 1 if 2<=delta%10<=4 and not 12<=delta%100<=14 else 2
+                if surface:
+                    unit=("градус","градуса","градусов")[form]
+                    text=(f"{side_word} {axle_word} шина на одном участке горячее "
+                          f"{opposite} примерно на {delta} {unit}. Проверим, сохраняется ли разница по кругу.")
+                else:
+                    unit=("процентный пункт","процентных пункта","процентных пунктов")[form]
+                    text=(f"{side_word} {axle_word} шина изношена сильнее "
+                          f"{opposite} примерно на {delta} {unit}. Проверим состояние в гараже.")
             elif d.code.startswith("wheel_rotation_drop_"):
                 text="Повторяется падение скорости вращения колеса при торможении. Проверим торможение."
             elif d.code.startswith("rear_rotation_excess_"):
@@ -720,9 +743,9 @@ def safe_radio_window(state,facts,now):
     if v.get("session_type_id") not in PRACTICE or v.get("safety_car")!=0:
         return False
     controls={"speed","driver_status","steer","brake","throttle"}
-    if any(f.age_seconds>.35 for f in facts if f.channel in controls):
+    if any(not 0<=now-f.observed_at<=.35 for f in facts if f.channel in controls):
         return False
-    if v.get("speed")==0 and v.get("driver_status")==0:
+    if 0<=v.get("speed",-1)<=2 and v.get("driver_status")==0:
         return True
     traffic_ok=(state.traffic==CLEAR or state.advice.kind!="test")
     return (traffic_ok and state.traffic_at is not None

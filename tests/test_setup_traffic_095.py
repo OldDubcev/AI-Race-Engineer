@@ -46,6 +46,16 @@ class TrafficTests(unittest.TestCase):
             self.assertEqual(classify(slots,21,5000,2),expected)
         self.assertIsNone(decode_lap_slots(packet({21:own})[:-1]))
 
+    def test_signed_outlap_and_inlap_distances_are_cyclic_not_unknown(self):
+        own=(100.,1,0,1,2)
+        for driver in (2,3):
+            for distance,expected in ((-4950., "near"),(-3500., "clear"),
+                                      (-5001., "unknown")):
+                slots=decode_lap_slots(packet({21:own,2:(distance,2,0,driver,2)}))
+                self.assertEqual(classify(slots,21,5000,2),expected)
+        slots=decode_lap_slots(packet({21:own,2:(-3500.,2,0,1,2)}))
+        self.assertEqual(classify(slots,21,5000,2),"unknown")
+
     def test_roster_count_is_bound_to_packet(self):
         p=bytearray(1470)
         p[:2]=b"\xea\x07"
