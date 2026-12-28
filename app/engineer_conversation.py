@@ -209,8 +209,21 @@ class EngineerConversation:
         # A separate optional follow-up never resets the primary report
         # cooldown. Keep a short common radio gap for intelligibility.
         self._last[category]=now
+        # Preserve the exact location and bounded observed facts in the
+        # existing journal (no schema change; old entries remain readable).
+        measured=[]
+        region=getattr(advice,"region_m",())
+        if (len(region)==2 and all(type(v) in (int,float) and math.isfinite(v) for v in region)
+                and 0<=region[0]<region[1]<=30000):
+            measured.extend((("region_start_m",region[0]),("region_end_m",region[1])))
+        for lap,distance,speed,metrics,_traffic in getattr(advice,"measured_events",())[:3]:
+            values=(("distance_m",distance),("speed_kph",speed),*metrics)
+            for name,value in values:
+                if (type(lap) is int and 1<=lap<=255 and isinstance(name,str)
+                        and len(name)<=48 and type(value) in (int,float) and math.isfinite(value)):
+                    measured.append((f"lap_{lap}_{name}",value))
         return self._entry(now,int(self._previous["lap"]) if "lap" in self._previous else None,False,"SETUP_CHECK",3,
-                           advice.text,advice.evidence)
+                           advice.text,advice.evidence,measurements=tuple(measured[:32]))
 
     def update(self, facts, *, now, context_state=None, simulation=False):
         if type(now) not in (int, float) or not math.isfinite(now):

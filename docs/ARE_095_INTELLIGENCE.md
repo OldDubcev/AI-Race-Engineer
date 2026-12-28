@@ -59,6 +59,10 @@ ML LAB remains independent, no new runtime dependency.
 
 Следующие этапы остаются прежними: 0.9.6 RACE ANALYTICS → 0.9.7 Architecture & Performance → 1.0 RC без новых функций → 1.0. Стабильная 0.9.4, Launcher 2.0.1 и Ruslan Voice Engine 1.0.0 не меняются этим документом.
 
+## Исправления после разбора ошибок требований и QA (29.12.2026)
+
+См. [ARE_095_REQUIREMENTS_REVIEW.md](ARE_095_REQUIREMENTS_REVIEW.md): устранены неверная атрибуция перехода между поворотами, потеря локализации/доказательств в радио, повтор одинакового rolling-window наблюдения, потеря не поставленного во время прогрева запроса. Бюджет 60 s HTTP / 75 s acceptance временный и неблокирующий, не подтверждённая производительность RTX 4060; опционально выводятся реальные runtime timing fields. Полный локальный прогон 1149, 1080 pass, 69 skipped; private FP1 повторён с timeout probe, 5 аналитических реплик без трёх ложных дублей, физический GPU/голос не проверены. Следующие исторические записи 15/20 относятся к предыдущей реализации. Матрица 20/20 и целевой интеллект всё ещё release blocker.
+
 ## Revised release direction — LIVE first (owner approved)
 
 > Historical implementation record; new mandatory scope and release gate are defined above.

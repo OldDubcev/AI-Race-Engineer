@@ -46,7 +46,7 @@ def main():
                 raise RuntimeError("Managed runtime did not recognize pinned model: "+status)
             backend.warmup()
             # Hosted CPU smoke verifies the actual new structured API;
-            # production uses a 15-second nonblocking inference deadline.
+            # smoke is not a benchmark of the provisional production budget.
             decision=Decision(("qualification",),{"stage":1,"focus":"balance","measured_laps":[
                 {"lap":2,"lap_time_ms":81990,"coverage":.8,"exclusions":["traffic_near"],"fuel_used_kg":1.1},
                 {"lap":3,"lap_time_ms":83000,"coverage":.9,"exclusions":[],"fuel_used_kg":1.05}]},(

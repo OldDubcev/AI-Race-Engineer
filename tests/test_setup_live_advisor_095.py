@@ -104,6 +104,19 @@ class LiveAdvisorTests(unittest.TestCase):
             self.assertTrue(any("Замер" in c["radio"] or "замер" in c["radio"] for c in decision.choices))
         self.assertGreaterEqual(core.completed,9)
 
+    def test_rolling_reports_rotate_instead_of_repeating_identical_fact(self):
+        core=LiveSetupCore()
+        reports={}
+        for packet,t in stream(laps=9,neutral=True):
+            core.ingest(packet,t,OWNER)
+            state=core.state()
+            if state and state.advice and state.advice.code.startswith("progress:"):
+                reports[state.advice.key]=state.advice
+        texts=[a.text for a in reports.values()]
+        self.assertEqual(len(texts),len(set(texts)))
+        self.assertTrue(any(a.code.endswith(":fuel") for a in reports.values()))
+        self.assertTrue(any(a.code.endswith(":wear") for a in reports.values()))
+
     def test_six_laps_without_any_setup_still_produce_measured_ai_decisions(self):
         from live_setup_advisor import decision_for, independent_practice_advice
         core=LiveSetupCore()

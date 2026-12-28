@@ -51,7 +51,7 @@ class Backend:
     def warmup(self):
         self.warmed+=1
 
-    def choose(self,decision):
+    def choose(self,decision,*,timeout=DECISION_TIMEOUT):
         self.requests.append(decision)
         self.started.set()
         if self.gate is not None:
@@ -109,12 +109,14 @@ class LocalAI095Tests(unittest.TestCase):
                 self.assertIn(backend.model_status(),("model_mismatch","model_missing"))
 
         response={"model":MODEL,"done":True,"done_reason":"stop",
+                  "load_duration":123000000,"prompt_eval_duration":18340000000,"eval_duration":2190000000,
                   "message":{"role":"assistant","content":'{"choice":1}'}}
         http=Mock()
         http.getresponse.return_value.status=200
         http.getresponse.return_value.read.return_value=json.dumps(response).encode()
         with patch("local_engineer_ai.http.client.HTTPConnection",return_value=http) as connection:
             self.assertEqual(backend.choose(request()),1)
+            self.assertEqual(dict(backend.last_timing),{"загрузка":123,"контекст":18340,"генерация":2190})
             connection.assert_called_once_with("127.0.0.1",11434,timeout=DECISION_TIMEOUT)
             args,kwargs=http.request.call_args
             self.assertEqual(args,("POST","/api/chat"))
@@ -133,7 +135,7 @@ class LocalAI095Tests(unittest.TestCase):
     def test_candidate_latency_and_timeout_do_not_disable_engine(self):
         clock=[100.]
         class MeasuredBackend(Backend):
-            def choose(self,decision):
+            def choose(self,decision,*,timeout=DECISION_TIMEOUT):
                 clock[0]+=2.062
                 if self.choice is None:
                     raise TimeoutError()
@@ -154,6 +156,29 @@ class LocalAI095Tests(unittest.TestCase):
         third=request(("recovery",))
         worker.offer(third)
         self.assertTrue(until(lambda:worker.resolve(third.token).assisted))
+
+    def test_offer_during_warmup_can_retry_same_unsubmitted_token(self):
+        class SlowWarmup(Backend):
+            def warmup(self):
+                self.started.set()
+                self.gate.wait(2.)
+        gate=Event()
+        backend=SlowWarmup(gate=gate)
+        worker=LocalDecisionWorker(backend=backend,cooldown=0)
+        self.addCleanup(worker.close)
+        self.addCleanup(gate.set)
+        worker.prepare(OWNER)
+        self.assertTrue(backend.started.wait(1))
+        d=request()
+        self.assertFalse(worker.offer(d))
+        self.assertEqual(worker.resolve(d.token),Selection())
+        self.assertEqual(backend.requests,[])
+        gate.set()
+        self.assertTrue(until(lambda:worker.status[1]=="ready"))
+        self.assertTrue(worker.offer(d))
+        self.assertTrue(until(lambda:worker.resolve(d.token).assisted))
+        self.assertTrue(worker.offer(d))
+        self.assertEqual(len(backend.requests),1)
 
     def test_deadline_freezes_fallback_and_late_answer_never_replaces(self):
         gate=Event()
@@ -248,24 +273,24 @@ class LocalAI095Tests(unittest.TestCase):
             content=json.loads(payload["messages"][1]["content"])
             self.assertEqual(content["programme"]["measured_laps"][0]["lap_time_ms"],81990)
             self.assertNotIn("local-only",payload["messages"][1]["content"])
-            self.assertEqual(req.call_args.kwargs["timeout"],15.)
+            self.assertEqual(req.call_args.kwargs["timeout"],DECISION_TIMEOUT)
         for bad in ('{"choice":0,"check":"observe_fuel"}','{"choice":0,"check":"compare_pace","setup":55}',
                     '{"choice":0,"check":[]}','{"choice":1,"check":"compare_pace"}'):
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 parse_assessment(bad,choices)
 
-    def test_response_after_previous_three_second_limit_is_accepted(self):
+    def test_response_after_previous_fifteen_second_limit_is_accepted(self):
         clock=[100.]
         class MeasuredBackend(Backend):
-            def choose(self,decision):
-                clock[0]+=3.078
+            def choose(self,decision,*,timeout=DECISION_TIMEOUT):
+                clock[0]+=31.078
                 return Assessment(0,"observe_wear")
         d=Decision(("late-but-valid",),{"measured_laps":[{"lap":2}]},
                    ({"index":0,"code":"rear_wear"},))
         ai=self.ready(MeasuredBackend(),clock=lambda:clock[0])
         ai.offer(d)
         self.assertTrue(until(lambda:ai.resolve(d.token).assisted))
-        self.assertEqual(ai.status,(True,"ready",3078))
+        self.assertEqual(ai.status,(True,"ready",31078))
         self.assertEqual(ai.resolve(d.token).check,"observe_wear")
 
     def test_garage_trial_and_weak_diagnostics_do_not_delegate_permission(self):

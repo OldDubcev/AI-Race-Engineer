@@ -52,7 +52,7 @@ class LiveSetupAdvice:
     @property
     def key(self):
         # One proactive call per configuration/symptom in this live generation.
-        return self.owner,self.setup_id,self.kind,self.code
+        return self.owner,self.setup_id,self.kind,self.code,self.region_m
 
 
 @dataclass(frozen=True)
@@ -121,6 +121,7 @@ class LiveSetupCore:
         self.options=()
         self.measured_laps=()
         self.last_quality_text=None
+        self.progress_seen={}
         self.lap=None
         self.completed=0
         self.lap_marks=[]  # (end sequence, game time, counted for its active setup)
@@ -149,6 +150,7 @@ class LiveSetupCore:
         self.lap_marks=[m for m in self.lap_marks if m[1]<target]
         self.setup_marks=[m for m in self.setup_marks if m[1]<target]
         keep={m[0] for m in self.lap_marks}
+        self.progress_seen={k:v for k,v in self.progress_seen.items() if v[1] in keep}
         retained=[l for l in self.collector.laps if l.end_sequence in keep]
         self.owner=owner
         self._resume(retained)
@@ -370,13 +372,27 @@ class LiveSetupCore:
             advice=self._diagnostic_advice(d,window,now)
             if advice is not None:
                 choices.append(advice)
-        if not choices:
+        novel=[]
+        for a in choices:
+            key=(a.setup_id,self.setup_aux,a.code,a.region_m)
+            if self.progress_seen.get(key,(None,None))[0]!=a.text:
+                novel.append((a,key))
+        if not novel:
             self._progress_report(now)
             return
-        self.advice=choices[0]
-        # Structured AI chooses a check based on observations and actual
-        # metrics. Do not duplicate each option with prewritten followups.
-        self.options=tuple(choices[:6])
+        self.advice,key=novel[0]
+        self._remember_observation(key,self.advice.text)
+        # Rotate verified strict observations as well as the ordinary
+        # progress report; one persistent symptom must not monopolize radio.
+        self.options=tuple(a for a,_ in novel[:6])
+
+    def _remember_observation(self,key,signature):
+        # Store the completed lap boundary, not an in-progress sample.
+        # The native rewind can retain the observations that survived it.
+        if self.collector.laps:
+            self.progress_seen[key]=(signature,self.collector.laps[-1].end_sequence)
+            if len(self.progress_seen)>256:
+                self.progress_seen.pop(next(iter(self.progress_seen)))
 
     def _stint_laps(self):
         start=self.setup_marks[-1][0] if self.setup_marks else 0
@@ -442,18 +458,19 @@ class LiveSetupCore:
                 for l in resource):
             return
         choices=[]
-        def add(code,text,detail,support):
-            refs=("live_stint_report",code)+tuple(f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in support)
+        def add(code,text,detail,support,region=(),events=()):
+            refs=("live_stint_report",code)+((f"region:{region[0]}-{region[1]}m",) if region else ())+tuple(
+                f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in support)
             choices.append(LiveSetupAdvice(self.owner,self.setup_id,laps[-1].lap,now,"observation",
-                f"progress:{count}:{code}",(),tuple(l.lap for l in support),text,refs,detail))
+                f"progress:{count}:{code}",region,tuple(l.lap for l in support),text,refs,detail,events))
         # Traffic obscures causation, not the driver's measured inputs.
         # When strict recurrence is unavailable, surface a repeated driving
         # observation as a check, NEVER as a mechanical diagnosis or setup edit.
         descriptions={
-            "steering_response":"На одном участке повторяется увеличение угла руля.",
-            "loaded_steering_reversal":"На одном участке повторяются встречные коррекции рулём.",
-            "exit_throttle_lift":"На одном участке повторяется сброс газа на выходе.",
-            "brake_reapplication":"На одном участке повторяется второе нажатие тормоза."}
+            "steering_response":("повторяется увеличение угла руля", "Повтори скорость входа и траекторию."),
+            "loaded_steering_reversal":("повторяются встречные коррекции рулём", "Повтори траекторию, проверим стабильность."),
+            "exit_throttle_lift":("повторяется сброс газа после начала разгона", "Повтори выход с плавным открытием газа, если позволяет траектория."),
+            "brake_reapplication":("повторяется второе нажатие тормоза", "Повтори точку торможения и отпускание педали.")}
         groups={}
         for l in timed:
             if "damage_or_unknown" in l.exclusions:
@@ -466,14 +483,31 @@ class LiveSetupCore:
             if len(support)<2:
                 continue
             selected=[l for l in timed if l.lap in support]
-            add("driving_"+code,descriptions[code]+
-                " Влияние трафика не исключено. Проверь этот участок на свободной трассе.",
-                f"Repeated measured driver input near {bin_index*50} m; traffic can explain it, no causal diagnosis.",
-                selected)
+            region=(bin_index*50,(bin_index+1)*50)
+            clear=all(e.traffic_state==CLEAR for e in events)
+            topic="driving_"+code
+            # A new rolling 3-lap window is not a new finding. Allow a
+            # substantially changed traffic state, but rotate away from an
+            # unchanged region/topic rather than starving all other facts.
+            key=(self.setup_id,self.setup_aux,topic,region)
+            if self.progress_seen.get(key,(None,None))[0]==clear:
+                continue
+            observation,check=descriptions[code]
+            text=f"На отметке {region[0]} метров от линии старта {observation}."
+            if code=="exit_throttle_lift":
+                drops=[dict(e.metrics).get("throttle_drop") for e in events]
+                if all(v is not None for v in drops):
+                    text+=f" Снижение газа примерно на {round(median(drops)*100)} процентных пунктов."
+            text+=" Причина пока не установлена."
+            if not clear:
+                text+=" Трафик не исключён, повтори на свободной трассе."
+            else:
+                text+=" "+check
             measured=tuple((e.lap,round(e.distance_m,1),round(e.speed_kph,1),
                             tuple((k,round(v,3)) for k,v in e.metrics if math.isfinite(v)),e.traffic_state)
                            for e in events[:6])
-            choices[-1]=replace(choices[-1],measured_events=measured)
+            add(topic,text,f"Repeated measured driver input near {region[0]} m; no causal diagnosis.",
+                selected,region,measured)
             break
         # Different setups can have measured times even if not causally
         # comparable. Report the observed difference, explicitly non-A/B.
@@ -499,7 +533,7 @@ class LiveSetupCore:
                 spread=(max(l.lap_time_ms for l in timed)-best)/1000
                 text+=f" Разброс времени — {spread:.2f} сек."
             if len(timed)>1 and spread>=.7:
-                text+=" Повтори точки торможения, проверим стабильность следующей серии."
+                text+=" Проедь следующие два зачётных круга в одном ритме, сравним разброс."
             elif len(timed)==1:
                 text+=" Это первый замер серии, сравним со следующим кругом."
             else:
@@ -536,10 +570,34 @@ class LiveSetupCore:
             # A model need not be asked when no measured alternatives exist.
         else:
             self.last_quality_text=None
-        self.advice=choices[0]
-        # Independently ask Qwen even for a single measured observation:
-        # it may derive a grounded next check; baseline never waits for it.
-        self.options=tuple(choices[:6]) if choices[0].code.rsplit(":",1)[-1]!="quality" else ()
+        # Stable content/region, not the rolling report ordinal, determines
+        # if a factual message adds information. Do not create a new radio
+        # event solely because two more laps passed. Keep alternative topics.
+        novel=[]
+        for a in choices:
+            topic=a.code.rsplit(":",1)[-1]
+            key=(a.setup_id,self.setup_aux,topic,a.region_m)
+            signature=(all(e[-1]==CLEAR for e in a.measured_events)
+                       if topic.startswith("driving_") else a.text)
+            if self.progress_seen.get(key,(None,None))[0]!=signature:
+                novel.append((a,key,signature))
+        if not novel:
+            return
+        if count>2:
+            # After the initial timed benchmark, rotate into previously
+            # unreported fuel/tyre facts. Measured local findings and a real
+            # setup comparison still outrank ordinary stint summaries.
+            def priority(item):
+                a,key,_=item
+                topic=a.code.rsplit(":",1)[-1]
+                if topic.startswith("driving_") or topic=="setup_pace":
+                    return 0
+                return 1 if key not in self.progress_seen else 2
+            novel.sort(key=priority)
+        self.advice,key,signature=novel[0]
+        self._remember_observation(key,signature)
+        # The factual report remains immediately available during inference.
+        self.options=tuple(a for a,_,_ in novel[:6]) if self.advice.code.rsplit(":",1)[-1]!="quality" else ()
 
     def _diagnostic_advice(self,d,window,now,*,strong=False):
         if strong:
@@ -584,6 +642,7 @@ class LiveSetupCore:
                 return None
         support=tuple(sorted({e.lap for e in d.evidence}))
         region=(50*d.first_bin,50*(max((d.last_bin,*(e.bin_index for e in d.corroboration)))+1))
+        text=f"Участок {region[0]}–{region[1]} метров от линии старта. "+text
         refs=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
             f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
         if d.corroboration:
@@ -710,7 +769,9 @@ class LiveSetupWorker:
                 text=selected.text+(" "+action if action and action not in selected.text else "")
             if not text or text in state.advice.text:
                 return state
-            extra=replace(selected,code="ai:"+state.advice.code+":"+selected.code,
+            # The rolling report number must not make an identical AI check
+            # eligible for repeated playback on the same topic and region.
+            extra=replace(selected,code="ai:"+selected.code.rsplit(":",1)[-1]+":"+check,
                 text=text if len(text)<=400 else selected.text,
                 evidence=selected.evidence+("local_ai_selection","local_ai_check:"+check))
             return replace(state,ai_advice=extra)
@@ -776,14 +837,14 @@ class LiveSetupWorker:
                     if self.ai is not None:
                         # No prompt reconstruction on every telemetry packet.
                         advice=state.advice if state is not None else None
-                        if now-last_ai_check>=1.:
+                        poll_ai=now-last_ai_check>=1.
+                        if poll_ai:
                             self.ai.prepare(owner)
                             last_ai_check=now
-                        if self._latest is None or advice is not previous_advice:
+                        if self._latest is None or advice is not previous_advice or (poll_ai and previous_decision is None):
                             decision=decision_for(state)
                             if decision is not None and decision.token!=previous_decision:
-                                self.ai.offer(decision)
-                                previous_decision=decision.token
+                                previous_decision=decision.token if self.ai.offer(decision) else None
                             elif decision is None and previous_decision is not None:
                                 self.ai.cancel_decision()
                                 previous_decision=None

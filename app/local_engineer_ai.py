@@ -21,10 +21,12 @@ MAX_REQUEST=16384
 CONTEXT=2048
 ANALYSIS_CONTEXT=4096
 # Inference is independent of the immediate factual radio path. The longer
-# budget accommodates variable local GPU/CPU latency, without blocking UDP.
-WAIT_SECONDS=20.0
+# budget is a provisional protective ceiling, not a GPU benchmark. A result
+# also needs current owner, generation, setup and decision token. Tune on
+# measured target hardware; do not gate immediate factual radio on inference.
+WAIT_SECONDS=75.0
 REQUEST_TIMEOUT=2.0
-DECISION_TIMEOUT=15.0
+DECISION_TIMEOUT=60.0
 COOLDOWN_SECONDS=45.
 RETRY_SECONDS=60.
 KEEP_ALIVE="5m"
@@ -96,7 +98,7 @@ def permitted_checks(code):
     if topic=="brake_reapplication" or topic.startswith("wheel_rotation_drop_"):
         return ("repeat_braking","check_clear_track","none")
     if topic=="pace":
-        return ("compare_pace","repeat_braking","none")
+        return ("compare_pace","none")
     if topic=="fuel":
         return ("observe_fuel","none")
     if topic.startswith("tyre_surface_"):
@@ -146,6 +148,7 @@ class OllamaBackend:
         self.port=port
         self.digest=digest
         self.warmup_timeout=warmup_timeout
+        self.last_timing=()
 
     def _request(self,path,body=None,*,timeout=REQUEST_TIMEOUT):
         payload=None if body is None else json.dumps(body,ensure_ascii=False,allow_nan=False).encode("utf-8")
@@ -192,6 +195,7 @@ class OllamaBackend:
             raise ValueError("Unexpected warmup model")
 
     def choose(self,decision,*,timeout=DECISION_TIMEOUT):
+        self.last_timing=()
         structured="measured_laps" in decision.context
         schema=assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
         choices=tuple(dict(c,permitted_checks=permitted_checks(c["code"])) for c in decision.choices) if structured else decision.choices
@@ -205,6 +209,13 @@ class OllamaBackend:
               "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":64 if structured else 24,"temperature":0},
               "keep_alive":KEEP_ALIVE}
         result=self._request("/api/chat",body,timeout=timeout)
+        # Optional runtime-reported data, not synthetic timing or GPU proof.
+        # Ollama duration fields are nanoseconds. Missing/invalid fields are
+        # omitted rather than presented as zero; keep only bounded numbers.
+        self.last_timing=tuple((label,round(result[key]/1_000_000)) for key,label in (
+            ("load_duration","загрузка"),("prompt_eval_duration","контекст"),
+            ("eval_duration","генерация")) if type(result.get(key)) is int
+            and 0<=result[key]<=600_000_000_000)
         if (result.get("done") is not True or result.get("model")!=MODEL
                 or result.get("done_reason") not in (None,"stop")):
             raise ValueError("Incomplete or unexpected model response")
@@ -252,10 +263,13 @@ class LocalDecisionWorker:
         self._last_probe=-float("inf")
         self._status="checking" if enabled else "disabled"
         self._last_latency_ms=None
+        self._last_timing=()
         self._requests=0
         self._assisted=0
         self._timeouts=0
         self._rejected=0
+        self._cancelled=0
+        self._runtime_errors=0
         self._last_topic=None
         self._thread=Thread(target=self._loop,name="ARE-local-AI",daemon=True)
         self._thread.start()
@@ -279,6 +293,12 @@ class LocalDecisionWorker:
             text=f"Локальный ИИ: запросов {self._requests}, принятых ответов {self._assisted}."
             if self._timeouts or self._rejected:
                 text+=f" Таймауты: {self._timeouts}, отклонено: {self._rejected}."
+            if self._cancelled or self._runtime_errors:
+                text+=f" Отозвано: {self._cancelled}, ошибок модели: {self._runtime_errors}."
+            if self._selection.pending:
+                text+=" Анализ выполняется."
+            if self._last_timing:
+                text+=" Последний ответ: "+", ".join(f"{k} {v} мс" for k,v in self._last_timing)+"."
             if self._last_topic:
                 text+=" Последний запрос: "+self._last_topic+"."
             return text
@@ -295,6 +315,7 @@ class LocalDecisionWorker:
             self._status="checking" if self._enabled else "disabled"
             self._last_probe=-float("inf")
             self._last_latency_ms=None
+            self._last_timing=()
             self._cv.notify()
 
     def _invalidate_locked(self):
@@ -333,20 +354,26 @@ class LocalDecisionWorker:
 
     def offer(self,decision):
         with self._cv:
-            if self._stop or decision.token==self._token:
-                return
-            self._token=decision.token
+            if self._stop:
+                return False
+            if decision.token==self._token:
+                return True  # already offered, never resend the same attempt
+            # New evidence revokes the previous decision, but a request that
+            # never reached the ready queue must not consume the new token.
+            self._token=None
             self._work=None
             self._selection=Selection()
             now=self._clock()
             if (not self._enabled or self._owner is None or self._status!="ready"
                     or now-self._last_request<self._cooldown or not decision.choices):
-                return
+                return False
+            self._token=decision.token
             self._last_request=now
             self._deadline=now+self._wait
             self._selection=Selection(pending=True)
             self._work=(self._epoch,decision,self._deadline)
             self._cv.notify()
+            return True
 
     def resolve(self,token):
         with self._cv:
@@ -402,6 +429,7 @@ class LocalDecisionWorker:
             if start>=deadline:
                 continue
             failure=None
+            sent=False
             try:
                 # Recheck exact locally installed model before sending data.
                 check=getattr(self.backend,"decision_status",self.backend.model_status)
@@ -412,10 +440,15 @@ class LocalDecisionWorker:
                             or self._clock()>=deadline):
                         continue
                 with self._cv:
+                    remaining=deadline-self._clock()
+                    if (remaining<=0 or self._stop or epoch!=self._epoch
+                            or decision.token!=self._token):
+                        continue
                     self._requests+=1
+                    sent=True
                     self._last_topic={"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
                         decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение")
-                result=self.backend.choose(decision)
+                result=self.backend.choose(decision,timeout=min(DECISION_TIMEOUT,remaining))
                 index=result.index if isinstance(result,Assessment) else result
                 action=result.check if isinstance(result,Assessment) else "none"
                 if (type(index) is not int or not 0<=index<len(decision.choices)
@@ -437,8 +470,11 @@ class LocalDecisionWorker:
             now=self._clock()
             with self._cv:
                 if epoch!=self._epoch or decision.token!=self._token or self._stop:
+                    if sent and not self._stop:
+                        self._cancelled+=1
                     continue
                 self._last_latency_ms=round((now-start)*1000)
+                self._last_timing=tuple(getattr(self.backend,"last_timing",())) if sent else ()
                 if self._selection.pending:
                     self._selection=Selection(index,True,False,action) if ok and now<deadline else Selection()
                     if self._selection.assisted:
@@ -448,6 +484,7 @@ class LocalDecisionWorker:
                 elif failure=="rejected":
                     self._rejected+=1
                 if failure=="runtime":
+                    self._runtime_errors+=1
                     self._status="runtime_error"
                     self._last_probe=now
 

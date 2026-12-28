@@ -148,6 +148,21 @@ class PracticeDeliveryTests(unittest.TestCase):
         second=replace(state.advice,code="progress:next",text="Ещё один измеренный круг.")
         self.assertIsNotNone(radio.setup_check(second,now=t+45,validator=lambda:True))
 
+    def test_radio_journal_keeps_measured_region_and_lap_values(self):
+        state=baseline().state()
+        t=state.updated_at
+        radio=EngineerConversation()
+        radio.update(facts_at(t-10),now=t-10)
+        radio.update(facts_at(t),now=t)
+        a=replace(state.advice,region_m=(100,150),measured_events=(
+            (2,102.5,155.,(("throttle_drop",.6),),"clear"),))
+        entry=radio.setup_check(a,now=t,validator=lambda:True)
+        self.assertIsNotNone(entry)
+        self.assertEqual(dict(entry.measurements)["region_start_m"],100)
+        self.assertEqual(dict(entry.measurements)["region_end_m"],150)
+        self.assertEqual(dict(entry.measurements)["lap_2_throttle_drop"],.6)
+        self.assertEqual(dict(entry.measurements)["lap_2_speed_kph"],155.)
+
     def test_pending_factual_report_survives_ai_arrival_and_started_is_not_ack(self):
         state=baseline().state()
         now=state.updated_at

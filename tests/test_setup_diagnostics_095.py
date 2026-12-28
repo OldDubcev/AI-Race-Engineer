@@ -87,6 +87,20 @@ class SetupDiagnostics095Tests(unittest.TestCase):
         points[2]=replace(points[2],g_sequence=lap.end_sequence+1)
         self.assertFalse(any(s.code=="vertical_load_change" for s in observe_lap(replace(lap,samples=tuple(points)))))
 
+    def test_lift_into_following_opposite_turn_not_exit_traction(self):
+        # Synthetic two-corner combination reproduces the phase ambiguity
+        # found in the private FP1; it is not a raw user-recording fixture.
+        lap=measured()
+        values=((155,.30,0.,-.42,-1.5),(160,1.,0.,-.43,-1.4),
+                (178,1.,0.,.01,.05),(161,0.,.02,.38,1.3),
+                (147,1.,0.,.43,1.4),(179,1.,0.,.01,.05))
+        samples=tuple(replace(p,speed_kph=v[0],throttle=v[1],brake=v[2],steer=v[3],lateral_g=v[4])
+                      for p,v in zip(lap.samples,values))
+        result=observe_lap(replace(lap,samples=samples))
+        self.assertFalse(any(e.code=="exit_throttle_lift" and e.bin_index==3 for e in result))
+        # A genuine isolated same-corner exit-lift remains detectable.
+        self.assertTrue(any(e.code=="exit_throttle_lift" for e in observe_lap(scenario("exit_throttle_lift"))))
+
     def test_no_advice_for_single_lap_traffic_race_wet_or_changed_setup(self):
         laps=series(scenario("exit_throttle_lift"))
         self.assertEqual(diagnose_run(laps[:2]).diagnoses,())

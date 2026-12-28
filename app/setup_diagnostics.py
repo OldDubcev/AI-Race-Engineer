@@ -81,6 +81,7 @@ def observe_lap(lap):
     """
     phases=classify_lap_phases(lap)
     phase_by_bin={p.bin_index:p.phase for w in phases.windows for p in w.points}
+    window_by_bin={p.bin_index:w.first_bin for w in phases.windows for p in w.points}
     out=[]
     previous=None
     before=None
@@ -136,10 +137,17 @@ def observe_lap(lap):
                 record("loaded_steering_reversal",s,(("steer_before",a.steer),
                     ("steer_after",s.steer),("lateral_g_after",s.lateral_g)),
                     a.sequence,a.control_sequence,a.g_sequence,s.control_sequence,s.g_sequence)
-            if (old in ("turn_exit","exit_acceleration")
+            # A lift on entry to a distinct following turn is not an exit
+            # event of the preceding turn (e.g. a left-right combination).
+            # Retain unknown/isolated phases conservatively; never use a
+            # confirmed new turn as corroboration of lost exit traction.
+            next_turn=(phase in ("turn_entry","cornering","approach_braking")
+                       and window_by_bin.get(s.bin_index)!=window_by_bin.get(a.bin_index))
+            if (old in ("turn_exit","exit_acceleration") and not next_turn
                     and a.throttle>=.65 and a.throttle-s.throttle>=.25
                     and max(s.brake,a.brake)<.10 and s.speed_kph-a.speed_kph<=2):
                 record("exit_throttle_lift",s,(("throttle_drop",a.throttle-s.throttle),
+                    ("throttle_before",a.throttle),("throttle_after",s.throttle),
                     ("speed_change_kph",s.speed_kph-a.speed_kph)),
                     a.sequence,a.control_sequence,s.control_sequence)
             if (before is not None and _adjacent(before,a) and phase in ("turn_entry","cornering")
