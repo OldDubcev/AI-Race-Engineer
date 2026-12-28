@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import sqlite3
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 import tempfile
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
@@ -23,7 +23,7 @@ class ConcurrentReplayTests(unittest.TestCase):
             completed=home/"Practice1_Test.sqlite"
             unregistered=home/"not_registered.sqlite"
             for path in (completed,unregistered):
-                with sqlite3.connect(path) as db:
+                with closing(sqlite3.connect(path)) as db, db:
                     db.execute("CREATE TABLE packets(t REAL,b BLOB)")
             store.register_recording(identity.profile_id,completed,"0102030405060708",2026,0)
             # Actually open a writer under the pending directory.
