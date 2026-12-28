@@ -52,6 +52,7 @@ class G1IntegratedHost090:
         self._recording_badge = None
         self._recording_saved_count = 0
         self._recording_discarded_count = 0
+        self._recording_recovery_count = 0
         self._recording_popup = None
         try:
             self.shell = AppShell090(
@@ -232,10 +233,15 @@ class G1IntegratedHost090:
             value, color = "● ЗАПИСЬ · ОЖИДАНИЕ", "#e7b770"
         self._recording_badge.configure(text=value, fg=color)
         if state["saved_count"] > self._recording_saved_count:
-            self._show_recording_notice("Гонка сохранена в Replay")
-        if state["discarded_count"] > self._recording_discarded_count:
+            self._show_recording_notice("Сессия сохранена в Replay")
+        recovered=state.get("recovery_count",0)
+        if recovered > getattr(self,"_recording_recovery_count",0):
+            self._show_recording_notice(
+                "Завершение не подтверждено. Запись оставлена для восстановления.", error=True)
+        elif state["discarded_count"] > self._recording_discarded_count:
             self._show_recording_notice(
                 "Запись не сохранена. Проверьте диагностику QA.", error=True)
+        self._recording_recovery_count=recovered
         self._recording_saved_count = state["saved_count"]
         self._recording_discarded_count = state["discarded_count"]
 
@@ -304,4 +310,5 @@ class G1IntegratedHost090:
         if self.context is not None:
             self.context.close()
         self._closed = True
+
 

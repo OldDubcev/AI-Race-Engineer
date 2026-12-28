@@ -17,6 +17,21 @@ from live_protocol_090 import decode_packet, is_recordable_raw_packet
 from recording_filename_090 import filename as completed_filename
 
 
+def _normal_timed_classification(packet, player_index):
+    """2026 FinalClassification: a measured, normally finished player result.
+
+    A skipped/simulated/retired result or merely seeing packet #8 does not
+    prove normal completion. The validated wire packet carries 24 x 46 bytes.
+    """
+    if not 1<=packet[29]<=24:
+        return False
+    offset=30+46*player_index
+    position,laps=packet[offset:offset+2]
+    status,reason=packet[offset+5:offset+7]
+    best=struct.unpack_from("<I",packet,offset+7)[0]
+    return 1<=position<=packet[29] and laps>0 and status==3 and reason==2 and 0<best<3_600_000
+
+
 class RecordingFailure090(RuntimeError):
     """Stop the UDP source: never pretend an unowned race was saved."""
 
@@ -57,6 +72,7 @@ class RecordingSink090:
         self._session_type = None
         self._checkered = False
         self._final_classification = False
+        self._normal_classification = False
         self._session_ended = False
         self._race_winner = False
         self._timed_session_seen_positive = False
@@ -70,8 +86,10 @@ class RecordingSink090:
         self._last_diagnostic_at = None
         self._last_diagnostic_flags = None
         self._completed_uids = set()
+        self._retired_uids = set()
         self.completed_count = 0
         self.discarded_count = 0
+        self.recovery_count = 0
         self._radio = RadioCapture(identity.profile_id)
         self._radio_owner = None
         self.radio_error = None
@@ -97,6 +115,7 @@ class RecordingSink090:
             "elapsed_seconds": max(0, int(now - start)) if start is not None else 0,
             "saved_count": self.completed_count,
             "discarded_count": self.discarded_count,
+            "recovery_count": self.recovery_count,
             "last_saved_at": self._last_saved_at,
             "error": self._failure,
             "radio_error": self.radio_error,
@@ -112,6 +131,7 @@ class RecordingSink090:
             "checkered_seen": self._checkered,
             "send_seen": self._session_ended,
             "classification_seen": self._final_classification,
+            "normal_classification_seen": self._normal_classification,
             "race_winner_seen": self._race_winner,
             "timer_observed_running": self._timed_session_seen_positive,
             "timer_expired": self._timed_session_expired,
@@ -136,7 +156,7 @@ class RecordingSink090:
         if not self.completed_only or self._current_uid is None:
             return
         flags = (self._session_type, self._checkered,
-                 self._session_ended, self._final_classification,
+                 self._session_ended, self._final_classification, self._normal_classification,
                  self._race_winner, self._timed_session_expired)
         if (flags != self._last_diagnostic_flags
                 or self._last_diagnostic_at is None
@@ -146,22 +166,44 @@ class RecordingSink090:
             self._last_diagnostic_flags = flags
 
     def _discard_pending(self, reason="uncompleted_or_closed"):
-        """Close the current incomplete session and remove ONLY owned staging."""
-        self._radio.seal()
-        self._radio_owner = None
-        self._diagnostic("discarded", reason)
+        """Close incomplete staging; ambiguous timed-session transitions are recoverable."""
         path = self.archive.path if self.archive.db is not None else None
         uid = self._current_uid
+        preserve=(path is not None and (reason=="writer_error" or
+                  (self._session_type in range(1,15) and self._snapshot_count>0 and
+                   (reason=="new_session_uid_without_completion" or
+                    (reason=="shutdown_without_confirmed_completion" and
+                     (self._session_ended or self._checkered or self._final_classification
+                      or self._timed_session_expired))))))
+        rows=self._radio.seal()
+        self._radio_owner = None
+        if preserve:
+            try:
+                write_journal(self.archive.db,rows)
+            except (sqlite3.Error,ValueError):
+                self.radio_error="Не удалось сохранить журнал инженера"
         self.archive.close()
         if path is not None:
-            path.unlink(missing_ok=True)
+            if preserve:
+                # Keep the original closed DB in .pending, invisible to
+                # Replay's registered-session ledger. Never reopen it on UDP.
+                self.recovery_count += 1
+                self._diagnostic("recoverable",reason)
+            else:
+                path.unlink(missing_ok=True)
+                self._diagnostic("discarded",reason)
             self.discarded_count += 1
+        elif uid is not None:
+            self._diagnostic("discarded",reason)
+        if uid is not None and reason=="new_session_uid_without_completion":
+            self._retired_uids.add(uid)
         if uid is not None:
             self.archive.paths.pop(uid.hex(), None)
         self._current_uid = None
         self._session_type = None
         self._checkered = False
         self._final_classification = False
+        self._normal_classification = False
         self._session_ended = False
         self._race_winner = False
         self._timed_session_seen_positive = False
@@ -185,11 +227,13 @@ class RecordingSink090:
         is_race = self._session_type in (15, 16, 17)
         is_practice_or_qualifying = self._session_type in range(1, 15)
         verified_terminal = (
-            # An EA SEND means the session ended; for practice/qualifying,
-            # additionally require observed countdown expiry or CHQF.
+            # A valid normally-finished classification is direct terminal
+            # evidence for timed sessions, even if SEND/CHQF were lost.
+            # Otherwise keep the legacy SEND + expiry/CHQF route.
             # SEND alone might follow an early skip/exit.
-            (is_practice_or_qualifying and self._session_ended
-             and (self._timed_session_expired or self._checkered))
+            (is_practice_or_qualifying and (
+                self._normal_classification or
+                (self._session_ended and (self._timed_session_expired or self._checkered))))
             # Race: strict classic event path, or hardware-derived
             # RCWN + FinalClassification without CHQF/SEND.
             or (is_race and self._final_classification and (
@@ -236,7 +280,16 @@ class RecordingSink090:
                 self.identity.profile_id, target, uid.hex(),
                 int.from_bytes(packet[:2], "little"), player_index)
         except BaseException:
-            target.unlink(missing_ok=True)
+            # Failed ledger registration must never erase a closed DB.
+            # Keep the staging file recoverable, or the unregistered target
+            # if a filesystem error prevents moving it back.
+            try:
+                os.replace(target,stage)
+            except OSError:
+                pass
+            self.recovery_count += 1
+            self.discarded_count += 1
+            self._diagnostic("recoverable","registration_failed")
             raise
         self._diagnostic("completed", "confirmed_terminal_evidence")
         self._last_saved_at = time.monotonic()
@@ -248,6 +301,7 @@ class RecordingSink090:
         self._session_ended = False
         self._session_type = None
         self._final_classification = False
+        self._normal_classification = False
         self._race_winner = False
         self._timed_session_seen_positive = False
         self._timed_session_expired = False
@@ -285,7 +339,7 @@ class RecordingSink090:
             uid, player_index = packet[7:15], packet[27]
         else:
             uid, player_index, _packet_id, _own, _field = decoded
-        if self.completed_only and uid in self._completed_uids:
+        if self.completed_only and (uid in self._completed_uids or uid in self._retired_uids):
             return False
         try:
             # Check ownership for EVERY accepted frame, including a stream
@@ -295,8 +349,8 @@ class RecordingSink090:
             if active is None or active.profile_id != self.identity.profile_id:
                 raise RecordingFailure090("Profile switched during recording")
             if self.completed_only and self._current_uid not in (None, uid):
-                # New session UID is never evidence that the previous
-                # session completed; discard its incomplete staging file.
+                # New UID alone never proves completion. Keep ambiguous
+                # timed-session data for recovery without registering it.
                 self._discard_pending("new_session_uid_without_completion")
             if self.completed_only and self._current_uid is None:
                 self._current_uid = uid
@@ -366,6 +420,7 @@ class RecordingSink090:
                         self._session_ended = False
                         self._race_winner = False
                         self._final_classification = False
+                        self._normal_classification = False
                     self._session_type = next_type
                     track = struct.unpack_from("<b", packet, 36)[0]
                     self._track_id = track
@@ -381,6 +436,7 @@ class RecordingSink090:
                             self._timed_session_expired = True
                 elif packet[6] == 8:
                     self._final_classification = True
+                    self._normal_classification = _normal_timed_classification(packet,player_index)
                 elif packet[6] == 3:
                     code = packet[29:33]
                     if code == b"CHQF":
@@ -423,4 +479,5 @@ class RecordingSink090:
         else:
             self.archive.close()
         self._closed = True
+
 
