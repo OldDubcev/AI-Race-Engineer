@@ -119,7 +119,7 @@ class LiveFirstPresentationTests(unittest.TestCase):
         self.assertIn("лучший",entries[0].text.lower())
         self.assertEqual(len([c for c in host._voice.submit.call_args_list
                              if c.args[0].code=="SETUP_CHECK"]),1)
-        self.assertIsNone(core.state().options or None)
+        self.assertTrue(core.state().options)
 
     def test_tick_dispatches_without_mounted_views_and_revokes_old_radio(self):
         state=baseline().state()

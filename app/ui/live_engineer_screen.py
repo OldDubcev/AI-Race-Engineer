@@ -54,7 +54,7 @@ class LiveEngineerScreen(tk.Frame):
                                      anchor="w",justify="left",font=("Segoe UI",10),
                                      padx=10,pady=8,wraplength=650)
         self.delivery_label=tk.Label(self,text="",bg=BG,fg=MUTED,
-                                     anchor="w",justify="left",font=("Segoe UI",10))
+                                     anchor="w",justify="left",font=("Segoe UI",10),wraplength=650)
         viewport = tk.Frame(self, bg=BG)
         self._viewport = viewport
         viewport.pack(fill="both", expand=True)
@@ -112,7 +112,7 @@ class LiveEngineerScreen(tk.Frame):
         if stage in ("download_runtime","extract_runtime","download_model","verify_runtime","verify_model","starting","loading"):
             text+=" · базовый инженер работает"
         if state=="ready" and latency is not None:
-            text+=f" · последний ответ {latency} мс"
+            text+=f" · последний запрос {latency} мс"
         if self.ai_label.cget("text")!=text:
             self.ai_label.configure(text=text)
         button="ИИ: авто" if enabled else "ИИ: выкл."
@@ -221,7 +221,7 @@ class LiveEngineerScreen(tk.Frame):
                      justify="left", wraplength=650,
                      font=("Segoe UI", 11)).pack(fill="x", padx=14, pady=(0, 8))
             if entry.evidence:
-                evidence=[("локальный ИИ выбрал подтверждённую проверку" if v=="local_ai_selection" else v)
+                evidence=[("локальный ИИ: проверка по измеренным данным" if v=="local_ai_selection" else v)
                           for v in entry.evidence]
                 tk.Label(item, text="Данные: " + ", ".join(evidence),
                          fg=MUTED, bg=SURFACE, anchor="w", wraplength=650,

@@ -1,8 +1,8 @@
 """Optional loopback-only decision support for confirmed practice evidence.
 
 No free-text model output enters radio, no remote inference, commands,
-tools or game writes. Provisioning belongs to the dedicated AI component. The model selects one bounded, permitted
-next observation/follow-up; all facts and guard decisions are deterministic.
+tools or game writes. Provisioning belongs to the dedicated AI component. The model evaluates bounded measured lap evidence and selects a grounded
+observation plus a permitted next check. All numeric facts and guard decisions remain deterministic.
 """
 from dataclasses import dataclass
 import http.client
@@ -19,11 +19,12 @@ PORT=11434
 MAX_REPLY=65536
 MAX_REQUEST=16384
 CONTEXT=2048
-# At a lap boundary a usable straight may last only a few seconds.
-# Freeze the verified default if the optional model misses that radio window.
-WAIT_SECONDS=3.5
+ANALYSIS_CONTEXT=4096
+# Inference is independent of the immediate factual radio path. The longer
+# budget accommodates variable local GPU/CPU latency, without blocking UDP.
+WAIT_SECONDS=20.0
 REQUEST_TIMEOUT=2.0
-DECISION_TIMEOUT=3.0
+DECISION_TIMEOUT=15.0
 COOLDOWN_SECONDS=45.
 RETRY_SECONDS=60.
 KEEP_ALIVE="5m"
@@ -61,6 +62,80 @@ def parse_choice(content,n):
             type(value["choice"]) is not int or not 0<=value["choice"]<n):
         raise ValueError("Unverified choice")
     return value["choice"]
+
+
+# These are driving checks, not setup changes or diagnoses. The model may
+# compose an additional check only for its selected measured observation.
+CHECK_TEXT = {
+    "repeat_line": "На следующем круге повтори траекторию и скорость входа.",
+    "smooth_steering": "На следующем круге проверь плавность руления.",
+    "smooth_throttle": "На следующем круге плавнее открывай газ на выходе.",
+    "repeat_braking": "Повтори точку торможения и плавно отпускай тормоз.",
+    "compare_pace": "Следующие два зачётных круга проедь в одном ритме, сравним разброс.",
+    "check_clear_track": "Повтори этот участок без близкой машины, проверим влияние трафика.",
+    "observe_wear": "Сохрани стабильный темп на следующей серии, проверим изменение износа.",
+    "observe_temperature": "На следующей серии сохрани ритм, сравним температуру этой пары шин.",
+    "observe_fuel": "На следующей серии проверим, повторяется ли измеренный расход.",
+    "repeat_conditions": "Повтори серию в сопоставимых условиях, прежде чем менять настройки.",
+    "none": "",
+}
+
+
+@dataclass(frozen=True)
+class Assessment:
+    index: int
+    check: str
+
+
+def permitted_checks(code):
+    topic=code.removeprefix("driving_").rsplit(":",1)[-1].removeprefix("driving_")
+    if topic in ("steering_response","loaded_steering_reversal","vertical_load_change"):
+        return ("repeat_line","smooth_steering","check_clear_track","none")
+    if topic=="exit_throttle_lift" or topic.startswith("rear_rotation_excess_"):
+        return ("smooth_throttle","check_clear_track","none")
+    if topic=="brake_reapplication" or topic.startswith("wheel_rotation_drop_"):
+        return ("repeat_braking","check_clear_track","none")
+    if topic=="pace":
+        return ("compare_pace","repeat_braking","none")
+    if topic=="fuel":
+        return ("observe_fuel","none")
+    if topic.startswith("tyre_surface_"):
+        return ("observe_temperature","none")
+    if topic in ("wear","front_wear","rear_wear") or topic.startswith("tyre_wear_"):
+        return ("observe_wear","none")
+    if topic=="setup_pace" or code.startswith("effect:"):
+        return ("repeat_conditions","none")
+    return ("none",)
+
+
+def assessment_schema(choices):
+    if not 1<=len(choices)<=6:
+        raise ValueError("Assessment requires measured observations")
+    checks=sorted({check for c in choices for check in permitted_checks(c["code"])})
+    return {"type":"object","properties":{
+        "choice":{"type":"integer","enum":list(range(len(choices)))},
+        "check":{"type":"string","enum":checks}},
+        "required":["choice","check"],"additionalProperties":False}
+
+
+def parse_assessment(content,choices):
+    if not isinstance(content,str) or len(content)>256:
+        raise ValueError("Invalid assessment")
+    row=json.loads(content)
+    if (not isinstance(row,dict) or set(row)!={"choice","check"}
+            or type(row["choice"]) is not int or not 0<=row["choice"]<len(choices)
+            or row["check"] not in permitted_checks(choices[row["choice"]]["code"])):
+        raise ValueError("Unverified assessment")
+    return Assessment(row["choice"],row["check"])
+
+
+ANALYSIS_SYSTEM=(
+    "You are the F1 practice engineer. Evaluate the measured lap evidence and its limitations. "
+    "Prioritize the most useful observation for the current programme and select a next driving "
+    "check from that observation's permitted_checks. Missing values mean unknown. Traffic, incomplete "
+    "coverage or differing conditions prohibit causal setup claims, not measured timing or resource "
+    "observations. Do not invent facts, settings, causes or free text. Return the JSON choice and check."
+)
 
 
 class OllamaBackend:
@@ -112,20 +187,22 @@ class OllamaBackend:
     def warmup(self):
         response=self._request("/api/generate",
             {"model":MODEL,"prompt":"","stream":False,"keep_alive":KEEP_ALIVE,
-             "options":{"num_ctx":CONTEXT}},timeout=self.warmup_timeout)
+             "options":{"num_ctx":ANALYSIS_CONTEXT}},timeout=self.warmup_timeout)
         if response.get("done") is not True or response.get("model")!=MODEL:
             raise ValueError("Unexpected warmup model")
 
     def choose(self,decision,*,timeout=DECISION_TIMEOUT):
-        schema=decision_schema(len(decision.choices))
+        structured="measured_laps" in decision.context
+        schema=assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
+        choices=tuple(dict(c,permitted_checks=permitted_checks(c["code"])) for c in decision.choices) if structured else decision.choices
         # Only a fixed set of trusted, bounded domain fields is supplied;
         # token/profile/session identifiers are never included.
-        prompt=json.dumps({"programme":decision.context,"choices":decision.choices,
+        prompt=json.dumps({"programme":decision.context,"choices":choices,
                            "response_schema":schema},ensure_ascii=False,allow_nan=False)
-        body={"model":MODEL,"messages":[{"role":"system","content":SYSTEM},
+        body={"model":MODEL,"messages":[{"role":"system","content":ANALYSIS_SYSTEM if structured else SYSTEM},
                                       {"role":"user","content":prompt}],
               "stream":False,"think":False,"format":schema,
-              "options":{"num_ctx":CONTEXT,"num_predict":24,"temperature":0},
+              "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":64 if structured else 24,"temperature":0},
               "keep_alive":KEEP_ALIVE}
         result=self._request("/api/chat",body,timeout=timeout)
         if (result.get("done") is not True or result.get("model")!=MODEL
@@ -134,7 +211,8 @@ class OllamaBackend:
         message=result.get("message")
         if not isinstance(message,dict) or message.get("role")!="assistant" or message.get("tool_calls"):
             raise ValueError("Unexpected model message")
-        return parse_choice(message.get("content"),len(decision.choices))
+        return (parse_assessment(message.get("content"),decision.choices) if structured
+                else parse_choice(message.get("content"),len(decision.choices)))
 
 
 @dataclass(frozen=True)
@@ -142,13 +220,14 @@ class Selection:
     index: int=0
     assisted: bool=False
     pending: bool=False
+    check: str="none"
 
 
 class LocalDecisionWorker:
     """At most one pending decision, no inference on UDP/Tk/voice threads.
 
-    A deadline freezes fallback; even a valid late answer cannot change
-    an already published message. Disconnection invalidates the epoch.
+    A deadline discards enrichment; the baseline is always independent.
+    A late answer cannot change a published message. Disconnection invalidates the epoch.
     """
     def __init__(self,*,backend=None,enabled=True,wait=WAIT_SECONDS,
                  cooldown=COOLDOWN_SECONDS,clock=time.monotonic):
@@ -261,7 +340,7 @@ class LocalDecisionWorker:
             self._selection=Selection()
             now=self._clock()
             if (not self._enabled or self._owner is None or self._status!="ready"
-                    or now-self._last_request<self._cooldown or len(decision.choices)<2):
+                    or now-self._last_request<self._cooldown or not decision.choices):
                 return
             self._last_request=now
             self._deadline=now+self._wait
@@ -336,8 +415,11 @@ class LocalDecisionWorker:
                     self._requests+=1
                     self._last_topic={"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
                         decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение")
-                index=self.backend.choose(decision)
-                if type(index) is not int or not 0<=index<len(decision.choices):
+                result=self.backend.choose(decision)
+                index=result.index if isinstance(result,Assessment) else result
+                action=result.check if isinstance(result,Assessment) else "none"
+                if (type(index) is not int or not 0<=index<len(decision.choices)
+                        or action not in permitted_checks(decision.choices[index]["code"])):
                     raise ValueError("Choice out of range")
                 ok=True
             except TimeoutError:
@@ -358,7 +440,7 @@ class LocalDecisionWorker:
                     continue
                 self._last_latency_ms=round((now-start)*1000)
                 if self._selection.pending:
-                    self._selection=Selection(index,True) if ok and now<deadline else Selection()
+                    self._selection=Selection(index,True,False,action) if ok and now<deadline else Selection()
                     if self._selection.assisted:
                         self._assisted+=1
                 if failure=="timeout" or now>=deadline:

@@ -31,6 +31,7 @@ class PracticeReplayTests(unittest.TestCase):
                 result = replay(path, ai_mode=mode)
                 self.assertEqual(result["generated_radio_counts"]["SETUP_CHECK"], 1)
                 self.assertEqual(result["analytical_voice_submissions"], 1)
+                self.assertEqual(result["simulated_playback_confirmed"],1)
                 self.assertFalse(result["physical_audio_tested"])
                 self.assertTrue(any("Лучший" in m["text"] for m in result["messages"]))
                 self.assertEqual(path.read_bytes(), original)

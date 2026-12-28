@@ -214,7 +214,7 @@ class ProductionLive090:
                     or (snapshot.data_ages or {}).get("weekend",float("inf"))>1.):
                 from dataclasses import replace
                 factual=state.advice if state.advice and state.advice.code.startswith("progress:") else None
-                return replace(state,advice=factual,options=(),
+                return replace(state,advice=factual,options=(),ai_advice=None,
                     analysis_summary=state.analysis_summary+" Сетап временно не подтверждён.")
             try:
                 if state.setup_id!=configuration_id(setup):

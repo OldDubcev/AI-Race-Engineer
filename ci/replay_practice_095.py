@@ -20,11 +20,12 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from engineer_conversation import EngineerConversation
+from engineer_voice import LocalRadioVoice
 from engineer_radio_archive import RadioCapture, read_journal
 from live_protocol_090 import LiveAccumulator090
 from live_race_context import LiveRaceContext
-from live_setup_advisor import LiveSetupCore, LiveSetupWorker, PACKETS, practice_owner
-from local_engineer_ai import Selection, WAIT_SECONDS
+from live_setup_advisor import LiveSetupCore, LiveSetupWorker, PACKETS, practice_owner, decision_for
+from local_engineer_ai import Selection, WAIT_SECONDS, permitted_checks
 from production_live_090 import ProductionLive090
 from replay_stream_090 import _verified_packet
 from ui.live_screens_090 import LiveScreens090
@@ -35,19 +36,27 @@ MAX_CAPTURE_SECONDS = 24 * 3600
 
 
 class DecisionProbe:
-    """Clock-driven choice/timeout, using the real worker's selection gate."""
-    activity = "Simulated local AI decision"
+    """Clock-driven, structured model output; no actual inference."""
+    activity = "Simulated local AI assessment"
 
     def __init__(self, mode, clock):
         self.mode, self.clock = mode, clock
+        self.decision=None
+
+    def offer(self, decision):
+        self.decision=decision
 
     def resolve(self, token):
+        if self.decision is None or self.decision.token!=token:
+            return Selection()
         age = self.clock.monotonic() - token[-2]
-        latency = 2.062 if self.mode == "ready" else float("inf")
+        latency = 3.078 if self.mode == "ready" else float("inf")
         if age < min(latency, WAIT_SECONDS):
             return Selection(pending=True)
         if latency < WAIT_SECONDS:
-            return Selection(index=1, assisted=True)
+            i=min(1,len(self.decision.choices)-1)
+            checks=permitted_checks(self.decision.choices[i]["code"])
+            return Selection(index=i, assisted=True,check=checks[0])
         return Selection()
 
 
@@ -91,6 +100,8 @@ class SynchronousSetup:
     def sample(self, snap):
         self._owner = practice_owner(snap, PROFILE)
         self._latest = self.core.state() if self._owner == self.core.owner else None
+        if self.ai is not None:
+            self.ai.offer(decision_for(self._latest))
 
 
 class QAContext(LiveRaceContext):
@@ -101,24 +112,62 @@ class QAContext(LiveRaceContext):
 
 
 class VoiceProbe:
-    """Counts unique validated queue submissions, not physical playback."""
-    def __init__(self):
-        self.submitted = {}
+    """Virtual timing of synth/play with production voice predicates.
 
-    def submit(self, entry, validator=None):
-        if validator is not None and validator() is not True:
+    Does not invoke a real voice or audio device. A queue submission alone
+    is never counted as even a simulated playback acknowledgement.
+    """
+    def __init__(self,clock):
+        self.clock=clock
+        self.submitted={}
+        self.delivery={}
+        self.waiting={}
+        self._setup_validators={}
+        self._values=None
+
+    def submit(self,entry,validator=None):
+        key=(entry.profile_key,entry.session_key,entry.sequence)
+        if entry.code!="SETUP_CHECK":
+            return True
+        if self.delivery.get(key) in ("queued","started","played","uncertain"):
             return False
-        self.submitted[(entry.session_key, entry.sequence)] = entry
+        if not callable(validator) or validator() is not True:
+            return False
+        self._setup_validators[key]=validator
+        if not LocalRadioVoice._valid(self,entry,self.clock.now,active=True):
+            self._setup_validators.pop(key,None)
+            return False
+        self.submitted[key]=entry
+        self.delivery[key]="queued"
+        self.waiting[key]=(entry,self.clock.now+.5)
         return True
 
-    def setup_delivery(self, entry):
-        return "played" if (entry.session_key, entry.sequence) in self.submitted else None
+    def setup_delivery(self,entry):
+        return self.delivery.get((entry.profile_key,entry.session_key,entry.sequence))
 
-    def refresh(self, facts):
-        pass
+    def refresh(self,facts):
+        self._values={f.channel:f.value for f in facts}
+        now=self.clock.now
+        for key,(entry,at) in list(self.waiting.items()):
+            status=self.delivery[key]
+            if not LocalRadioVoice._valid(self,entry,entry.created_at if status=="started" else now,active=True):
+                self.delivery[key]="uncertain" if status=="started" else "dropped"
+                del self.waiting[key]
+                self._setup_validators.pop(key,None)
+            elif now>=at:
+                if status=="started":
+                    self.delivery[key]="played"
+                    del self.waiting[key]
+                    self._setup_validators.pop(key,None)
+                elif LocalRadioVoice._valid(self,entry,now):
+                    self.delivery[key]="started"
+                    self.waiting[key]=(entry,now+3.)
 
     def cancel_pending(self):
-        pass
+        for key in self.waiting:
+            self.delivery[key]="uncertain" if self.delivery[key]=="started" else "dropped"
+        self.waiting.clear()
+        self._setup_validators.clear()
 
 
 def replay(path, *, ai_mode="timeout"):
@@ -129,7 +178,7 @@ def replay(path, *, ai_mode="timeout"):
     acc = LiveAccumulator090()
     worker = SynchronousSetup(ai_mode, clock)
     capture = RadioCapture(PROFILE)
-    voice = VoiceProbe()
+    voice = VoiceProbe(clock)
     identity = SimpleNamespace(profile_id=PROFILE)
     ctx = SimpleNamespace(identity=identity, store=SimpleNamespace(active=lambda: identity),
                           is_recording=lambda: False)
@@ -189,9 +238,11 @@ def replay(path, *, ai_mode="timeout"):
         poll(last)
         journal = capture.seal(last)
         original = read_journal(db, last)
+    by_sequence={key[-1]:status for key,status in voice.delivery.items()}
     generated = [{"t": round(row.capture_seconds, 2), "lap": row.lap,
                   "code": row.code, "text": row.text,
-                  "simulated_ai_assisted": "local_ai_selection" in row.evidence}
+                  "simulated_ai_assisted": "local_ai_selection" in row.evidence,
+                  "simulated_delivery":by_sequence.get(row.sequence)}
                  for row in journal]
     return {
         "packets": sum(counts.values()), "duration_s": round(last, 2),
@@ -200,7 +251,9 @@ def replay(path, *, ai_mode="timeout"):
         "last_window_strict": list(latest_quality),
         "original_radio_counts": dict(Counter(row.code for row in original.get("entries", ()))),
         "generated_radio_counts": dict(Counter(row["code"] for row in generated)),
-        "analytical_voice_submissions": sum(e.code == "SETUP_CHECK" for e in voice.submitted.values()),
+        "analytical_voice_submissions": len(voice.submitted),
+        "simulated_playback_confirmed": sum(v=="played" for v in voice.delivery.values()),
+        "simulated_delivery_states": dict(Counter(voice.delivery.values())),
         "simulated_ai_mode": ai_mode, "physical_audio_tested": False,
         "messages": generated,
     }
@@ -210,6 +263,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", help="Explicit local closed practice SQLite")
     parser.add_argument("--ai", choices=("off", "ready", "timeout"), default="timeout",
-                        help="Simulated AI outcome; no actual model loaded")
+                        help="Simulated AI outcome (ready: 3078 ms); no actual model loaded")
     args = parser.parse_args()
     print(json.dumps(replay(args.recording, ai_mode=args.ai), ensure_ascii=False, indent=2))

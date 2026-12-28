@@ -89,12 +89,14 @@ telemetry/recording/voice. Transient failures retry in the background.
 No update comes from an unpinned upstream latest tag. No third-party
 runtime archive is uploaded to the ARE repository.
 
-The model selects one bounded option from already evidence-checked
-observations or follow-up checks. The local worker prepares the model
-before the drive and never cancels model warmup on Flashback. Urgent radio
-and corroborated garage invitations bypass inference; the production
-practice decision deadline is 3.5 seconds (three-second inference HTTP timeout), with deterministic
-fallback and no free-text model radio, setting writes or cloud inference.
+The model evaluates structured measured lap evidence and verified observations,
+then chooses a topic and a compatible next driving check via a bounded schema.
+It prepares before the drive and never cancels model warmup on Flashback.
+Urgent radio, factual progress and corroborated garage invitations bypass
+inference. A separate model assessment has a 15-second HTTP timeout and a
+20-second acceptance deadline. A validated supplementary observation can
+be queued without changing the already-published factual primary.
+No free-text model radio, setting writes or cloud inference.
 Prior response quality, latency and NVIDIA GPU fit still require physical
 QA at RTX 4060 8 GB, i5-12400 and 32 GB RAM. CPU-smoke qualification of
 the actual external sources includes mandatory Windows Defender scan
@@ -526,16 +528,20 @@ to the Ruslan model or Launcher.
   context. A rejected packet remains in the original RAW recording, invalidates
   current setup freshness, but cannot reset LIVE series or create a version.
   Raw archive analysis retains its own original evidence semantics.
-- In a normal stint, after two confirmed timed laps the engineer publishes
-  a first deterministic progress report; on every third subsequent completed
-  observation beyond the first transition, the engineer can report measured
-  valid lap timing, fuel or tyre wear even without a strict handling diagnosis. Incomplete data produces
-  explicit quality information; no forced change or causal attribution.
-  The local model ranks only verified report/follow-up choices; timeout or
-  unavailable model keeps the deterministic default. Factual reports can use
-  a safe straight with incomplete or near traffic classification, while
-  directional garage advice still requires clear traffic. Strict A/B retains
-  its original guards.
+- In an ordinary stint, the first usable measured timed lap produces a
+  factual report; subsequent progress checks occur on the second and then
+  every second completed observation (and a newly verified diagnosis can
+  take priority). Traffic/control-coverage exclusions cannot erase valid
+  descriptive timing; unconfirmed laps or resource values remain unknown.
+  Qwen's independent structured measured-lap analysis can add a distinct
+  observation/check, never revoke the factual report or authorize a setting.
+  Strict A/B and directional garage advice retain their original guards.
+- Factual observations synthesize before a safe window and may wait up to
+  90 seconds within their unchanged owner/setup/advice validity. Startup
+  or synthesis errors get a bounded retry of the SAME message, then SAPI
+  fallback if available. A play error is uncertain, not retryable or
+  confirmed. Subsequent messages automatically attempt Ruslan recovery.
+  Explicit error stage and sidecar error kind/exit are reported.
 - SETUP LAB and LIVE ANALYTICS display recent comparison exclusion reasons and
   per-service actual local request/accepted response counters; raw telemetry
   and personal identifiers are not sent as a prompt.
@@ -554,7 +560,10 @@ for outlaps and inlaps. Accept these within that bounded range and compare
 cyclic distance; do not downgrade the entire field to unknown merely because
 an outlap has not passed the timing line. The supplied FP1 improved from
 zero to three of the last three strictly comparable laps. The first report
-is independent of model latency; grounded later options have a 3.5-second
-deadline. Replaying the real packet stream through the LIVE and radio
-pipeline produced two analytical journal entries and two voice submissions
-with a simulated inference deadline. This is not physical audio or GPU QA.
+is independent of model latency; the redesigned supplemental model has a
+15-second HTTP and 20-second acceptance deadline. The archived private
+replay harness distinguishes queue submission, simulated safe-window
+playback and confirmation; IPC tests use real child transport with a fake
+speaker, and the Windows frozen candidate synthesizes a representative
+analytical message using pinned Ruslan. These are not physical audio or
+GPU QA. Raw telemetry is never added to GitHub.

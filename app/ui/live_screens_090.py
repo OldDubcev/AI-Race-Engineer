@@ -14,7 +14,7 @@ from ui.section_registry_090 import Section090
 from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from live_race_context import LiveRaceContext
-from live_setup_advisor import safe_radio_window
+from live_setup_advisor import safe_radio_window, practice_radio_context
 from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
 from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
@@ -371,8 +371,7 @@ class LiveScreens090:
         # telemetry or written to user recording data.
         if self._closed or not self._voice.enabled or self.simulation:
             return False
-        if self._voice.retry_component():
-            return True
+        self._voice.retry_component()
         self._voice_test_sequence += 1
         return self._voice.submit(RadioEntry(
             sequence=self._voice_test_sequence, created_at=time.monotonic(),
@@ -418,37 +417,67 @@ class LiveScreens090:
         # time within one UI tick, not a negative traffic age.
         if state is not None and 0<state.updated_at-now<=.25:
             now=state.updated_at
-        if not safe_radio_window(state,facts,now):
-            return state
-        advice=state.advice
-        if advice.key in self._setup_announced:
+        if state is None:
+            # A transient unavailable snapshot cannot create a second
+            # transcript for the same observation when telemetry returns.
             return state
 
-        def valid():
-            # Queued speech expires on connection/stage/setup/rewind changes.
-            if self._closed or self.service is not service:
+        def matches(current,advice):
+            if current is None:
                 return False
-            current=read(check_profile=False)
-            return (current is not None and current.advice is not None
-                    and current.advice.key==advice.key
-                    and current.advice.text==advice.text)
+            return any(a is not None and a.key==advice.key and a.text==advice.text
+                       for a in (current.advice,current.ai_advice))
+
+        def guard_for(advice):
+            def valid():
+                # A late AI answer is a separate message, never supersedes a
+                # queued factual report. Real session/setup changes still revoke.
+                if self._closed or self.service is not service:
+                    return False
+                current=read(check_profile=False)
+                return matches(current,advice)
+            return valid
+
         pending=getattr(self,"_setup_pending",None)
-        if pending is not None and pending[0]==advice.key:
-            entry=pending[1]
+        if pending is not None:
+            key,entry=pending
             delivery=self._voice.setup_delivery(entry)
-            if delivery in ("started","played","uncertain"):
-                self._setup_announced.append(advice.key)
+            active=next((a for a in (state.advice,state.ai_advice)
+                         if a is not None and a.key==key and a.text==entry.text),None)
+            if delivery in ("played","uncertain"):
+                # A started request is NOT confirmation. An uncertain
+                # playback is terminal for deduplication, but not success.
+                self._setup_announced.append(key)
                 self._setup_pending=None
-            elif delivery in (None,"dropped") and entry.text!=advice.text:
-                # A changed observation must never replay old text.
+            elif active is None:
                 self._setup_pending=None
-            elif delivery in (None,"dropped"):
-                # Retry the same transcript entry, not a new radio call.
-                self._voice.submit(replace(entry,created_at=now),validator=valid)
+            else:
+                if delivery in (None,"dropped") and now>=getattr(self,"_setup_retry_at",0):
+                    # A verified pre-play failure can be retried, without
+                    # duplicating its transcript. Back off on a broken audio backend.
+                    if getattr(self,"_setup_retry_count",0)<3:
+                        self._setup_retry_count=getattr(self,"_setup_retry_count",0)+1
+                        self._setup_retry_at=now+8.
+                        self._voice.submit(replace(entry,created_at=now),validator=guard_for(active))
+                return state
+
+        advice=next((a for a in (state.advice,state.ai_advice)
+                     if a is not None and a.key not in self._setup_announced),None)
+        if advice is None:
             return state
+        candidate=replace(state,advice=advice)
+        if not practice_radio_context(candidate,facts,now):
+            return state
+        # A factual observation may synthesize before the straight. Actual
+        # playback is still checked by voice against fresh driving controls.
+        if advice.kind=="test" and not safe_radio_window(candidate,facts,now):
+            return state
+        valid=guard_for(advice)
         entry=self._radio.setup_check(advice,now=now,validator=valid)
         if entry is not None:
             self._setup_pending=(advice.key,entry)
+            self._setup_retry_count=0
+            self._setup_retry_at=now+8.
             capture=getattr(service,"capture_radio",None)
             if callable(capture):
                 capture(entry)

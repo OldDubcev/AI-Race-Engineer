@@ -55,8 +55,8 @@ def select_data_directory(localappdata):
     return data_directory(localappdata)
 
 
-def _probe_voice_component():
-    from engineer_voice import PiperClient
+def _probe_voice_component(*,practice=False):
+    from engineer_voice import PiperClient, PRACTICE_SYNTH_TIMEOUT
     from voice_component import provision
     command = provision(None, lambda *_: None, offline=True)
     client = PiperClient(command)
@@ -66,6 +66,15 @@ def _probe_voice_component():
         if not 0.1 <= reply["duration_s"] <= 20:
             raise RuntimeError("Ruslan component synthesis failed")
         client.request("discard")
+        if practice:
+            # Test the representative numerical analytical call, not just
+            # the short greeting; real pinned Piper IPC, no speaker access.
+            reply=client.request("synth",text="Лучший из последних замеренных кругов — 1 мин. 24.10 сек. Разброс времени — 1.35 сек. Повтори точки торможения.",
+                                 timeout=PRACTICE_SYNTH_TIMEOUT)
+            if not .1<=reply["duration_s"]<=20 or not 0<reply["synthesis_s"]<=PRACTICE_SYNTH_TIMEOUT:
+                raise RuntimeError("Ruslan practice-report synthesis failed")
+            client.request("discard")
+            print("ARE_095_PRACTICE_VOICE_SYNTH_PASS")
     finally:
         client.stop()
     print("ARE_093_INSTALLED_VOICE_COMPONENT_PASS")
@@ -104,7 +113,7 @@ def main(argv=None):
     metadata = _validated_metadata(app_root)
     version = metadata["version"]
     if args.probe_voice_component:
-        _probe_voice_component()
+        _probe_voice_component(practice=version=="0.9.5")
         return 0
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)

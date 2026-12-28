@@ -9,7 +9,7 @@ from threading import Event
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"app"))
 from ai_component import ManagedBackend, provision, MODEL_SHA, RUNTIME_SHA
-from local_engineer_ai import Decision
+from local_engineer_ai import Decision, Assessment, permitted_checks
 
 
 def main():
@@ -45,15 +45,18 @@ def main():
             if status!="installed":
                 raise RuntimeError("Managed runtime did not recognize pinned model: "+status)
             backend.warmup()
-            # CI hosted Windows has no physical RTX 4060 qualification.
-            # A longer CPU smoke request verifies the actual structured API;
-            # production still uses the original 2-second deadline/fallback.
-            decision=Decision(("qualification",),{"stage":1,"focus":"balance"},(
-                {"index":0,"code":"steering_response","radio":"Проверим баланс."},
-                {"index":1,"code":"rear_wear","radio":"Проверим шины."}))
+            # Hosted CPU smoke verifies the actual new structured API;
+            # production uses a 15-second nonblocking inference deadline.
+            decision=Decision(("qualification",),{"stage":1,"focus":"balance","measured_laps":[
+                {"lap":2,"lap_time_ms":81990,"coverage":.8,"exclusions":["traffic_near"],"fuel_used_kg":1.1},
+                {"lap":3,"lap_time_ms":83000,"coverage":.9,"exclusions":[],"fuel_used_kg":1.05}]},(
+                {"index":0,"code":"progress:2:pace","radio":"Разброс измеренного темпа — 1.01 сек."},
+                {"index":1,"code":"progress:2:fuel","radio":"Измеренный расход — 1.08 кг на круг."}))
             selected=backend._active_client().choose(decision,timeout=120.)
-            if selected not in (0,1):
-                raise RuntimeError("Unexpected model response")
+            if (not isinstance(selected,Assessment) or selected.index not in (0,1)
+                    or selected.check not in permitted_checks(decision.choices[selected.index]["code"])):
+                raise RuntimeError("Unexpected structured model response")
+            print("ARE_STRUCTURED_PRACTICE_ASSESSMENT_PASS",flush=True)
             print("ARE_MANAGED_AI_COMPONENT_PASS",flush=True)
         except BaseException:
             output.flush()

@@ -48,7 +48,8 @@ jobs:
           foreach ($flag in @('--healthcheck','--probe-imports','--probe-startup-imports','--probe-profiles','--probe-ui','--probe-host','--probe-voice-component')) {
             $p=Start-Process -FilePath $exe -ArgumentList $flag -PassThru
             try {
-              if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw "0.9.5 frozen $flag failed" }
+              $timeout=if ($flag -eq '--probe-voice-component') { 75000 } else { 45000 }
+              if (!$p.WaitForExit($timeout) -or $p.ExitCode -ne 0) { throw "0.9.5 frozen $flag failed" }
             } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
           }
           $info=(Get-Item $exe).VersionInfo

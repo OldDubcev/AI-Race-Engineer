@@ -10,7 +10,8 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from local_engineer_ai import (MODEL, MODEL_DIGEST_PREFIX, MODEL_DIGEST, OllamaBackend,
-                               Decision, LocalDecisionWorker, Selection, parse_choice)
+                               Decision, LocalDecisionWorker, Selection, parse_choice, Assessment,
+                               parse_assessment, DECISION_TIMEOUT, WAIT_SECONDS)
 from live_setup_advisor import LiveSetupCore, LiveSetupWorker, decision_for
 from test_setup_live_advisor_095 import stream, OWNER
 from test_setup_recommendation_gate_095 import evidence
@@ -114,7 +115,7 @@ class LocalAI095Tests(unittest.TestCase):
         http.getresponse.return_value.read.return_value=json.dumps(response).encode()
         with patch("local_engineer_ai.http.client.HTTPConnection",return_value=http) as connection:
             self.assertEqual(backend.choose(request()),1)
-            connection.assert_called_once_with("127.0.0.1",11434,timeout=3.)
+            connection.assert_called_once_with("127.0.0.1",11434,timeout=DECISION_TIMEOUT)
             args,kwargs=http.request.call_args
             self.assertEqual(args,("POST","/api/chat"))
             payload=json.loads(kwargs["body"])
@@ -202,28 +203,70 @@ class LocalAI095Tests(unittest.TestCase):
             self.assertEqual(backend.requests,[])
             self.assertEqual(backend.warmed,0)
 
-    def test_live_worker_selects_only_preverified_option(self):
-        ai=LocalDecisionWorker(backend=Backend(),cooldown=0,wait=.5)
-        worker=LiveSetupWorker(ai=ai)
-        self.addCleanup(worker.close)
-        base=time.monotonic()-30.5
-        raw=iter(stream())
-        p,t=next(raw)
-        worker.offer(p,base+t,OWNER)
-        self.assertTrue(until(lambda:ai.status[1]=="ready"))
-        for p,t in raw:
-            worker.offer(p,base+t,OWNER)
-        def selected():
-            state=worker.latest(time.monotonic(),OWNER)
-            return state if state and state.advice and "local_ai_selection" in state.advice.evidence else None
-        state=until(selected)
-        self.assertIsNotNone(state)
-        self.assertEqual(state.advice.text,state.options[1].text)
-        self.assertEqual(ai.backend.requests[0].context["stage"],1)
-        self.assertEqual(ai.backend.requests[0].context["focus"],"race")
-        worker.offer(b"",time.monotonic(),None)
-        self.assertIsNone(worker.latest(time.monotonic(),OWNER))
-        self.assertTrue(ai.backend.requests)
+    def test_live_worker_keeps_base_and_adds_only_verified_model_check(self):
+        from threading import Lock
+        from types import SimpleNamespace
+        core=LiveSetupCore()
+        for packet,t in stream():
+            core.ingest(packet,t,OWNER)
+        state=core.state()
+        decision=decision_for(state)
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision.context["stage"],1)
+        self.assertEqual(decision.context["focus"],"race")
+        self.assertTrue(decision.context["measured_laps"])
+        self.assertTrue(decision.choices[0]["measured_events"])
+        gate=Event()
+        backend=Backend(choice=Assessment(0,"repeat_line"),gate=gate)
+        ai=self.ready(backend,wait=WAIT_SECONDS)
+        worker=SimpleNamespace(_lock=Lock(),_owner=OWNER,_latest=state,ai=ai)
+        ai.offer(decision)
+        self.assertTrue(backend.started.wait(1))
+        pending=LiveSetupWorker.latest(worker,state.updated_at,OWNER)
+        self.assertEqual(pending.advice,state.advice)
+        self.assertIsNone(pending.ai_advice)
+        gate.set()
+        self.assertTrue(until(lambda:ai.resolve(decision.token).assisted))
+        enriched=LiveSetupWorker.latest(worker,state.updated_at,OWNER)
+        self.assertEqual(enriched.advice,state.advice)
+        self.assertIn("local_ai_selection",enriched.ai_advice.evidence)
+        self.assertIn("траекторию",enriched.ai_advice.text)
+        self.assertNotEqual(enriched.ai_advice.key,state.advice.key)
+        self.assertIsNone(LiveSetupWorker.latest(worker,state.updated_at,OWNER[:3]+(2,)))
+
+    def test_measured_schema_single_observation_and_cross_topic_rejected(self):
+        backend=OllamaBackend()
+        choices=({"index":0,"code":"progress:1:pace","radio":"Измеренный темп."},)
+        d=Decision(("local-only",),{"measured_laps":[{"lap":2,"lap_time_ms":81990,
+                    "coverage":.8,"exclusions":["traffic_near"]}]},choices)
+        response={"model":MODEL,"done":True,"done_reason":"stop",
+                  "message":{"role":"assistant","content":'{"choice":0,"check":"compare_pace"}'}}
+        with patch.object(backend,"_request",return_value=response) as req:
+            self.assertEqual(backend.choose(d),Assessment(0,"compare_pace"))
+            payload=req.call_args.args[1]
+            self.assertEqual(payload["format"]["required"],["choice","check"])
+            content=json.loads(payload["messages"][1]["content"])
+            self.assertEqual(content["programme"]["measured_laps"][0]["lap_time_ms"],81990)
+            self.assertNotIn("local-only",payload["messages"][1]["content"])
+            self.assertEqual(req.call_args.kwargs["timeout"],15.)
+        for bad in ('{"choice":0,"check":"observe_fuel"}','{"choice":0,"check":"compare_pace","setup":55}',
+                    '{"choice":0,"check":[]}','{"choice":1,"check":"compare_pace"}'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                parse_assessment(bad,choices)
+
+    def test_response_after_previous_three_second_limit_is_accepted(self):
+        clock=[100.]
+        class MeasuredBackend(Backend):
+            def choose(self,decision):
+                clock[0]+=3.078
+                return Assessment(0,"observe_wear")
+        d=Decision(("late-but-valid",),{"measured_laps":[{"lap":2}]},
+                   ({"index":0,"code":"rear_wear"},))
+        ai=self.ready(MeasuredBackend(),clock=lambda:clock[0])
+        ai.offer(d)
+        self.assertTrue(until(lambda:ai.resolve(d.token).assisted))
+        self.assertEqual(ai.status,(True,"ready",3078))
+        self.assertEqual(ai.resolve(d.token).check,"observe_wear")
 
     def test_garage_trial_and_weak_diagnostics_do_not_delegate_permission(self):
         core=LiveSetupCore()

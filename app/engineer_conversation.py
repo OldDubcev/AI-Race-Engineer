@@ -191,18 +191,24 @@ class EngineerConversation:
     def setup_check(self, advice, *, now, validator):
         """Proactive, bounded non-numerical LIVE practice observation."""
         profile,uid,player,generation=advice.owner
+        supplemental="local_ai_selection" in advice.evidence
+        category="SETUP_AI" if supplemental else "SETUP_PRIMARY"
         if (self._owner!=(profile,f"{uid}:{player}")
                 or self._generation!=f"{uid}:{player}:{generation}"
                 or self._previous.get("session_type_id") not in (1,2,3,4)
                 or self._previous.get("result_status") in (3,4,5,6,7)
                 or not callable(validator) or not 1<=len(advice.text)<=400
-                or now-self._last_spoke<8 or now-self._last.get("SETUP_CHECK",-math.inf)<45):
+                or now-self._last_spoke<8 or now-self._last.get(category,-math.inf)<45
+                or supplemental and now-self._last.get("SETUP_PRIMARY",-math.inf)<12):
             return None
         try:
             if validator() is not True:
                 return None
         except Exception:
             return None
+        # A separate optional follow-up never resets the primary report
+        # cooldown. Keep a short common radio gap for intelligibility.
+        self._last[category]=now
         return self._entry(now,int(self._previous["lap"]) if "lap" in self._previous else None,False,"SETUP_CHECK",3,
                            advice.text,advice.evidence)
 

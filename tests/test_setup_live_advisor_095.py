@@ -95,13 +95,12 @@ class LiveAdvisorTests(unittest.TestCase):
             if state and state.advice and state.advice.code.startswith("progress:"):
                 reports[state.advice.code]=decision_for(state)
         self.assertGreaterEqual(len(reports),3)
+        self.assertIn("progress:1:pace", reports)
         self.assertIn("progress:2:pace", reports)
-        self.assertIsNone(reports["progress:2:pace"])
         for code,decision in reports.items():
-            if code.startswith("progress:2:"):
-                continue
             self.assertIsNotNone(decision)
             self.assertIn("evidence_quality",decision.context)
+            self.assertTrue(decision.context["measured_laps"])
             self.assertTrue(any("Замер" in c["radio"] or "замер" in c["radio"] for c in decision.choices))
         self.assertGreaterEqual(core.completed,9)
 
