@@ -17,19 +17,21 @@ from live_protocol_090 import decode_packet, is_recordable_raw_packet
 from recording_filename_090 import filename as completed_filename
 
 
-def _normal_timed_classification(packet, player_index):
+def _timed_classification(packet, player_index):
     """2026 FinalClassification: a measured, normally finished player result.
 
     A skipped/simulated/retired result or merely seeing packet #8 does not
-    prove normal completion. The validated wire packet carries 24 x 46 bytes.
+    prove normal completion. Return the actual terminal status/reason separately. The validated wire packet carries 24 x 46 bytes.
     """
     if not 1<=packet[29]<=24:
-        return False
+        return None
     offset=30+46*player_index
     position,laps=packet[offset:offset+2]
     status,reason=packet[offset+5:offset+7]
     best=struct.unpack_from("<I",packet,offset+7)[0]
-    return 1<=position<=packet[29] and laps>0 and status==3 and reason==2 and 0<best<3_600_000
+    if not (1<=position<=packet[29] and status in (3,4,5,6,7)):
+        return None
+    return status,reason,bool(laps>0 and 0<best<3_600_000)
 
 
 class RecordingFailure090(RuntimeError):
@@ -73,6 +75,11 @@ class RecordingSink090:
         self._checkered = False
         self._final_classification = False
         self._normal_classification = False
+        self._classification_result = None
+        self._measured_laps = set()
+        self._last_lap_number = None
+        self._lap_start_seen = False
+        self._await_rewind_lap = False
         self._session_ended = False
         self._race_winner = False
         self._timed_session_seen_positive = False
@@ -132,6 +139,8 @@ class RecordingSink090:
             "send_seen": self._session_ended,
             "classification_seen": self._final_classification,
             "normal_classification_seen": self._normal_classification,
+            "classification_result": self._classification_result,
+            "measured_lap_transitions": len(self._measured_laps),
             "race_winner_seen": self._race_winner,
             "timer_observed_running": self._timed_session_seen_positive,
             "timer_expired": self._timed_session_expired,
@@ -157,7 +166,8 @@ class RecordingSink090:
             return
         flags = (self._session_type, self._checkered,
                  self._session_ended, self._final_classification, self._normal_classification,
-                 self._race_winner, self._timed_session_expired)
+                 self._race_winner, self._timed_session_expired,
+                 self._classification_result, bool(self._measured_laps))
         if (flags != self._last_diagnostic_flags
                 or self._last_diagnostic_at is None
                 or now - self._last_diagnostic_at >= 15.0):
@@ -204,6 +214,11 @@ class RecordingSink090:
         self._checkered = False
         self._final_classification = False
         self._normal_classification = False
+        self._classification_result = None
+        self._measured_laps = set()
+        self._last_lap_number = None
+        self._lap_start_seen = False
+        self._await_rewind_lap = False
         self._session_ended = False
         self._race_winner = False
         self._timed_session_seen_positive = False
@@ -218,7 +233,7 @@ class RecordingSink090:
         self._last_diagnostic_at = None
         self._last_diagnostic_flags = None
 
-    def _try_finalize(self, uid, player_index, packet, now):
+    def _try_finalize(self, uid, player_index, packet, now, *, boundary=False):
         """Terminal evidence may arrive in different orders over UDP.
 
         Never publish from SEND alone. Keep staging until verified evidence
@@ -240,10 +255,21 @@ class RecordingSink090:
                 (self._session_ended and self._checkered)
                 or self._race_winner))
         )
+        # Practice/qualifying can legitimately be ended before the countdown.
+        # An explicit end marker AND a new UID, with at least one recorded
+        # timed lap transition, permits an early-ended recording. Never claim
+        # that the full session duration ran or use this path for a race.
+        # Explicit simulated/retired/etc classifications cannot authorize it.
+        ended_early = (boundary and is_practice_or_qualifying and not verified_terminal
+            and bool(self._measured_laps) and not self._await_rewind_lap
+            and ((self._classification_result is not None
+                  and self._classification_result[0] in (3,6)
+                  and self._classification_result[1]==9) or
+                 (self._session_ended and self._classification_result is None)))
         successful = (
             self._snapshot_count >= 1
             and self._session_type in range(1, 18)
-            and verified_terminal)
+            and (verified_terminal or ended_early))
         if not successful:
             return False
         stage = self.archive.path
@@ -262,6 +288,9 @@ class RecordingSink090:
             self._session_type, self._track_id, self._driver_name,
             self._capture_started_wall or time.time())
         stem = base_name[:-7]  # remove .sqlite
+        if ended_early:
+            stem += "_Ended"
+            base_name=stem+".sqlite"
         target = None
         for number in range(1, 1001):
             candidate_name = (base_name if number == 1
@@ -291,7 +320,7 @@ class RecordingSink090:
             self.discarded_count += 1
             self._diagnostic("recoverable","registration_failed")
             raise
-        self._diagnostic("completed", "confirmed_terminal_evidence")
+        self._diagnostic("completed", "session_ended_at_uid_transition" if ended_early else "confirmed_terminal_evidence")
         self._last_saved_at = time.monotonic()
         self.archive.paths.pop(uid.hex(), None)
         self._completed_uids.add(uid)
@@ -302,6 +331,11 @@ class RecordingSink090:
         self._session_type = None
         self._final_classification = False
         self._normal_classification = False
+        self._classification_result = None
+        self._measured_laps = set()
+        self._last_lap_number = None
+        self._lap_start_seen = False
+        self._await_rewind_lap = False
         self._race_winner = False
         self._timed_session_seen_positive = False
         self._timed_session_expired = False
@@ -349,9 +383,14 @@ class RecordingSink090:
             if active is None or active.profile_id != self.identity.profile_id:
                 raise RecordingFailure090("Profile switched during recording")
             if self.completed_only and self._current_uid not in (None, uid):
-                # New UID alone never proves completion. Keep ambiguous
-                # timed-session data for recovery without registering it.
-                self._discard_pending("new_session_uid_without_completion")
+                # A new UID alone proves nothing. With an explicit practice
+                # end marker and recorded lap, close the OLD owner's archive
+                # before accepting any packet from the new session.
+                previous=self._radio_owner
+                ended=(previous is not None and previous[0]==self._current_uid
+                       and self._try_finalize(previous[0],previous[1],packet,now,boundary=True))
+                if not ended:
+                    self._discard_pending("new_session_uid_without_completion")
             if self.completed_only and self._current_uid is None:
                 self._current_uid = uid
                 self._capture_started_at = now
@@ -421,6 +460,11 @@ class RecordingSink090:
                         self._race_winner = False
                         self._final_classification = False
                         self._normal_classification = False
+                        self._classification_result = None
+                        self._measured_laps = set()
+                        self._last_lap_number = None
+                        self._lap_start_seen = False
+                        self._await_rewind_lap = False
                     self._session_type = next_type
                     track = struct.unpack_from("<b", packet, 36)[0]
                     self._track_id = track
@@ -434,12 +478,36 @@ class RecordingSink090:
                         elif (duration > 0 and left == 0
                               and self._timed_session_seen_positive):
                             self._timed_session_expired = True
+                elif packet[6] == 2 and decoded is not None and self._session_type in range(1,15):
+                    own=decoded[3]
+                    lap=own.get("lap")
+                    last=own.get("lastlap")
+                    if (snapshot is not None and snapshot.status=="LIVE"
+                            and snapshot.session_uid==uid.hex() and snapshot.player_car_index==player_index
+                            and snapshot.data.get("lap")==lap and type(lap) is int and lap>=1):
+                        distance=struct.unpack_from("<f",packet,29+57*player_index+20)[0]
+                        at_start=0<=distance<=100
+                        if self._await_rewind_lap:
+                            self._measured_laps={n for n in self._measured_laps if n<lap}
+                            self._lap_start_seen=at_start
+                            self._await_rewind_lap=False
+                        elif lap!=self._last_lap_number:
+                            if (self._last_lap_number is not None and lap==self._last_lap_number+1
+                                    and self._lap_start_seen and type(last) is int and 0<last<3_600_000):
+                                self._measured_laps.add(lap-1)
+                            self._lap_start_seen=at_start
+                        elif at_start:
+                            self._lap_start_seen=True
+                        self._last_lap_number=lap
                 elif packet[6] == 8:
                     self._final_classification = True
-                    self._normal_classification = _normal_timed_classification(packet,player_index)
+                    self._classification_result = _timed_classification(packet,player_index)
+                    self._normal_classification = self._classification_result==(3,2,True)
                 elif packet[6] == 3:
                     code = packet[29:33]
-                    if code == b"CHQF":
+                    if code == b"FLBK":
+                        self._await_rewind_lap=True
+                    elif code == b"CHQF":
                         self._checkered = True
                     elif code == b"SEND":
                         self._session_ended = True

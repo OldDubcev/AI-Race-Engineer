@@ -1,5 +1,6 @@
 """Completed practice recordings: real wire packets, owned SQLite, UID transition."""
 import json
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import struct
@@ -70,7 +71,7 @@ class PracticeRecordingTests(unittest.TestCase):
         rows=self.store.session_rows(self.owner.profile_id)
         self.assertEqual(len(rows),1)
         path=next(self.root.glob("*.sqlite"))
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db:
             self.assertGreater(db.execute("SELECT count(*) FROM packets").fetchone()[0],100)
             self.assertGreater(db.execute("SELECT count(*) FROM snapshots").fetchone()[0],1)
         self.practice(FP2,2,32.)
@@ -79,9 +80,9 @@ class PracticeRecordingTests(unittest.TestCase):
         self.assertEqual(self.sink._current_uid,FP2)
         self.assertEqual(len(list(self.pending.glob("*.sqlite"))),1)
 
-    def test_skipped_result_remains_unregistered_but_recoverable(self):
+    def test_simulated_result_remains_unregistered_but_recoverable(self):
         self.practice()
-        self.feed(terminal(UID,8,reason=9),31.)
+        self.feed(terminal(UID,8,reason=10),31.)
         self.feed(terminal(UID,3),31.1)
         self.assertEqual(self.sink.completed_count,0)
         stage=self.sink.archive.path
@@ -89,7 +90,7 @@ class PracticeRecordingTests(unittest.TestCase):
         self.assertEqual(self.sink.recovery_count,1)
         self.assertTrue(stage.exists())
         self.assertEqual(self.store.session_rows(self.owner.profile_id),[])
-        with sqlite3.connect(stage) as db:
+        with closing(sqlite3.connect(stage)) as db:
             self.assertGreater(db.execute("SELECT count(*) FROM snapshots").fetchone()[0],1)
         self.assertFalse(self.sink.accept(terminal(UID,8),63.))
         self.assertEqual(self.sink._current_uid,FP2)
@@ -97,6 +98,48 @@ class PracticeRecordingTests(unittest.TestCase):
                 (self.root/"qa_recording_diagnostics.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertTrue(any(row["result"]=="recoverable" and
                             row["reason"]=="new_session_uid_without_completion" for row in ledger))
+
+    def test_actual_send_only_trace_saves_measured_practice_at_uid_boundary(self):
+        self.practice()
+        self.assertGreaterEqual(len(self.sink._measured_laps),1)
+        self.feed(terminal(UID,3),31.)
+        self.assertEqual(self.sink.completed_count,0)
+        self.practice(FP2,2,32.)
+        self.assertEqual(self.sink.completed_count,1)
+        self.assertEqual(self.sink.recovery_count,0)
+        self.assertEqual(len(list(self.root.glob("*_Ended.sqlite"))),1)
+        self.assertEqual(self.sink._current_uid,FP2)
+        ledger=[json.loads(row) for row in
+                (self.root/"qa_recording_diagnostics.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(any(row["reason"]=="session_ended_at_uid_transition" for row in ledger))
+
+    def test_skipped_classification_with_driven_laps_is_ended_not_full_duration(self):
+        self.practice()
+        self.feed(terminal(UID,8,reason=9),31.)
+        self.assertEqual(self.sink.completed_count,0)
+        self.practice(FP2,2,32.)
+        self.assertEqual(self.sink.completed_count,1)
+        self.assertEqual(len(list(self.root.glob("*_Ended.sqlite"))),1)
+
+    def test_flashback_without_resumed_lap_evidence_keeps_staging(self):
+        self.practice()
+        self.assertTrue(self.sink._measured_laps)
+        self.feed(terminal(UID,3,event=b"FLBK"),31.)
+        self.feed(terminal(UID,3),31.1)
+        self.practice(FP2,2,32.)
+        self.assertEqual(self.sink.completed_count,0)
+        self.assertEqual(self.sink.recovery_count,1)
+
+    def test_send_without_recorded_lap_does_not_publish(self):
+        for packet,t in stream(laps=3):
+            if t>=2.:
+                break
+            self.feed(packet,t)
+        self.assertFalse(self.sink._measured_laps)
+        self.feed(terminal(UID,3),3.)
+        self.practice(FP2,2,4.)
+        self.assertEqual(self.sink.completed_count,0)
+        self.assertEqual(self.sink.recovery_count,1)
 
     def test_no_terminal_packets_keeps_fp1_in_staging(self):
         self.practice()
@@ -140,7 +183,7 @@ class PracticeRecordingTests(unittest.TestCase):
         self.assertTrue(stage.exists())
         self.assertFalse(list(self.root.glob("*.sqlite")))
         self.assertEqual(self.sink.recovery_count,1)
-        with sqlite3.connect(stage) as db:
+        with closing(sqlite3.connect(stage)) as db:
             self.assertGreater(db.execute("SELECT count(*) FROM packets").fetchone()[0],100)
 
     def test_invalid_classification_is_not_completion(self):
