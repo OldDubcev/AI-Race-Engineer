@@ -17,7 +17,7 @@ from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from verified_facts import VerifiedFact
 from test_setup_telemetry import sample
-from test_weekend_engineering import session, flbk
+from test_weekend_engineering import session, flbk, setup_observation
 from test_setup_recommendation_gate_095 import evidence
 
 UID=b"12345678"
@@ -232,17 +232,16 @@ class LiveAdvisorTests(unittest.TestCase):
         self.assertEqual(len(core.setup_marks),1)
         self.assertGreaterEqual(core.completed,8)
         self.assertEqual(model.versions[0].as_dict()["on_throttle_diff"],60)
-        # Real edit: stationary driver in garage and two distinct observations.
-        for t in (91.,91.6):
-            for kind in (1,2,6,5):
-                b=bytearray(sample(player=0) if kind==5 else session(clock=t) if kind==1 else bytes(EXPECTED[kind]))
-                b[27]=0
-                b[:2]=b"\xea\x07"
-                b[5:7]=bytes((1,kind))
-                b[7:15]=UID
-                struct.pack_into("<fII",b,15,t,200,200)
-                if kind==5:
-                    b[31]=55
+        # A real edit remains provisional until confirmed after departure.
+        for t,driver,pit,speed in ((91.,0,1,0),(91.6,0,1,0),
+                                    (92.2,1,0,150),(92.8,1,0,150)):
+            b=bytearray(session(clock=t))
+            b[27]=0
+            struct.pack_into("<I",b,23,200)
+            packets=(bytes(b),*setup_observation(t,55,driver=driver,pit=pit,speed=speed,player=0))
+            for raw in packets:
+                b=bytearray(raw)
+                struct.pack_into("<I",b,23,200)
                 packet=bytes(b)
                 if acc.ingest(packet,t):
                     core.ingest(packet,t,OWNER)

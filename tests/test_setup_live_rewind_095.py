@@ -1,7 +1,7 @@
 """LIVE setup history follows FLBK target without reusing stale telemetry."""
 import struct
 import unittest
-from test_weekend_engineering import session, setup, flbk, UID
+from test_weekend_engineering import session, setup, flbk, UID, setup_observation
 from live_protocol_090 import LiveAccumulator090, EXPECTED
 from setup_lab_model import SetupLabModel
 
@@ -29,16 +29,16 @@ class SetupLiveRewindTests(unittest.TestCase):
                       source="udp",now=self.now)
 
     def change(self,clock,diff,frame=0):
-        for offset in (-.6,0):
-            self.now+=.6
+        if self.a._setup_gate.active is None:
             self.ingest(overall(session(clock=clock),frame))
-            for kind in (2,6):
-                packet=bytearray(EXPECTED[kind])
-                base=setup(clock+offset,diff)
-                packet[:29]=base[:29]
-                packet[6]=kind
-                self.ingest(overall(bytes(packet),frame))
             self.ingest(overall(setup(clock,diff),frame))
+            return
+        for offset,driver,pit,speed in ((-1.5,0,1,0),(-1.,0,1,0),
+                                        (-.5,1,0,150),(0.,1,0,150)):
+            self.now+=.6
+            self.ingest(overall(session(clock=clock+offset),frame))
+            for packet in setup_observation(clock+offset,diff,driver=driver,pit=pit,speed=speed):
+                self.ingest(overall(packet,frame))
 
     def history(self):
         return [(v.number,v.game_seconds,v.as_dict()["on_throttle_diff"])

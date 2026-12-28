@@ -1043,7 +1043,7 @@ class SetupLabScreen(tk.Frame):
             previous.append(self.options[index][4] if 0<=index<len(self.options) else None)
         m=self.host.model
         histories=(history for _,history in (self.host.verified_loaded() if loaded is None else loaded))
-        choices=comparison_options(m.versions,histories,simulation=m.simulation)
+        choices=comparison_options(m.versions,histories,simulation=m.simulation,live_weekend_key=m.weekend_key)
         self.options=choices
         names=[c[0] for c in choices]
         keys=[c[4] for c in choices]
@@ -1066,9 +1066,12 @@ class SetupLabScreen(tk.Frame):
             return
         a,b=self.options[i],self.options[j]
         diff=changes(a[1],b[1])
-        text=["Совпадение идентификаторов уик-энда" if a[2] and a[2]==b[2]
-              else "Общий уик-энд не подтверждён",
-              "Ревизия машины неизвестна · только сравнение значений"]
+        if a[5] and b[5]:
+            text=["Одна текущая сессия · сравнение значений"]
+        else:
+            text=["Совпадение идентификаторов уик-энда" if a[2] and a[2]==b[2]
+                  else "Связь сохранённых сессий не подтверждена",
+                  "Для оценки эффективности между сессиями необходима сопоставимость болида"]
         text.append(f"Изменено параметров: {len(diff)} / 20" if diff else "Значения совпадают")
         for k,x,y in diff:
             row=tk.Frame(self.diff_rows,bg=SURFACE,padx=10,pady=6)
@@ -1202,7 +1205,8 @@ class SetupLabScreen(tk.Frame):
         if self.tab=="current":
             name=f"SETUP №{m.versions[-1].number}" if data else ""
             self.current_title.configure(text=(f"{name} · {len(data)} / 20 · "+
-                ("Текущие данные" if status=="live" else "Последний сетап · не LIVE")
+                ("Текущие данные" if status=="live" else "Другой набор → проверка после выезда"
+                 if status=="pending" else "Последний сетап · не LIVE")
                 if data else "20 параметров · ожидание Car Setups"))
             highlight={k for k,_,_ in m.last_changes} if status=="live" and time.monotonic()<m.highlight_until else set()
             for k,w in self.values.items():
@@ -1233,7 +1237,7 @@ class SetupLabScreen(tk.Frame):
                 self.analyze_button.configure(state=state)
                 self._render_analysis()
             loaded=self.host.verified_loaded()
-            sig=(tuple((r[0],id(h)) for r,h in loaded),m.owner,m.counter)
+            sig=(tuple((r[0],id(h)) for r,h in loaded),m.owner,m.counter,m.weekend_key)
             if sig!=self.last_history_signature:
                 self.last_history_signature=sig
                 self._refresh_options(loaded)
@@ -1243,7 +1247,7 @@ class SetupLabScreen(tk.Frame):
                 stage=v.context.get("session_type")
                 texts=[f"Формат: "+{"sprint":"Спринт","standard":"Стандартный","unknown":"Неизвестно"}[v.format],
                        "Идентификаторы уик-энда: "+("получены" if v.key else "не подтверждены"),
-                       "Ревизия машины: неизвестна"]
+                       "Комплектация болида (R&D): нет подтверждения из UDP"]
                 unique=stage in schedule and schedule.count(stage)==1
                 at=schedule.index(stage) if unique else -1
                 names=stage_labels(schedule)

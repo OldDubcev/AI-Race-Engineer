@@ -15,7 +15,7 @@ from live_protocol_090 import LiveAccumulator090, EXPECTED
 from setup_lab_model import (SetupLabModel, comparison_options, GROUPS, changes,
                              format_value, format_session_time, stage_labels)
 from setup_telemetry import FIELDS, configuration_id, decode_setup
-from test_weekend_engineering import session, team, setup, UID
+from test_weekend_engineering import session, team, setup, UID, setup_observation, confirmed_change
 from profiles import ProfileStore
 from g1_integrated_host_090 import G1IntegratedHost090
 from ui.setup_lab_screen import archive_history
@@ -25,15 +25,14 @@ from replay_stream_090 import ReplayTimelineError090
 
 
 def garage_edit(acc, clock, diff, now, *, stage=1, link=13):
-    """Two stationary garage samples, separated by a real receive interval."""
-    for at in (now-.6,now):
-        acc.ingest(session(stage=stage,link=link,clock=clock),at)
-        for kind in (2,6):
-            packet=bytearray(EXPECTED[kind])
-            packet[:29]=setup(clock,diff)[:29]
-            packet[6]=kind
-            acc.ingest(bytes(packet),at)
-        acc.ingest(setup(clock,diff),at)
+    """Stage an edit in the garage, then observe it on the flying lap."""
+    for offset,driver,pit,speed in ((-1.,0,1,0),(-.505,0,1,0),
+                                    (-.495,1,0,150),(0.,1,0,150)):
+        at=now+offset
+        game=clock+offset
+        acc.ingest(session(stage=stage,link=link,clock=game),at)
+        for packet in setup_observation(game,diff,driver=driver,pit=pit,speed=speed):
+            acc.ingest(packet,at)
 
 class SetupLabModelTests(unittest.TestCase):
     def test_all_twenty_fields_and_units(self):
@@ -87,6 +86,37 @@ class SetupLabModelTests(unittest.TestCase):
         self.assertNotEqual(first.configuration_id,second.configuration_id)
         self.assertNotEqual(first.game_seconds,third.game_seconds)
         self.assertEqual(configuration_id(first.as_dict()),configuration_id(dict(reversed(list(first.as_dict().items())))))
+
+    def test_garage_transient_does_not_create_setup_version_before_flying(self):
+        a=LiveAccumulator090()
+        m=SetupLabModel()
+        def observe(t,diff,driver,pit,speed):
+            a.ingest(session(clock=t),t)
+            for p in setup_observation(t,diff,driver=driver,pit=pit,speed=speed):
+                a.ingest(p,t)
+            m.update(a.snapshot(t),profile_id="p",source="qa",now=t)
+        observe(0.,60,0,1,0)
+        observe(7.5,90,0,1,0)
+        observe(8.,90,0,1,0)
+        self.assertEqual(m.current()[0],"pending")
+        self.assertEqual([v.number for v in m.versions],[1])
+        observe(22.4,90,3,1,80)
+        observe(36.5,90,3,0,150)
+        observe(37.,60,3,0,152)
+        observe(114.,60,1,0,250)
+        observe(596.,60,0,1,0)
+        self.assertEqual(m.current()[0],"live")
+        self.assertEqual([v.number for v in m.versions],[1])
+        # A deliberate subsequent edit is not lost, but remains provisional
+        # until repeated on the flying lap.
+        observe(600.,55,0,1,0)
+        observe(600.5,55,0,1,0)
+        observe(601.,55,3,1,80)
+        observe(610.,55,1,0,190)
+        self.assertEqual([v.number for v in m.versions],[1])
+        observe(610.5,55,1,0,195)
+        self.assertEqual([v.number for v in m.versions],[1,2])
+        self.assertEqual(m.versions[-1].game_seconds,610.5)
 
     def test_new_session_numbering_and_archive_comparison(self):
         a=LiveAccumulator090()
@@ -159,9 +189,9 @@ class SetupLabArchiveTests(unittest.TestCase):
             with closing(sqlite3.connect(path)) as db:
                 db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
                 db.execute("CREATE TABLE packets(t REAL,b BLOB)")
-                packets=(session(),team(),setup(1,60),setup(2,55))
+                packets=(session(),team(),setup(1,60),*confirmed_change(3,55))
                 db.executemany("INSERT INTO packets VALUES (?,?)",
-                    [(i*.1,zlib.compress(raw)) for i,raw in enumerate(packets)])
+                    [(i*.2,zlib.compress(raw)) for i,raw in enumerate(packets)])
                 db.commit()
             store.register_recording(p.profile_id,path,UID.hex(),2026,23)
             before=path.read_bytes()
@@ -213,6 +243,7 @@ class SetupLabTkTests(unittest.TestCase):
                 self.assertEqual(len(panel.options),2)
                 self.assertEqual(len(panel.diff_rows.winfo_children()),1)
                 self.assertIn("1 / 20",panel.compare.cget("text"))
+                self.assertIn("Одна текущая сессия",panel.compare.cget("text"))
                 garage_edit(a,123,60,12.)
                 host.setup_lab.sync(a.snapshot(12.1),profile_id=pilot.profile_id,source="qa",simulation=True)
                 panel.render()

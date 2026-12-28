@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import math
 import struct
 
-from setup_telemetry import SetupSnapshot, decode_setup
+from setup_telemetry import SetupSnapshot, decode_setup, SetupSelection
 from weekend_engineering import decode_weekend, decode_player_team, weekend_key
 from replay_stream_090 import ReplayTimelineError090
 
@@ -43,7 +43,7 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
     """Extract observed configuration changes from the retained timeline.
 
     Caller must use the authoritative selected-profile cursor and index.
-    A bounded batch reads only #1, #4, #5. A seam resets context/dedup;
+    A bounded batch reads #1/#4/#5 and recent #2/#6 driving context. A seam resets context/dedup;
     incomplete context never silently inherits another recording's identity.
     """
     if (not isinstance(recording_id, str) or not recording_id
@@ -68,9 +68,10 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
     epoch = 0
     last_epoch = None
     pending_break = False
+    gate=SetupSelection()
 
     def consume(batch):
-        nonlocal ctx, team, previous_values, last_epoch, pending_break
+        nonlocal ctx, team, previous_values, last_epoch, pending_break, gate
         if not batch:
             return
         frames = cursor.read_sequences([r.sequence for r,_ in batch])
@@ -87,6 +88,7 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
                 raise ReplayTimelineError090("Setup history source mismatch")
             if last_epoch is not None and current_epoch != last_epoch:
                 ctx, team, previous_values = None, None, None
+                gate=SetupSelection()
                 pending_break = True
             last_epoch = current_epoch
             if r.packet_id == 1:
@@ -96,19 +98,23 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
                                 ("session_link","weekend_link","session_type","formula",
                                  "game_build","circuit_id"))):
                     previous_values, team = None, None
+                    gate=SetupSelection()
                     pending_break = True
                 ctx = new
             elif r.packet_id == 4:
                 new_team = decode_player_team(p)
                 if team is not None and new_team != team:
                     previous_values = None
+                    gate=SetupSelection()
                     pending_break = True
                 team = new_team
+            elif r.packet_id in (2,6):
+                gate.motion_packet(p,r.capture_seconds)
             else:
                 setup = decode_setup(p)
-                if setup is None:
-                    previous_values = None
-                    pending_break = True
+                candidate=((setup.values,setup.engine_braking_percent,setup.ballast)
+                           if setup is not None else None)
+                if not gate.consider(candidate,r.capture_seconds,r.game_seconds):
                     continue
                 key = weekend_key(cursor.profile_id,ctx,team)
                 signature = (setup.values, key, ctx.get("session_type") if ctx else None)
@@ -124,6 +130,12 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
                 pending_break = False
 
     compact=hasattr(refs,"_ids") and hasattr(refs,"_sequences")
+    motion={}
+    def enqueue(ref,current_epoch):
+        pending.append((ref,current_epoch))
+        if len(pending)==MAX_ROWS:
+            consume(pending)
+            pending.clear()
     for i in range(len(refs)):
         if i % 4096 == 0:
             cursor._authorized()
@@ -132,12 +144,17 @@ def read_setup_history(cursor, index, *, recording_id, session_uid,
         kind=refs._ids[i] if compact else r.packet_id
         if prev_seq is not None and seq != prev_seq+1:
             epoch += 1
+            motion.clear()
         prev_seq = seq
-        if kind in (1,4,5):
-            pending.append((refs[i] if compact else r,epoch))
-            if len(pending)==MAX_ROWS:
-                consume(pending)
-                pending.clear()
+        if kind in (2,6):
+            motion[kind]=refs[i] if compact else r
+        elif kind in (1,4,5):
+            # Latest driving observations are enough to establish phase;
+            # avoid reading every high-rate telemetry datagram from SQLite.
+            for ref in sorted(motion.values(),key=lambda r:r.sequence):
+                enqueue(ref,epoch)
+            motion.clear()
+            enqueue(refs[i] if compact else r,epoch)
     consume(pending)
     cursor._authorized()
     return SetupHistory(tuple(versions),"observed" if versions else "unknown",len(refs))

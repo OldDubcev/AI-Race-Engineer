@@ -522,12 +522,20 @@ to the Ruslan model or Launcher.
 
 ## Candidate QA remediation — 2026-12-28
 
-- LIVE CarSetup version confirmation is shared by the UI snapshot and the side
-  worker: subsequent differing values require two consistent stationary
-  garage observations at least 0.5 seconds apart with fresh speed/driver
-  context. A rejected packet remains in the original RAW recording, invalidates
-  current setup freshness, but cannot reset LIVE series or create a version.
-  Raw archive analysis retains its own original evidence semantics.
+- LIVE and archive setup history use the same CarSetup confirmation gate.
+  A different configuration is provisional after repeated stationary garage
+  observations; it becomes a new applied version only after repeated matching
+  observations on a flying lap (fresh owned LapData and CarTelemetry, not the
+  pit exit or out-lap). The first valid setup is an observed baseline, not
+  proof of an edit. This rejects temporary alternate configurations in both
+  garage and out-lap, even when they persist for many seconds. Confirmation is
+  timestamped when corroborated, not backdated to a speculative garage edit.
+  Rejected packets remain intact in the RAW recording and do not reset the
+  LIVE series or form a new version. Ordinary timing, measured resources and
+  driver-input observations remain available without fresh CarSetup; setup-
+  specific feedback and strict A/B still require attributable evidence.
+  Intra-session comparison identifies the current session; a car revision
+  confirmation remains relevant to strict inter-session A/B, not value diff.
 - In an ordinary stint, the first usable measured timed lap produces a
   factual report; subsequent progress checks occur on the second and then
   every second completed observation (and a newly verified diagnosis can

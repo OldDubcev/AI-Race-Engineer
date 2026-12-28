@@ -113,9 +113,12 @@ class SetupLabModel:
         self.highlight_until=0.0
         self.last_changes=()
         self.simulation=False
+        self.setup_pending=False
+        self.weekend_key=None
 
     def offline(self):
         self.view=None
+        self.setup_pending=False
 
     def update(self, snapshot, *, profile_id, source, now, simulation=False):
         """Track observed snapshots even with another screen selected.
@@ -149,6 +152,9 @@ class SetupLabModel:
             self._rewind(target)
             self._rewind_seen=ordinal
         self.view=from_live_weekend(snapshot,profile_id=profile_id)
+        self.setup_pending=bool(getattr(snapshot,"setup_pending",False))
+        if self.view and self.view.key is not None:
+            self.weekend_key=self.view.key
         if not self.view or not self.view.setup:
             return
         data=self.view.setup
@@ -186,10 +192,10 @@ class SetupLabModel:
         if self.view is not None and self.view.setup is not None:
             return "live",self.view.setup
         if self.versions:
-            return "historical",self.versions[-1].as_dict()
+            return ("pending" if self.setup_pending else "historical"),self.versions[-1].as_dict()
         return "unknown",{}
 
-def comparison_options(versions, histories, *, simulation=False):
+def comparison_options(versions, histories, *, simulation=False, live_weekend_key=None):
     """Deduplicate by full values, keeping LIVE numbers local to its timeline.
 
     Archive-only entries have a separate, contiguous numbering for the
@@ -204,13 +210,15 @@ def comparison_options(versions, histories, *, simulation=False):
             groups[group]=[values,key,seam,number]
             return
         row=groups[group]
-        if row[1]!=key:
+        if number is not None:
+            row[1]=key
+        elif row[3] is None and row[1]!=key:
             row[1]=None
         row[2]=row[2] or seam
         if number is not None:
             row[3]=number
     for v in versions:
-        add(v.as_dict(),None,False,"simulation" if simulation else "real",v.number)
+        add(v.as_dict(),live_weekend_key,False,"simulation" if simulation else "real",v.number)
     for history in histories:
         for v in history.versions:
             add(v.setup.as_dict(),v.weekend_key,v.break_before,"real")
@@ -218,11 +226,11 @@ def comparison_options(versions, histories, *, simulation=False):
     for group,(values,key,seam,number) in groups.items():
         if number is None:
             title=f"Архив · SETUP №{len(archive)+1}"
-            archive.append((title,values,key,seam,group))
+            archive.append((title,values,key,seam,group,False))
         else:
             source="СИМУЛЯЦИЯ" if group[0]=="simulation" else "Текущий заезд"
             title=f"SETUP №{number} · {source}"
-            live.append((number,(title,values,key,seam,group)))
+            live.append((number,(title,values,key,seam,group,True)))
     # Keep the existing default selection of the last two entries useful:
     # current configurations appear after archives and in numeric order.
     return tuple(archive+[option for _,option in sorted(live,key=lambda x:x[0])])
