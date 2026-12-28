@@ -14,7 +14,7 @@ from weekend_engineering import from_live_weekend
 from measured_race_status import measured_race_status
 from recording_sink_090 import RecordingSink090
 from replay import Archive
-from live_setup_advisor import LiveSetupWorker, practice_owner
+from live_setup_advisor import LiveSetupWorker, practice_owner, independent_practice_advice
 from local_engineer_ai import LocalDecisionWorker
 from ai_component import ManagedBackend, runtime_enabled, default_cache, default_enabled
 from setup_telemetry import configuration_id
@@ -210,22 +210,27 @@ class ProductionLive090:
         if state.setup_id is not None:
             setup=snapshot.data.get("setup")
             age=(snapshot.data_ages or {}).get("setup")
-            if (not isinstance(setup,dict) or type(age) not in (float,int) or not 0<=age<=2.
-                    or (snapshot.data_ages or {}).get("weekend",float("inf"))>1.):
-                from dataclasses import replace
-                factual=state.advice if state.advice and state.advice.code.startswith("progress:") else None
-                return replace(state,advice=factual,options=(),ai_advice=None,
-                    analysis_summary=state.analysis_summary+" Сетап временно не подтверждён.")
+            same=False
             try:
-                if state.setup_id!=configuration_id(setup):
-                    return None
                 meta=snapshot.data.get("setup_metadata") or {}
-                if state.setup_aux!=(meta.get("engine_braking_percent"),meta.get("ballast")):
-                    return None
-                if state.advice is not None and state.advice.setup_id!=state.setup_id:
-                    return None
+                same=(isinstance(setup,dict) and type(age) in (float,int)
+                      and 0<=age<=2.
+                      and (snapshot.data_ages or {}).get("weekend",float("inf"))<=1.
+                      and state.setup_id==configuration_id(setup)
+                      and state.setup_aux==(meta.get("engine_braking_percent"),meta.get("ballast"))
+                      and (state.advice is None or state.advice.setup_id==state.setup_id))
             except (ValueError,KeyError,TypeError):
-                return None
+                pass
+            if not same:
+                # Keep owned, measured practice facts, never a stale setup
+                # recommendation, A/B result or setup-specific AI advice.
+                from dataclasses import replace
+                options=tuple(a for a in state.options if independent_practice_advice(a))
+                factual=(state.advice if independent_practice_advice(state.advice)
+                         else options[0] if options else None)
+                extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
+                return replace(state,advice=factual,options=options,ai_advice=extra,effect=None,
+                    analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.")
         return state
 
     def latest_race_status(self):

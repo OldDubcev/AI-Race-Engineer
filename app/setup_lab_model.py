@@ -56,7 +56,8 @@ def practice_display(state, *, context_stage=None, simulation=False):
                 "Анализ начнётся автоматически с поступлением телеметрии.", "")
     program = state.program
     focus = "Инженер · " + (program.label if program else "Сбор телеметрии")
-    progress = f"Обработано кругов с текущим сетапом: {state.completed}."
+    progress = (f"Обработано кругов практики: {getattr(state,'practice_completed',state.completed)}. "
+                f"С текущим сетапом: {state.completed}.")
     if state.analysis_summary:
         progress += "\n"+state.analysis_summary
     if state.ai_activity:

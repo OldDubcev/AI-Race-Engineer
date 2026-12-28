@@ -104,6 +104,69 @@ class LiveAdvisorTests(unittest.TestCase):
             self.assertTrue(any("Замер" in c["radio"] or "замер" in c["radio"] for c in decision.choices))
         self.assertGreaterEqual(core.completed,9)
 
+    def test_six_laps_without_any_setup_still_produce_measured_ai_decisions(self):
+        from live_setup_advisor import decision_for, independent_practice_advice
+        core=LiveSetupCore()
+        reports={}
+        for packet,t in stream(laps=6,neutral=True):
+            if packet[6]==5:
+                continue
+            core.ingest(packet,t,OWNER)
+            state=core.state()
+            if state and state.advice:
+                reports[state.advice.key]=state
+        self.assertGreaterEqual(len(reports),3)
+        self.assertEqual(core.state().practice_completed,6)
+        self.assertIsNone(core.state().setup_id)
+        self.assertEqual(core.completed,0)
+        self.assertTrue(all(not l.eligible for l in core.collector.laps))
+        for state in reports.values():
+            self.assertTrue(independent_practice_advice(state.advice))
+            self.assertIsNotNone(decision_for(state))
+            self.assertTrue(all(not l["same_setup"] for l in state.measured_laps))
+            self.assertFalse(any(a.code.endswith("setup_pace") for a in state.options))
+
+    def test_setup_conflicts_for_entire_stint_do_not_silence_measured_pace(self):
+        from live_setup_advisor import decision_for
+        from setup_lab_model import SetupLabModel
+        acc=LiveAccumulator090()
+        model=SetupLabModel()
+        core=LiveSetupCore()
+        reports={}
+        for packet,t in stream(laps=6,neutral=True):
+            if packet[6]==5 and t>=1.:
+                b=bytearray(packet)
+                b[29:33]=bytes((40,37,90,35))
+                packet=bytes(b)
+            accepted=acc.ingest(packet,t)
+            model.update(acc.snapshot(t),profile_id="p",source="udp",now=t)
+            if accepted:
+                core.ingest(packet,t,OWNER)
+            state=core.state()
+            if state and state.advice:
+                reports[state.advice.key]=state
+        self.assertEqual(len(model.versions),1)
+        self.assertEqual(len(core.setup_marks),1)
+        self.assertEqual(core.state().practice_completed,6)
+        self.assertGreaterEqual(len(reports),3)
+        self.assertTrue(all(decision_for(s) is not None for s in reports.values()))
+        self.assertTrue(all(not l.eligible for l in core.collector.laps))
+        # Exercise the actual production freshness guard on the same receiver
+        # snapshot. The worker's measured result must survive absent CarSetup.
+        from production_live_090 import ProductionLive090
+        identity=SimpleNamespace(profile_id="p")
+        context=SimpleNamespace(identity=identity,store=SimpleNamespace(active=lambda:identity),
+                                is_recording=lambda:False)
+        live=ProductionLive090(context=context)
+        live.receiver=SimpleNamespace(latest=lambda:acc.snapshot(t),error=None)
+        state=core.state()
+        live.setup_worker=SimpleNamespace(latest=lambda now,owner:state if owner==state.owner else None)
+        result=live.latest_setup_status()
+        self.assertIsNotNone(result)
+        self.assertEqual(result.advice,state.advice)
+        self.assertTrue(result.options)
+        self.assertIsNone(result.effect)
+
     def test_traffic_does_not_suppress_practice_reports_or_invent_setup_cause(self):
         from setup_traffic import NEAR
         core=LiveSetupCore()

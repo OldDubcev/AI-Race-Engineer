@@ -31,12 +31,13 @@ MAX_LAP_MARKS=1024
 FRESH_SECONDS=2.
 PLAN_LAPS=2
 PLAN_SECONDS=150.
+SETUP_UNCERTAIN=frozenset(("setup_missing_or_changed","setup_changed"))
 
 
 @dataclass(frozen=True)
 class LiveSetupAdvice:
     owner: tuple
-    setup_id: str
+    setup_id: str | None
     lap: int
     created_at: float
     kind: str
@@ -74,6 +75,7 @@ class LiveSetupStatus:
     ai_activity: str = ""
     measured_laps: tuple = ()
     ai_advice: LiveSetupAdvice | None = None
+    practice_completed: int = 0
 
 
 def practice_owner(snapshot,profile_id):
@@ -118,6 +120,7 @@ class LiveSetupCore:
         self.advice=None
         self.options=()
         self.measured_laps=()
+        self.last_quality_text=None
         self.lap=None
         self.completed=0
         self.lap_marks=[]  # (end sequence, game time, counted for its active setup)
@@ -187,6 +190,7 @@ class LiveSetupCore:
         self.advice=None
         self.options=()
         self.measured_laps=()
+        self.last_quality_text=None
 
     def ingest(self,packet,now,owner):
         if owner!=self.owner:
@@ -274,7 +278,8 @@ class LiveSetupCore:
             self.traffic_at=now
         if len(self.collector.laps)>old_count:
             lap=self.collector.laps[-1]
-            counted=(self.setup_id is not None and lap.setup_id==self.setup_id)
+            counted=(self.setup_id is not None and lap.setup_id==self.setup_id
+                     and not SETUP_UNCERTAIN.intersection(lap.exclusions))
             self.lap_marks.append((lap.end_sequence,game,counted))
             del self.lap_marks[:-MAX_LAP_MARKS]
             self._completed_lap(now)
@@ -287,16 +292,23 @@ class LiveSetupCore:
 
     def _completed_lap(self,now):
         lap=self.collector.laps[-1]
-        if self.setup_id is None:
-            return
         self.measured_laps=self._measured_laps()
-        if lap.setup_id==self.setup_id:
+        if (self.setup_id is not None and lap.setup_id==self.setup_id
+                and not SETUP_UNCERTAIN.intersection(lap.exclusions)):
             self.completed+=1
-        else:
+        if (self.setup_id is None or lap.setup_id!=self.setup_id
+                or SETUP_UNCERTAIN.intersection(lap.exclusions)):
+            # A stale setup-specific plan must not suppress the independent
+            # practice report. Preserve the strict tracker for later evidence.
+            if self.advice is not None and not independent_practice_advice(self.advice):
+                self.advice=None
+                self.options=()
             self._progress_report(now)
             return
         window=tuple(self.collector.laps[-3:])
-        complete_window=len(window)==3 and all(l.setup_id==self.setup_id for l in window)
+        complete_window=len(window)==3 and all(
+            l.setup_id==self.setup_id and not SETUP_UNCERTAIN.intersection(l.exclusions)
+            for l in window)
         if complete_window:
             self.program=practice_program(self.context,window)
         outcome=self.evaluation.advance(self.collector.laps,now)
@@ -373,10 +385,11 @@ class LiveSetupCore:
     def _measured_laps(self):
         """Bounded real measurements, no profile/session identifiers or raw stream."""
         result=[]
-        for l in self._stint_laps()[-3:]:
+        for l in self.collector.laps[-3:]:
             r=l.resources
             result.append(dict(lap=l.lap,lap_time_ms=l.lap_time_ms,
-                same_setup=l.setup_id==self.setup_id,coverage=round(l.coverage,3),
+                same_setup=(self.setup_id is not None and l.setup_id==self.setup_id
+                    and not SETUP_UNCERTAIN.intersection(l.exclusions)),coverage=round(l.coverage,3),
                 exclusions=list(l.exclusions),compound=l.compound,weather=l.weather,
                 fuel_start_kg=round(l.fuel_start_kg,3) if l.fuel_start_kg is not None else None,tyre_age=l.tyre_age_start,
                 fuel_used_kg=round(r.fuel_used_kg,3) if r and r.fuel_used_kg is not None else None,
@@ -384,7 +397,7 @@ class LiveSetupCore:
         return tuple(result)
 
     def _quality_summary(self):
-        laps=self._stint_laps()[-3:]
+        laps=self.collector.laps[-3:]
         if not laps:
             return ""
         reasons=Counter(r for l in laps for r in l.exclusions)
@@ -403,27 +416,31 @@ class LiveSetupCore:
         # A healthy ordinary stint must not be silent. Timing statements are
         # descriptive and require valid complete timed laps, not clean A/B
         # conditions. Never infer an optimal setup from traffic or lap times.
-        if self.program is None or self.setup_id is None:
+        if self.program is None:
             return
         start=self.setup_marks[-1][0] if self.setup_marks else 0
-        count=max(0,sum(seq>start for seq,_,_ in self.lap_marks)-1)  # omit initial transition observation
+        count=max(0,len(self.lap_marks)-1)  # omit initial transition observation
         if count<1 or (self.advice and self.advice.kind in ("test","result")):
             return
         if count>2 and count%2 and self.advice is not None:
             return
-        laps=self._stint_laps()[-3:]
+        laps=self.collector.laps[-3:]
         if not laps:
             return
         blocked={"partial_start","partial_finish","distance_regression",
-                 "pit_or_non_flying","invalid_or_unknown","lap_time","caution","caution_or_unknown",
-                 "setup_missing_or_changed","setup_changed"}
-        timed=[l for l in laps if l.setup_id==self.setup_id and l.lap_time_ms is not None
+                 "pit_or_non_flying","invalid_or_unknown","lap_time","caution","caution_or_unknown"}
+        # LapData is independent of CarSetup. The uncertainty still vetoes
+        # setup comparisons and recommendations below, never a measured time.
+        timed=[l for l in laps if l.lap_time_ms is not None
                and not blocked.intersection(l.exclusions)]
         # A single completed valid time is useful even when strict A/B
         # matching fails. Unknown damage/control coverage cannot erase timing.
-        if count==1 and not timed:
+        resource=[l for l in laps if l.resources is not None
+                  and not {"pit_or_non_flying","caution","caution_or_unknown"}.intersection(l.exclusions)]
+        if count==1 and not timed and not any(
+                l.resources.fuel_used_kg is not None or l.resources.wear_delta_pp is not None
+                for l in resource):
             return
-        resource=[l for l in timed if l.resources is not None]
         choices=[]
         def add(code,text,detail,support):
             refs=("live_stint_report",code)+tuple(f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in support)
@@ -439,7 +456,7 @@ class LiveSetupCore:
             "brake_reapplication":"На одном участке повторяется второе нажатие тормоза."}
         groups={}
         for l in timed:
-            if l.setup_id!=self.setup_id or "damage_or_unknown" in l.exclusions:
+            if "damage_or_unknown" in l.exclusions:
                 continue
             for symptom in observe_lap(l):
                 if symptom.code in descriptions:
@@ -461,10 +478,12 @@ class LiveSetupCore:
         # Different setups can have measured times even if not causally
         # comparable. Report the observed difference, explicitly non-A/B.
         prior=[l for l in self.collector.laps if l.setup_id is not None and l.setup_id!=self.setup_id
-               and l.end_sequence<=start and l.lap_time_ms is not None and not blocked.intersection(l.exclusions)]
-        if prior and len(timed)>=2:
+               and l.end_sequence<=start and l.lap_time_ms is not None
+               and not (blocked|SETUP_UNCERTAIN).intersection(l.exclusions)]
+        if self.setup_id is not None and prior and len(timed)>=2:
             prior=[l for l in prior if l.setup_id==prior[-1].setup_id][-3:]
-            current=[l for l in timed if l.setup_id==self.setup_id]
+            current=[l for l in timed if l.setup_id==self.setup_id
+                     and l.start_sequence>=start and not SETUP_UNCERTAIN.intersection(l.exclusions)]
             if len(prior)>=2 and len(current)>=2:
                 diff=(median(l.lap_time_ms for l in current)-median(l.lap_time_ms for l in prior))/1000
                 phrase="практически одинаков" if abs(diff)<.05 else f"на {abs(diff):.2f} сек. "+("медленнее" if diff>0 else "быстрее")
@@ -497,11 +516,26 @@ class LiveSetupCore:
             add("wear",f"Средний износ шин по замеренным кругам — {delta:.1f} процента за круг.",
                 "Measured mean four-tyre wear gain, median across laps.",wear)
         if not choices:
-            reason=("Есть неполные или невалидные круги." if any(
-                blocked.intersection(l.exclusions) for l in laps) else "Нет подтверждённого времени круга.")
-            add("quality","Пока не хватает данных для оценки темпа. "+reason+" Продолжай.",
-                self._quality_summary(),laps)
+            reasons={r for l in laps for r in l.exclusions}
+            detail=[]
+            if "invalid_or_unknown" in reasons:
+                detail.append("валидность кругов не подтверждена")
+            if {"partial_start","partial_finish","distance_regression"} & reasons:
+                detail.append("неполные круги")
+            if {"caution","caution_or_unknown"} & reasons:
+                detail.append("флаги или режим безопасности")
+            if "pit_or_non_flying" in reasons:
+                detail.append("выезд или заезд в боксы")
+            if not detail:
+                detail.append("нет проверенного времени круга")
+            text="Для оценки темпа пока недостаточно замеров: "+", ".join(detail)+"."
+            if self.last_quality_text==text:
+                return
+            self.last_quality_text=text
+            add("quality",text,self._quality_summary(),laps)
             # A model need not be asked when no measured alternatives exist.
+        else:
+            self.last_quality_text=None
         self.advice=choices[0]
         # Independently ask Qwen even for a single measured observation:
         # it may derive a grounded next check; baseline never waits for it.
@@ -574,7 +608,15 @@ class LiveSetupCore:
             self.memory.previous(self.owner[1],self.context) if self.memory_ready else (),
             self.context.get("session_link"),self.evaluation.effect,self.setup_aux,
             self.options if self.advice and self.options and self.options[0]==self.advice else (),
-            self._quality_summary(), measured_laps=self.measured_laps)
+            self._quality_summary(), measured_laps=self.measured_laps,
+            practice_completed=max(0,len(self.lap_marks)-1))
+
+
+def independent_practice_advice(advice):
+    """Measured session facts survive missing setup packets, not owner changes."""
+    return (advice is not None and len(advice.evidence)>=2
+            and advice.evidence[0]=="live_stint_report"
+            and advice.evidence[1]!="setup_pace")
 
 
 def decision_for(state):
