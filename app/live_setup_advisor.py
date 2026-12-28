@@ -15,7 +15,7 @@ import time
 
 from data_core_replay import project_owned_packet
 from setup_run_evidence import RunEvidenceCollector, RUN_CHANNELS
-from setup_diagnostics import diagnose_run
+from setup_diagnostics import diagnose_run, observe_lap
 from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
@@ -413,14 +413,53 @@ class LiveSetupCore:
         if len(laps)<3:
             return
         blocked={"partial_start","partial_finish","distance_regression",
-                 "pit_or_non_flying","invalid_or_unknown","lap_time","caution","caution_or_unknown"}
-        timed=[l for l in laps if l.lap_time_ms is not None and not blocked.intersection(l.exclusions)]
+                 "pit_or_non_flying","invalid_or_unknown","lap_time","caution","caution_or_unknown",
+                 "setup_missing_or_changed","setup_changed","damage_or_unknown"}
+        timed=[l for l in laps if l.setup_id==self.setup_id and l.lap_time_ms is not None
+               and not blocked.intersection(l.exclusions)]
         resource=[l for l in timed if l.resources is not None]
         choices=[]
         def add(code,text,detail,support):
             refs=("live_stint_report",code)+tuple(f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in support)
             choices.append(LiveSetupAdvice(self.owner,self.setup_id,laps[-1].lap,now,"observation",
                 f"progress:{count}:{code}",(),tuple(l.lap for l in support),text,refs,detail))
+        # Traffic obscures causation, not the driver's measured inputs.
+        # When strict recurrence is unavailable, surface a repeated driving
+        # observation as a check, NEVER as a mechanical diagnosis or setup edit.
+        descriptions={
+            "steering_response":"На одном участке повторяется увеличение угла руля.",
+            "loaded_steering_reversal":"На одном участке повторяются встречные коррекции рулём.",
+            "exit_throttle_lift":"На одном участке повторяется сброс газа на выходе.",
+            "brake_reapplication":"На одном участке повторяется второе нажатие тормоза."}
+        groups={}
+        for l in timed:
+            if l.setup_id!=self.setup_id or "damage_or_unknown" in l.exclusions:
+                continue
+            for symptom in observe_lap(l):
+                if symptom.code in descriptions:
+                    groups.setdefault((symptom.code,symptom.bin_index),set()).add(l.lap)
+        for (code,bin_index),support in sorted(groups.items()):
+            if len(support)<3:
+                continue
+            selected=[l for l in timed if l.lap in support]
+            add("driving_"+code,descriptions[code]+
+                " Влияние трафика не исключено. Проверь этот участок на свободной трассе.",
+                f"Repeated measured driver input near {bin_index*50} m; traffic can explain it, no causal diagnosis.",
+                selected)
+            break
+        # Different setups can have measured times even if not causally
+        # comparable. Report the observed difference, explicitly non-A/B.
+        prior=[l for l in self.collector.laps if l.setup_id is not None and l.setup_id!=self.setup_id
+               and l.end_sequence<=start and l.lap_time_ms is not None and not blocked.intersection(l.exclusions)]
+        if prior and len(timed)>=2:
+            prior=[l for l in prior if l.setup_id==prior[-1].setup_id][-3:]
+            current=[l for l in timed if l.setup_id==self.setup_id]
+            if len(prior)>=2 and len(current)>=2:
+                diff=(median(l.lap_time_ms for l in current)-median(l.lap_time_ms for l in prior))/1000
+                phrase="практически одинаков" if abs(diff)<.05 else f"на {abs(diff):.2f} сек. "+("медленнее" if diff>0 else "быстрее")
+                add("setup_pace",f"Замеренный темп серии {phrase} по сравнению с предыдущим сетапом. "
+                    "Условия не сопоставлены. Повтори серию, прежде чем менять настройки.",
+                    "Median lap-time difference; traffic, fuel and tyres may differ, no causal claim.",prior+current)
         if timed:
             best=min(l.lap_time_ms for l in timed)
             mins,ms=divmod(best,60000)
@@ -429,6 +468,10 @@ class LiveSetupCore:
             if len(timed)>1:
                 spread=(max(l.lap_time_ms for l in timed)-best)/1000
                 text+=f" Разброс времени — {spread:.2f} сек."
+            if len(timed)>1 and spread>=.7:
+                text+=" Повтори точки торможения, проверим стабильность следующей серии."
+            else:
+                text+=" Продолжай в том же ритме, проверим следующую серию."
             add("pace",text,"Measured valid lap times, not a causal setup comparison.",timed)
         fuel=[l for l in resource if l.resources.fuel_used_kg is not None]
         if fuel:
@@ -447,7 +490,7 @@ class LiveSetupCore:
                 self._quality_summary(),laps)
             # A model need not be asked when no measured alternatives exist.
         elif len(choices)==1:
-            choices.append(replace(choices[0],text=choices[0].text+" Продолжай в том же ритме, проверим следующую серию.",
+            choices.append(replace(choices[0],text=choices[0].text+" Учитываем трафик при сравнении.",
                                    detail=choices[0].detail+" Repeat the run; no setup change asserted."))
         self.advice=choices[0]
         self.options=tuple(choices) if len(choices)>1 else ()
@@ -681,7 +724,7 @@ def safe_radio_window(state,facts,now):
         return False
     if v.get("speed")==0 and v.get("driver_status")==0:
         return True
-    traffic_ok=(state.traffic==CLEAR or (state.advice.code.startswith("progress:") and state.traffic==UNKNOWN))
+    traffic_ok=(state.traffic==CLEAR or state.advice.kind!="test")
     return (traffic_ok and state.traffic_at is not None
             and 0<=now-state.traffic_at<=.5 and v.get("pit_status")==0
             and v.get("driver_status") in (1,4) and v.get("speed",0)>=80

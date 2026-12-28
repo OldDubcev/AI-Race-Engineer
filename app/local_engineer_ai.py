@@ -19,7 +19,9 @@ PORT=11434
 MAX_REPLY=65536
 MAX_REQUEST=16384
 CONTEXT=2048
-WAIT_SECONDS=2.0
+WAIT_SECONDS=10.0
+REQUEST_TIMEOUT=2.0
+DECISION_TIMEOUT=8.0
 COOLDOWN_SECONDS=45.
 RETRY_SECONDS=60.
 KEEP_ALIVE="5m"
@@ -68,7 +70,7 @@ class OllamaBackend:
         self.digest=digest
         self.warmup_timeout=warmup_timeout
 
-    def _request(self,path,body=None,*,timeout=WAIT_SECONDS):
+    def _request(self,path,body=None,*,timeout=REQUEST_TIMEOUT):
         payload=None if body is None else json.dumps(body,ensure_ascii=False,allow_nan=False).encode("utf-8")
         if payload is not None and len(payload)>MAX_REQUEST:
             raise ValueError("Decision payload too large")
@@ -112,7 +114,7 @@ class OllamaBackend:
         if response.get("done") is not True or response.get("model")!=MODEL:
             raise ValueError("Unexpected warmup model")
 
-    def choose(self,decision,*,timeout=WAIT_SECONDS):
+    def choose(self,decision,*,timeout=DECISION_TIMEOUT):
         schema=decision_schema(len(decision.choices))
         # Only a fixed set of trusted, bounded domain fields is supplied;
         # token/profile/session identifiers are never included.
@@ -171,6 +173,8 @@ class LocalDecisionWorker:
         self._last_latency_ms=None
         self._requests=0
         self._assisted=0
+        self._timeouts=0
+        self._rejected=0
         self._last_topic=None
         self._thread=Thread(target=self._loop,name="ARE-local-AI",daemon=True)
         self._thread.start()
@@ -192,6 +196,8 @@ class LocalDecisionWorker:
     def activity(self):
         with self._cv:
             text=f"Локальный ИИ: запросов {self._requests}, принятых ответов {self._assisted}."
+            if self._timeouts or self._rejected:
+                text+=f" Таймауты: {self._timeouts}, отклонено: {self._rejected}."
             if self._last_topic:
                 text+=" Последний запрос: "+self._last_topic+"."
             return text
@@ -314,11 +320,12 @@ class LocalDecisionWorker:
             start=self._clock()
             if start>=deadline:
                 continue
+            failure=None
             try:
                 # Recheck exact locally installed model before sending data.
                 check=getattr(self.backend,"decision_status",self.backend.model_status)
                 if check()!="installed":
-                    raise ValueError("Local model unavailable")
+                    raise OSError("Local model unavailable")
                 with self._cv:
                     if (self._stop or epoch!=self._epoch or decision.token!=self._token
                             or self._clock()>=deadline):
@@ -331,9 +338,18 @@ class LocalDecisionWorker:
                 if type(index) is not int or not 0<=index<len(decision.choices):
                     raise ValueError("Choice out of range")
                 ok=True
-            except (OSError,ValueError,TypeError,RuntimeError,http.client.HTTPException):
+            except TimeoutError:
                 ok=False
                 index=0
+                failure="timeout"
+            except (ValueError,TypeError):
+                ok=False
+                index=0
+                failure="rejected"
+            except (OSError,RuntimeError,http.client.HTTPException):
+                ok=False
+                index=0
+                failure="runtime"
             now=self._clock()
             with self._cv:
                 if epoch!=self._epoch or decision.token!=self._token or self._stop:
@@ -343,7 +359,11 @@ class LocalDecisionWorker:
                     self._selection=Selection(index,True) if ok and now<deadline else Selection()
                     if self._selection.assisted:
                         self._assisted+=1
-                if not ok:
+                if failure=="timeout" or now>=deadline:
+                    self._timeouts+=1
+                elif failure=="rejected":
+                    self._rejected+=1
+                if failure=="runtime":
                     self._status="runtime_error"
                     self._last_probe=now
 

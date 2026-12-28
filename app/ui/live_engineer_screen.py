@@ -53,6 +53,8 @@ class LiveEngineerScreen(tk.Frame):
         self.practice_label=tk.Label(self,text="",bg=SURFACE,fg=FG,
                                      anchor="w",justify="left",font=("Segoe UI",10),
                                      padx=10,pady=8,wraplength=650)
+        self.delivery_label=tk.Label(self,text="",bg=BG,fg=MUTED,
+                                     anchor="w",justify="left",font=("Segoe UI",10))
         viewport = tk.Frame(self, bg=BG)
         self._viewport = viewport
         viewport.pack(fill="both", expand=True)
@@ -129,6 +131,14 @@ class LiveEngineerScreen(tk.Frame):
             self.practice_label.configure(text=text)
         if not self.practice_label.winfo_manager():
             self.practice_label.pack(fill="x",pady=(0,8),before=self._viewport)
+
+    def set_practice_delivery(self,text):
+        if self.delivery_label.cget("text")!=text:
+            self.delivery_label.configure(text=text)
+        if text and not self.delivery_label.winfo_manager():
+            self.delivery_label.pack(fill="x",pady=(0,8),before=self._viewport)
+        elif not text and self.delivery_label.winfo_manager():
+            self.delivery_label.pack_forget()
 
     def _resize(self, _event=None):
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -219,4 +229,5 @@ class LiveEngineerScreen(tk.Frame):
                              fill="x", padx=14, pady=(0, 9))
         self.canvas.update_idletasks()
         self.canvas.yview_moveto(0)
+
 

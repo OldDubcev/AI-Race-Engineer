@@ -114,7 +114,7 @@ class LocalAI095Tests(unittest.TestCase):
         http.getresponse.return_value.read.return_value=json.dumps(response).encode()
         with patch("local_engineer_ai.http.client.HTTPConnection",return_value=http) as connection:
             self.assertEqual(backend.choose(request()),1)
-            connection.assert_called_once_with("127.0.0.1",11434,timeout=2.)
+            connection.assert_called_once_with("127.0.0.1",11434,timeout=8.)
             args,kwargs=http.request.call_args
             self.assertEqual(args,("POST","/api/chat"))
             payload=json.loads(kwargs["body"])
@@ -128,6 +128,31 @@ class LocalAI095Tests(unittest.TestCase):
         with patch.object(backend,"_request",return_value=dict(response,model="other")):
             with self.assertRaises(ValueError):
                 backend.choose(request())
+
+    def test_candidate_latency_and_timeout_do_not_disable_engine(self):
+        clock=[100.]
+        class MeasuredBackend(Backend):
+            def choose(self,decision):
+                clock[0]+=2.062
+                if self.choice is None:
+                    raise TimeoutError()
+                return self.choice
+        backend=MeasuredBackend()
+        worker=self.ready(backend,clock=lambda:clock[0])
+        first=request()
+        worker.offer(first)
+        self.assertTrue(until(lambda:worker.resolve(first.token).assisted))
+        self.assertEqual(worker.status, (True,"ready",2062))
+        backend.choice=None
+        second=request(("timeout",))
+        worker.offer(second)
+        self.assertTrue(until(lambda:"Таймауты: 1" in worker.activity))
+        self.assertEqual(worker.status[1],"ready")
+        self.assertEqual(worker.resolve(second.token),Selection())
+        backend.choice=1
+        third=request(("recovery",))
+        worker.offer(third)
+        self.assertTrue(until(lambda:worker.resolve(third.token).assisted))
 
     def test_deadline_freezes_fallback_and_late_answer_never_replaces(self):
         gate=Event()
@@ -229,3 +254,4 @@ class LocalAI095Tests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

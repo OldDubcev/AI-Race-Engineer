@@ -4,6 +4,7 @@ No network reads, no profile access and no Tk calls from background threads.
 The host owns the single polling timer and gives verified view models.
 """
 from collections import deque
+from dataclasses import replace
 import tkinter as tk
 import time
 from tkinter import ttk
@@ -327,6 +328,7 @@ class LiveScreens090:
         self._voice_test_sequence=0
         self._voice_owner=None
         self._setup_announced=deque(maxlen=128)
+        self._setup_pending=None
         self._race_context=LiveRaceContext()
         def engineer(parent):
             screen=LiveEngineerScreen(
@@ -425,9 +427,23 @@ class LiveScreens090:
             return (current is not None and current.advice is not None
                     and current.advice.key==advice.key
                     and current.advice.text==advice.text)
+        pending=getattr(self,"_setup_pending",None)
+        if pending is not None and pending[0]==advice.key:
+            entry=pending[1]
+            delivery=self._voice.setup_delivery(entry)
+            if delivery in ("started","played","uncertain"):
+                self._setup_announced.append(advice.key)
+                self._setup_pending=None
+            elif delivery in (None,"dropped") and entry.text!=advice.text:
+                # A changed observation must never replay old text.
+                self._setup_pending=None
+            elif delivery in (None,"dropped"):
+                # Retry the same transcript entry, not a new radio call.
+                self._voice.submit(replace(entry,created_at=now),validator=valid)
+            return state
         entry=self._radio.setup_check(advice,now=now,validator=valid)
         if entry is not None:
-            self._setup_announced.append(advice.key)
+            self._setup_pending=(advice.key,entry)
             capture=getattr(service,"capture_radio",None)
             if callable(capture):
                 capture(entry)
@@ -488,6 +504,9 @@ class LiveScreens090:
                     set_practice=getattr(view,"set_practice_status",None)
                     if callable(set_practice):
                         set_practice(practice_state)
+                    set_delivery=getattr(view,"set_practice_delivery",None)
+                    if callable(set_delivery):
+                        set_delivery(self._voice.practice_delivery(practice_state.owner if practice_state else None))
                     read_ai=getattr(self.service,"local_ai_status",None)
                     set_ai=getattr(view,"set_local_ai_status",None)
                     if callable(set_ai):
@@ -508,6 +527,9 @@ class LiveScreens090:
                     set_practice=getattr(view,"set_practice_status",None)
                     if callable(set_practice):
                         set_practice(None)
+                    set_delivery=getattr(view,"set_practice_delivery",None)
+                    if callable(set_delivery):
+                        set_delivery("")
             for view in self._widgets[:]:
                 if view.winfo_exists():
                     view.render({"source":"unavailable"},simulated=self.simulation)

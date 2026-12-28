@@ -101,6 +101,52 @@ class LiveAdvisorTests(unittest.TestCase):
             self.assertTrue(any("Замер" in c["radio"] or "замер" in c["radio"] for c in decision.choices))
         self.assertGreaterEqual(core.completed,9)
 
+    def test_traffic_does_not_suppress_practice_reports_or_invent_setup_cause(self):
+        from setup_traffic import NEAR
+        core=LiveSetupCore()
+        reports={}
+        def with_traffic(packet):
+            b=bytearray(packet)
+            if b[6]==4:
+                b[29]=2
+            if b[6]==2:
+                offset=29+57
+                dist=struct.unpack_from("<f",b,49)[0]
+                struct.pack_into("<f",b,offset+20,(dist+100)%1000)
+                b[offset+32]=2
+                b[offset+34]=0
+                b[offset+44:offset+46]=bytes((1,2))
+            return b
+        def ingest(packet,t):
+            core.ingest(packet,t,OWNER)
+            state=core.state()
+            if state and state.advice and state.advice.code.startswith("progress:"):
+                reports[state.advice.key]=state
+        # Repeat the failed QA shape: six laps on A, four on B, traffic
+        # present throughout and a measured half-second pace change.
+        for packet,t in stream(laps=6,neutral=True):
+            ingest(bytes(with_traffic(packet)),t)
+        for packet,t in stream(laps=4,neutral=True):
+            b=with_traffic(packet)
+            struct.pack_into("<fII",b,15,t+61.,int(t*2)+124,int(t*2)+124)
+            if b[6]==5:
+                b[31]=55
+            if b[6]==2:
+                b[62]+=7
+                struct.pack_into("<I",b,29,80500)
+            ingest(bytes(b),t+61.)
+        self.assertGreaterEqual(len(reports),3)
+        self.assertEqual(len({s.setup_id for s in reports.values()}),2)
+        comparison=next(s.advice for s in reports.values() if s.advice.code.endswith(":setup_pace"))
+        self.assertIn("0.50 сек. медленнее",comparison.text)
+        self.assertIn("Условия не сопоставлены",comparison.text)
+        for state in reports.values():
+            self.assertEqual(state.traffic,NEAR)
+            self.assertEqual(state.advice.kind,"observation")
+            self.assertFalse(state.advice.region_m)
+            self.assertNotIn("боксы",state.advice.text)
+        self.assertTrue(all(not l.eligible for l in core.collector.laps))
+
     def test_conflicting_setup_for_seven_seconds_never_creates_track_version(self):
         from setup_lab_model import SetupLabModel
         acc=LiveAccumulator090()
@@ -399,3 +445,4 @@ class LiveAdvisorTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

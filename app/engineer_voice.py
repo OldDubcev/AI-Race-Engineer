@@ -193,6 +193,7 @@ class LocalRadioVoice:
         self._active_entry = None
         self._queue = deque()
         self._setup_validators = {}
+        self._setup_delivery = {}
         self._condition = threading.Condition()
         self._thread = None
         self._closed = False
@@ -261,33 +262,96 @@ class LocalRadioVoice:
             self._thread = threading.Thread(target=self._work, name="ARE-Radio-TTS", daemon=True)
             self._thread.start()
 
+    @staticmethod
+    def _identity(entry):
+        return (entry.profile_key,entry.session_key,entry.sequence)
+
+    def setup_delivery(self,entry):
+        with self._condition:
+            return self._setup_delivery.get(self._identity(entry))
+
+    def practice_delivery(self,owner):
+        """Sidecar acknowledgement, not an audio-device or audibility test."""
+        if owner is None:
+            return ""
+        profile,uid,player,_=owner
+        with self._condition:
+            states=[v for (p,s,_),v in self._setup_delivery.items()
+                    if p==profile and s==f"{uid}:{player}"]
+            if not states:
+                return ""
+            last={"queued":"ожидает безопасного окна","started":"начато, подтверждение ожидается",
+                  "played":"воспроизведение подтверждено","dropped":"отменено до воспроизведения",
+                  "uncertain":"воспроизведение не подтверждено"}.get(states[-1],"")
+            return f"Радио практики: подтверждено {states.count('played')}. Последнее: {last}."
+
+    def _mark_setup(self,entry,status):
+        if entry.code=="SETUP_CHECK":
+            self._setup_delivery[self._identity(entry)]=status
+            while len(self._setup_delivery)>128:
+                self._setup_delivery.pop(next(iter(self._setup_delivery)))
+
+    def _drop(self,entry):
+        self._mark_setup(entry,"dropped")
+        self._setup_validators.pop(self._identity(entry),None)
+
+    def _prune_locked(self,now):
+        kept=deque()
+        for entry in self._queue:
+            if self._valid(entry,now,active=entry.code=="SETUP_CHECK"):
+                kept.append(entry)
+            else:
+                self._drop(entry)
+        self._queue=kept
+
+    def _wait_play_locked(self,entry,cancel):
+        # Synthesis and playback are separate. A temporary corner is not a
+        # cancellation; the exact guarded report waits for a fresh straight.
+        while (entry is not None and self.enabled and not self._closed
+                and not cancel.is_set()):
+            now=self._clock()
+            if not self._valid(entry,now,active=entry.code=="SETUP_CHECK"):
+                return False
+            if self._valid(entry,now):
+                self._mark_setup(entry,"started")
+                return True
+            if entry.code!="SETUP_CHECK":
+                return False
+            self._condition.wait(.1)
+        return False
+
     def submit(self, entry, *, validator=None):
         """Never blocks UI on speech; one unique sequence per session."""
         identity = (entry.profile_key, entry.session_key, entry.sequence)
         with self._condition:
-            if not self.enabled or self._closed or identity in self._seen:
+            if not self.enabled or self._closed or (identity in self._seen and
+                    self._setup_delivery.get(identity)!="dropped"):
                 return False
             now = self._clock()
-            self._queue = deque(e for e in self._queue if self._valid(e, now))
+            self._prune_locked(now)
             # Only one short-lived setup instruction may wait or speak.
             # No ungated SETUP_TRIAL can pass through generic voice submission.
             if entry.code in ("SETUP_TRIAL","SETUP_CHECK"):
                 if not callable(validator) or any(e.code in ("SETUP_TRIAL","SETUP_CHECK") for e in self._queue) or (
                         self._active_entry is not None and self._active_entry.code in ("SETUP_TRIAL","SETUP_CHECK")):
                     return False
-                self._setup_validators={identity:validator}
-            if not self._valid(entry, now):
+                self._setup_validators[identity]=validator
+            if not self._valid(entry, now, active=entry.code=="SETUP_CHECK"):
                 self._setup_validators.pop(identity,None)
                 return False
             if len(self._queue) >= self.capacity:
                 worst = max(self._queue, key=lambda e: (e.priority, -e.created_at))
                 if entry.priority > worst.priority:
+                    self._setup_validators.pop(identity,None)
                     return False
                 self._queue.remove(worst)
-            if len(self._seen_order) == self._seen_order.maxlen:
-                self._seen.discard(self._seen_order[0])
-            self._seen_order.append(identity)
-            self._seen.add(identity)
+                self._drop(worst)
+            if identity not in self._seen:
+                if len(self._seen_order) == self._seen_order.maxlen:
+                    self._seen.discard(self._seen_order[0])
+                self._seen_order.append(identity)
+                self._seen.add(identity)
+            self._mark_setup(entry,"queued")
             if entry.priority <= 1:
                 # A real urgent radio call moves ahead of ordinary chatter.
                 self._queue.appendleft(entry)
@@ -313,7 +377,7 @@ class LocalRadioVoice:
                     return False
             except Exception:
                 return False
-        if now - entry.created_at > (5 if entry.priority == 1 or entry.code=="SETUP_CHECK" else 3):
+        if now - entry.created_at > (35 if entry.code=="SETUP_CHECK" else 5 if entry.priority == 1 else 3):
             return False
         if self._values is None:
             return entry.code!="SETUP_CHECK"
@@ -370,7 +434,8 @@ class LocalRadioVoice:
         """Discard superseded queued/active advice before it reaches the pilot."""
         with self._condition:
             self._values = {f.channel: f.value for f in facts}
-            self._queue = deque(e for e in self._queue if self._valid(e, self._clock()))
+            self._prune_locked(self._clock())
+            self._condition.notify_all()
             # Active messages get predicate validation, not queue age expiry.
             if self._active_entry is not None and not self._valid(
                     self._active_entry, self._active_entry.created_at, active=True):
@@ -400,18 +465,19 @@ class LocalRadioVoice:
                 with self._condition:
                     entry = self._active_entry
                     if (cancel.is_set() or not self.enabled or self._closed or entry is None
-                            or not self._valid(entry, self._clock())):
+                            or not self._valid(entry, self._clock(),active=entry.code=="SETUP_CHECK")):
                         return
                 # Two-phase playback: synthesis alone must never start audio.
                 self._piper.request("synth", text=text, cancel=cancel, timeout=5)
                 with self._condition:
                     entry = self._active_entry
-                    valid = (not cancel.is_set() and self.enabled and not self._closed
-                             and entry is not None and self._valid(entry, self._clock()))
+                    valid = self._wait_play_locked(entry,cancel)
                 if not valid:
                     self._piper.request("discard", cancel=cancel, timeout=1)
                     return
                 self._piper.request("play", cancel=cancel, timeout=25)
+                with self._condition:
+                    self._mark_setup(entry,"played")
                 self.error = None
                 return
             except VoiceCancelled:
@@ -430,7 +496,7 @@ class LocalRadioVoice:
     def _speak_sapi(self, text):
         with self._condition:
             if (self._active_entry is not None and self._active_entry.code in ("SETUP_TRIAL","SETUP_CHECK")
-                    and not self._valid(self._active_entry,self._clock())):
+                    and not self._wait_play_locked(self._active_entry,self._active_cancel)):
                 return
         env = dict(os.environ, ARE_RADIO_TEXT=text)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -447,6 +513,9 @@ class LocalRadioVoice:
         try:
             process.wait(timeout=25)
             if process.returncode == 0:
+                with self._condition:
+                    if self._active_entry is not None:
+                        self._mark_setup(self._active_entry,"played")
                 self.error = None
             elif process.returncode == 42:
                 self.error = "Установите мужской русский голос Windows (SAPI)."
@@ -495,7 +564,8 @@ class LocalRadioVoice:
                     warm = True
                 else:
                     entry = self._queue.popleft()
-                    if not self._valid(entry, self._clock()):
+                    if not self._valid(entry, self._clock(),active=entry.code=="SETUP_CHECK"):
+                        self._drop(entry)
                         continue
                     self._active_entry = entry
                     self._active_cancel = threading.Event()
@@ -504,12 +574,21 @@ class LocalRadioVoice:
                 self._warm_piper()
                 continue
             try:
+                if self._runner!=self._speak and entry.code=="SETUP_CHECK":
+                    with self._condition:
+                        if not self._wait_play_locked(entry,self._active_cancel):
+                            continue
                 self._runner(entry.text)
             except (OSError, subprocess.SubprocessError) as exc:
                 self.error = type(exc).__name__
             finally:
                 with self._condition:
-                    self._setup_validators.pop((entry.profile_key,entry.session_key,entry.sequence),None)
+                    delivery=self._setup_delivery.get(self._identity(entry))
+                    if delivery=="queued":
+                        self._drop(entry)
+                    elif delivery=="started" and self._runner==self._speak:
+                        self._mark_setup(entry,"uncertain")
+                    self._setup_validators.pop(self._identity(entry),None)
                     self._active_priority = None
                     self._active_entry = None
                     self._active_cancel = None
@@ -517,8 +596,11 @@ class LocalRadioVoice:
     def cancel_pending(self):
         """Invalidate queued/active speech on race/profile boundaries."""
         with self._condition:
+            for entry in self._queue:
+                self._drop(entry)
             self._queue.clear()
             self._setup_validators.clear()
+            self._condition.notify_all()
             self._cancel_active_locked()
             self._active_entry = None
 
@@ -531,15 +613,21 @@ class LocalRadioVoice:
                     self._start_component_locked()
                     self._start_worker_locked()
             else:
+                for entry in self._queue:
+                    self._drop(entry)
                 self._queue.clear()
                 self._setup_validators.clear()
+                self._condition.notify_all()
                 self._cancel_active_locked()
 
     def close(self):
         with self._condition:
             self._closed = True
+            for entry in self._queue:
+                self._drop(entry)
             self._queue.clear()
             self._setup_validators.clear()
+            self._condition.notify_all()
             self._warming.set()
             self._component_cancel.set()
             self._cancel_active_locked()

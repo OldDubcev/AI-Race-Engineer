@@ -93,7 +93,7 @@ The model selects one bounded option from already evidence-checked
 observations or follow-up checks. The local worker prepares the model
 before the drive and never cancels model warmup on Flashback. Urgent radio
 and corroborated garage invitations bypass inference; the production
-non-urgent decision deadline remains two seconds, with deterministic
+non-urgent practice decision deadline is ten seconds (eight-second inference HTTP timeout), with deterministic
 fallback and no free-text model radio, setting writes or cloud inference.
 Prior response quality, latency and NVIDIA GPU fit still require physical
 QA at RTX 4060 8 GB, i5-12400 and 32 GB RAM. CPU-smoke qualification of
@@ -121,6 +121,18 @@ exercise the automatic advice and effect workflow and radio dispatch
 without mounted views; the Windows Candidate workflow covers the frozen
 app, isolated profile root and pinned voice. Real Windows/PS5 + Ollama
 acceptance remains outstanding. No release/publication without owner approval.
+Field QA follow-up (28 December): setup numbering and Flashback preservation
+passed, but practice radio delivery and inference acceptance failed (two
+requests, zero accepted, observed response latency 2062 ms). Practice radio
+now preserves guarded synthesized messages through brief unsafe driving
+windows and distinguishes queueing, playback start and acknowledged playback.
+Rejected or timed-out model choices do not by themselves mark the runtime as
+unavailable. Ordinary in-traffic series get measured coaching observations
+and descriptive previous-setup pace comparisons without asserting causation;
+strict causal comparison and directional setup-test requirements remain.
+Synthetic regression covers the 6+4-lap traffic scenario and delayed audio
+playback. Physical inference/audio is not yet requalified; release blocked.
+
 Previous evidence and archive implementation details below are retained
 for the optional retrospective workflow. Launcher and Ruslan unchanged.
 
@@ -525,3 +537,4 @@ to the Ruslan model or Launcher.
 - SETUP LAB and LIVE ANALYTICS display recent comparison exclusion reasons and
   per-service actual local request/accepted response counters; raw telemetry
   and personal identifiers are not sent as a prompt.
+

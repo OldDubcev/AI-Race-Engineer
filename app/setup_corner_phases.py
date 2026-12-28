@@ -219,8 +219,11 @@ def matched_run(laps, *, min_laps=3, local_traffic=False, live_observation=False
     if any(not isinstance(l,LapEvidence) for l in laps):
         raise TypeError("Measured laps required")
     from setup_traffic import TRAFFIC_EXCLUSIONS
+    # Missing control samples elsewhere do not invalidate a locally covered
+    # repeated corner. observe_lap still demands complete local evidence.
+    allowed=TRAFFIC_EXCLUSIONS | ({"controls_unknown"} if live_observation else set())
     clean=sorted((l for l in laps if l.source==("LIVE_RAW" if live_observation else "REPLAY")
-        and (l.eligible or (local_traffic and set(l.exclusions)<=TRAFFIC_EXCLUSIONS))),key=lambda l:l.start_sequence)
+        and (l.eligible or (local_traffic and set(l.exclusions)<=allowed))),key=lambda l:l.start_sequence)
     if len(clean)<min_laps:
         return ()
     if any(a.end_sequence>b.start_sequence or a.lap>=b.lap for a,b in zip(clean,clean[1:])):

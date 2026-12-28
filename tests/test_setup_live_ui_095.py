@@ -3,6 +3,7 @@ from collections import deque
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from threading import Event
 import sys
 import time
 import tkinter as tk
@@ -11,6 +12,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 from engineer_conversation import EngineerConversation
+from engineer_voice import LocalRadioVoice
 from live_race_context import LiveRaceContext
 from live_setup_advisor import LiveSetupCore
 from setup_lab_model import practice_display
@@ -96,6 +98,56 @@ class LiveFirstPresentationTests(unittest.TestCase):
         service.latest_setup_status.return_value=None
         self.assertFalse(validator())
 
+    def test_near_traffic_report_reaches_playback_after_braking_without_duplicate(self):
+        state=replace(baseline().state(),traffic="near")
+        now=state.updated_at
+        facts=facts_at(now)
+        service=Mock()
+        service.latest_setup_status.return_value=state
+        host=LiveScreens090.__new__(LiveScreens090)
+        host._closed=False
+        host._radio=EngineerConversation()
+        host._radio.update(facts,now=now-10)
+        host._radio.update(facts,now=now)
+        host._setup_announced=deque(maxlen=128)
+        host._setup_pending=None
+        host.service=service
+        host.simulation=False
+        # Check the actual two-phase Piper contract, not just submit().
+        synth,release,synth_done,played=Event(),Event(),Event(),Event()
+        operations=[]
+        class Piper:
+            def start(self,cancel): pass
+            def stop(self): release.set()
+            def request(self,op,**kwargs):
+                operations.append(op)
+                if op=="synth":
+                    synth.set()
+                    release.wait(2)
+                    synth_done.set()
+                elif op=="play":
+                    played.set()
+        voice=LocalRadioVoice(piper_command=("test-sidecar",),clock=lambda:now)
+        voice._piper=Piper()
+        host._voice=voice
+        self.addCleanup(voice.close)
+        self.addCleanup(release.set)
+        voice.refresh(facts)
+        host._maybe_setup_check(now,facts)
+        self.assertTrue(synth.wait(1))
+        braking=tuple(replace(f,value=.6) if f.channel=="brake" else f for f in facts)
+        voice.refresh(braking)
+        release.set()
+        self.assertTrue(synth_done.wait(1))
+        self.assertFalse(played.wait(.1))
+        voice.refresh(facts)
+        self.assertTrue(played.wait(1))
+        host._maybe_setup_check(now,facts)
+        host._maybe_setup_check(now,facts)
+        self.assertEqual(operations,["synth","play"])
+        self.assertEqual(sum(e.code=="SETUP_CHECK" for e in host._radio.entries),1)
+        self.assertEqual(service.capture_radio.call_count,1)
+
     def test_tk_radio_focus_clears_without_erasing_transcript(self):
         try:
             root=tk.Tk()
@@ -123,3 +175,4 @@ class LiveFirstPresentationTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
