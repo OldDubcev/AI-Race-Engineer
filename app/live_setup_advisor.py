@@ -20,7 +20,7 @@ from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
 from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
-from live_setup_evaluation import LiveEvaluationTracker, LiveEffect
+from live_setup_evaluation import LiveEvaluationTracker, LiveEffect, PracticeCycleTracker
 from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECONDS, validate_engineering
 from setup_knowledge import CONTROLS
 from setup_corner_phases import TrackLocation, locate, related, locate_laps, track_profile
@@ -108,6 +108,8 @@ class LiveSetupStatus:
     track_profile: dict | None = None
     garage_laps: tuple = ()
     experiment_questions: tuple = ()
+    practice_plan: object = None
+    practice_results: tuple = ()
 
 
 def practice_owner(snapshot,profile_id):
@@ -155,6 +157,7 @@ class LiveSetupCore:
         self.trial_options=()
         self.experiment_questions=()
         self.experiment_window=()
+        self.practice_cycle=PracticeCycleTracker()
         self.analysis_context=None
         self.calibrations=()
         self.last_quality_text=None
@@ -190,6 +193,7 @@ class LiveSetupCore:
             return
         prior_evaluation=self.evaluation
         prior_calibrations=self.calibrations
+        prior_practice_cycle=self.practice_cycle
         self.lap_marks=[m for m in self.lap_marks if m[1]<target]
         self.setup_marks=[m for m in self.setup_marks if m[1]<target]
         keep={m[0] for m in self.lap_marks}
@@ -203,6 +207,7 @@ class LiveSetupCore:
         retained=[l for l in self.collector.laps if l.end_sequence in keep]
         self.owner=owner
         self._resume(retained)
+        self.practice_cycle.retain_results(prior_practice_cycle,keep)
         self.calibrations=tuple(replace(c,owner=owner) for c in prior_calibrations
             if c.source_end in keep and all(r.end_sequence in keep for r in c.source_refs))
         if self.setup_marks:
@@ -254,16 +259,19 @@ class LiveSetupCore:
         self.trial_options=()
         self.experiment_questions=()
         self.experiment_window=()
+        self.practice_cycle=PracticeCycleTracker()
         self.analysis_context=None
         self.calibrations=()
         self.last_quality_text=None
 
     def resume_gap(self):
         evaluation,calibrations=self.evaluation,self.calibrations
+        prior_practice_cycle=self.practice_cycle
         self._resume(self.collector.laps)
+        self.practice_cycle.retain_results(prior_practice_cycle)
         self.evaluation,self.calibrations=evaluation,calibrations
 
-    def ingest(self,packet,now,owner):
+    def ingest(self,packet,now,owner,*,confirmed_setup_change=False):
         if owner!=self.owner:
             self.reset(owner)
         if owner is None or len(packet)<29 or packet[6] not in PACKETS:
@@ -313,6 +321,7 @@ class LiveSetupCore:
                     # advice but must not fabricate a new setup version.
                     self.advice=None; self.options=(); self.trial_options=()
                     self.experiment_questions=(); self.experiment_window=()
+                    self.practice_cycle=PracticeCycleTracker()
                     self.analysis_context=None; self.driver_check=None
                     self.evaluation=LiveEvaluationTracker(); self.calibrations=()
                 self.context=context
@@ -327,6 +336,8 @@ class LiveSetupCore:
         if row.packet_id==5:
             observed=configuration_id(row.setup.as_dict()) if row.setup is not None else None
             aux=(row.setup.engine_braking_percent,row.setup.ballast) if row.setup is not None else None
+            if confirmed_setup_change and row.setup is not None:
+                self.practice_cycle.confirmed_setup_change(now,self.seq,observed,row.setup.values,aux)
             if aux!=self.setup_aux and self.setup_id is not None:
                 # Hidden setup changes invalidate the current comparison.
                 self.evaluation=LiveEvaluationTracker()
@@ -345,8 +356,9 @@ class LiveSetupCore:
                             k,x,y=edits[0]
                             hint=next((a for a in self.trial_options if a.parameter==k and
                                 a.direction==("increase" if y>x else "decrease")),hint)
-                    self.evaluation.change(self.setup_id,observed,self.collector.laps,
-                                           self.lap,self.seq,now,hint)
+                    if self.practice_cycle.plan is None or self.practice_cycle.plan.stage=="result":
+                        self.evaluation.change(self.setup_id,observed,self.collector.laps,
+                                               self.lap,self.seq,now,hint)
                 self.setup_id=observed
                 self.advice=None
                 self.options=()
@@ -365,6 +377,16 @@ class LiveSetupCore:
             self.setup_aux=aux
         old_count=len(self.collector.laps)
         self.collector.feed((row,))
+        # LapData is the authoritative driver phase. Observe a garage only
+        # at its own sample, with contemporaneous speed and setup; unrelated
+        # packet arrival order must not reset a valid dwell interval.
+        if self.practice_cycle.plan is not None and row.packet_id==2:
+            speed=self.collector._get(6,game).get("speed")
+            status=self.collector._get(2,game).get("driver_status")
+            setup_cache=self.collector.cache.get(5)
+            fresh=setup_cache is not None and 0<=game-setup_cache[0]<=1.
+            self.practice_cycle.observe_garage(now,self.seq,
+                fresh and speed==0 and status==0,self.setup_id,self.collector.setup_values,self.setup_aux)
         if self.context and self.collector.team_id is not None:
             self.memory.bind(profile,self.context,self.collector.team_id)
             self.memory_ready=self.memory.key is not None
@@ -386,8 +408,13 @@ class LiveSetupCore:
             self.lap_marks.append((lap.end_sequence,game,counted))
             del self.lap_marks[:-MAX_LAP_MARKS]
             self._completed_lap(now)
+            self.practice_cycle.completed_lap(self.collector.laps,self.experiment_questions,
+                self.owner,self.context,now,allow_open=not (
+                    self.evaluation.effect and self.evaluation.effect.status=="collecting")
+                and not self.trial_options and not (self.advice and self.advice.kind in ("test","result")))
             del self.collector.laps[:-KEEP_LAPS]
         self.evaluation.expire(now)
+        self.practice_cycle.expire(now)
         if self.advice and (now-self.advice.created_at>PLAN_SECONDS
                  or self.lap is None or self.lap>self.advice.lap+PLAN_LAPS+1):
             self.advice=None
@@ -1049,6 +1076,7 @@ class LiveSetupCore:
             practice_completed=max(0,len(self.lap_marks)-1),trial_options=self.trial_options,
             analysis_context=self.analysis_context,briefing=self.briefing,radio_traffic=self.radio_traffic,
             track_profile=track_profile(self.context,self.collector.length),
+            practice_plan=self.practice_cycle.plan,practice_results=self.practice_cycle.results,
             experiment_questions=self.experiment_questions if self.setup_id is not None
                 and not (self.evaluation.effect and self.evaluation.effect.status=="collecting")
                 and self.experiment_window==tuple((l.setup_id,l.end_sequence) for l in self.collector.laps[-3:])
@@ -1268,7 +1296,7 @@ class LiveSetupWorker:
         self._thread=Thread(target=self._loop,name="ARE-setup-live",daemon=True)
         self._thread.start()
 
-    def offer(self,packet,now,owner,*,rewind_count=0,timeline_epoch=None,rewinds=()):
+    def offer(self,packet,now,owner,*,rewind_count=0,timeline_epoch=None,rewinds=(),confirmed_setup_change=False):
         if self._stop.is_set():
             return
         with self._lock:
@@ -1283,7 +1311,7 @@ class LiveSetupWorker:
         if owner is None or len(packet)<29 or packet[6] not in PACKETS:
             return
         try:
-            self._queue.put_nowait((epoch,packet,now,owner,rewind_count,timeline_epoch,rewinds))
+            self._queue.put_nowait((epoch,packet,now,owner,rewind_count,timeline_epoch,rewinds,confirmed_setup_change))
         except Full:
             # Lose analysis rather than UDP/recording. All pending old epoch
             # packets become unusable; next successful offer starts afresh.
@@ -1362,7 +1390,7 @@ class LiveSetupWorker:
         previous_context=None
         while not self._stop.is_set():
             try:
-                token,packet,now,owner,rewind_count,timeline_epoch,rewinds=self._queue.get(timeout=.1)
+                token,packet,now,owner,rewind_count,timeline_epoch,rewinds,confirmed_setup_change=self._queue.get(timeout=.1)
             except Empty:
                 continue
             with self._lock:
@@ -1399,7 +1427,7 @@ class LiveSetupWorker:
                 previous_context=None
                 last_ai_check=-float("inf")
             try:
-                core.ingest(packet,now,owner)
+                core.ingest(packet,now,owner,confirmed_setup_change=confirmed_setup_change)
                 state=core.state()
                 if core.context.get("session_link") is not None:
                     last_link=core.context["session_link"]

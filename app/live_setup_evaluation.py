@@ -343,3 +343,316 @@ class LiveEvaluationTracker:
                                 "Не набралось трёх сопоставимых кругов после изменения.",
                                 source_ranges=_ranges(self.baseline))
 
+
+
+# Post-Candidate 39 B: a bounded exploratory practice cycle, separate from the
+# old automatic (also unsolicited) strict directional A/B tracker.
+from statistics import median
+
+PRACTICE_BASELINE_WAIT=6
+PRACTICE_TRIAL_WAIT=8
+PRACTICE_PLAN_SECONDS=900.
+PRACTICE_BOX_SECONDS=360.
+
+
+@dataclass(frozen=True)
+class PracticeCycle:
+    owner: tuple
+    hypothesis: object
+    baseline: tuple
+    stage: str
+    opened_at: float
+    stage_at: float
+    opening_sequence: int
+    probe: object=None
+    garage_sequence: int | None=None
+    variant_id: str | None=None
+    completed: int=0
+    result: str=""
+    outcome: str=""
+    source_ranges: tuple=()
+    last_examined: int=0
+
+    @property
+    def key(self):
+        return self.baseline[0].setup_id,self.hypothesis.parameter,self.hypothesis.signal
+
+    @property
+    def tag(self):
+        return f"{self.opening_sequence}:{self.hypothesis.parameter}"
+
+
+def evaluate_practice_probe(p,variant):
+    """Return an observed outcome or None; no extrapolation/calibration.
+
+    Cross-series constraints are unchanged. Natural within-series wear is
+    acceptable only with fully measured progression. Wear tests use the
+    affected wheel's rate, not cumulative wear at an arbitrary track bin.
+    """
+    from setup_diagnostics import diagnostic_baseline,compare_parameter,PRACTICE_WHEELS
+    from setup_recommendation_gate import probe_values_match
+    a,b=p.baseline,tuple(variant)
+    h=p.hypothesis
+    if (not diagnostic_baseline(a) or not diagnostic_baseline(b) or not _same_owner(a,b)
+            or p.garage_sequence is None or b[0].start_sequence<p.garage_sequence
+            or p.variant_id!=b[0].setup_id or a[0].setup_id==b[0].setup_id
+            or not probe_values_match(p.probe,a[0].conditions.setup_values,b[0].conditions.setup_values)):
+        return None
+    # For a wear-rate trial, the difference accrued *during* the variant
+    # is the outcome itself. Require matching starting wear at the start of
+    # both series, plus per-lap age/fuel/weather and continuous verified wear.
+    # Do not weaken the existing general or regional A/B gate.
+    resource=h.primary_metric=="wear_delta_pp_per_lap"
+    same_initial_wear=all(abs(x-y)<=2 for x,y in zip(a[0].conditions.wear_start,b[0].conditions.wear_start))
+    resource_conditions=same_initial_wear and all(
+        abs(l.fuel_start_kg-r.fuel_start_kg)<=1 and abs(l.tyre_age_start-r.tyre_age_start)<=1
+        and all(max(l.conditions.temperature_range[i+1],r.conditions.temperature_range[i+1])-
+                min(l.conditions.temperature_range[i],r.conditions.temperature_range[i])<=2 for i in (0,2))
+        for l,r in zip(a,b))
+    clean=all(l.eligible for l in a+b) and (resource_conditions if resource else _paired_conditions(a,b))
+    pace_measure=observed_pace(a,b) if clean else None
+    pace=pace_measure[-1] if pace_measure else None
+    wear=observed_wear(a,b)[-1] if clean else None
+    if h.primary_metric=="wear_delta_pp_per_lap":
+        if not clean:
+            return None
+        # Strict comparable pace: an artificially slower series is not a
+        # useful tyre optimisation; retain it as an explicit compromise.
+        wheel=h.signal.removeprefix("repeated_wear_rate_")
+        if wheel not in PRACTICE_WHEELS:
+            return None
+        i=PRACTICE_WHEELS.index(wheel)
+        av=[l.resources.wear_delta_pp[i] for l in a]
+        bv=[l.resources.wear_delta_pp[i] for l in b]
+        delta=median(bv)-median(av)
+        noise=max(.2,max(av)-min(av),max(bv)-min(bv))
+        status="better" if delta < -noise else "worse" if delta>noise else "inconclusive"
+        others=any(median([l.resources.wear_delta_pp[j] for l in b])-
+                   median([l.resources.wear_delta_pp[j] for l in a])>.2 for j in range(4) if j!=i)
+        tyre={"rear_left":"задней левой","rear_right":"задней правой",
+              "front_left":"передней левой","front_right":"передней правой"}[wheel]
+        label=f"Износ {tyre} шины: {median(av):.2f} → {median(bv):.2f} процентных пункта за круг."
+        compromised=others or pace=="observed_slower"
+    else:
+        if not h.region_m or not _paired_conditions(a,b,regional=True):
+            return None
+        effect=compare_parameter(a,b,h.parameter,h.region_m)
+        if effect is None:
+            return None
+        status=effect.status
+        label=metric_label(effect.metric).capitalize()+": "+{
+            "better":"улучшение","worse":"ухудшение","mixed":"улучшение с компромиссом",
+            "guard_worse":"ухудшение контрольного показателя","inconclusive":"разница в пределах разброса"}[status]+"."
+        compromised=wear in ("mixed","worse") or pace=="observed_slower"
+    if status=="better" and not compromised:
+        action=("Пока оставим вариант для следующей проверки, окончательный эффект не доказан."
+                if clean else "Локально лучше; общий темп и износ не сопоставлены. Пока не закрепляем изменение.")
+        outcome="keep_for_check" if clean else "local_only"
+    elif status in ("worse","guard_worse") and pace!="observed_faster" and not (wear=="better" and h.region_m):
+        action="Вернись в боксы и, если настройка доступна, восстанови прежнее значение. Остальное не меняй."
+        outcome="revert_for_check"
+    elif compromised or status=="mixed":
+        action="Есть компромисс. В боксы; не закрепляем вариант, нужна ещё одна контрольная серия."
+        outcome="compromise"
+    else:
+        action="Выигрыш не подтверждён. Не меняем следующий параметр вслепую."
+        outcome="inconclusive"
+    if pace=="observed_slower": label+=f" Темп хуже на {abs(pace_measure[1])/1000:.2f} с за круг."
+    if pace=="observed_faster": label+=f" Темп лучше на {abs(pace_measure[1])/1000:.2f} с за круг."
+    if pace=="inconclusive": label+=" Разница темпа в пределах разброса."
+    if compromised and pace!="observed_slower": label+=" Контрольный показатель хуже."
+    from setup_knowledge import CONTROLS
+    text=f"Проверили «{CONTROLS[h.parameter].title.lower()}». {label} {action}"
+    return outcome,text
+
+
+@dataclass(frozen=True)
+class PracticeCycleResult:
+    owner: tuple
+    setup_id: str
+    variant_id: str | None
+    parameter: str
+    signal: str
+    before: float | None
+    after: float | None
+    outcome: str
+    text: str
+    source_ranges: tuple
+
+
+class PracticeCycleTracker:
+    def __init__(self):
+        self.plan=None
+        self.attempted=set()
+        self.baseline_attempted=set()
+        self.results=()
+        self._garage_first=None
+
+    def _finish(self,now,text,outcome="inconclusive",refs=()):
+        p=self.plan
+        self.attempted.add(p.key)
+        if p.stage=="baseline":
+            self.baseline_attempted.add((p.key[0],p.hypothesis.signal))
+        # A bounded cooldown by topic for the current configuration; no
+        # repeated box calls on the same unchanged symptom.
+        if p.variant_id:
+            self.attempted.add((p.variant_id,p.hypothesis.parameter,p.hypothesis.signal))
+        self.plan=replace(p,stage="result",stage_at=now,result=text,outcome=outcome,
+                          source_ranges=tuple(dict.fromkeys(p.source_ranges+tuple(refs))))
+        self.results=self.results[-15:]+(PracticeCycleResult(p.owner,p.key[0],p.variant_id,
+            p.hypothesis.parameter,p.hypothesis.signal,p.probe.before if p.probe else None,
+            p.probe.after if p.probe else None,outcome,text,self.plan.source_ranges),)
+        self._garage_first=None
+
+    def retain_results(self,older,retained=None):
+        self.results=tuple(r for r in older.results if retained is None or
+            all(end in retained for _,_,end in r.source_ranges))[-16:]
+        self.attempted={(r.setup_id,r.parameter,r.signal) for r in self.results}
+        self.attempted.update((r.variant_id,r.parameter,r.signal) for r in self.results if r.variant_id)
+        self.baseline_attempted={(r.setup_id,r.signal) for r in self.results if r.before is None}
+
+    def observe_garage(self,now,sequence,garage,setup_id,values,aux):
+        from setup_recommendation_gate import probe_values_match
+        p=self.plan
+        if p is None or p.stage not in ("box","trial") or p.probe is None:
+            return
+        if not garage:
+            self._garage_first=None
+            return
+        matches=(aux==p.probe.candidate.auxiliary_setup and setup_id is not None
+                 and probe_values_match(p.probe,p.baseline[0].conditions.setup_values,values))
+        if not matches:
+            self._garage_first=None
+            if p.stage=="box" and p.garage_sequence is not None:
+                self.plan=replace(p,garage_sequence=None,variant_id=None)
+            return
+        if self._garage_first is None:
+            self._garage_first=(now,sequence,setup_id)
+        elif setup_id==self._garage_first[2] and now-self._garage_first[0]>=.49 and p.garage_sequence is None:
+            self.plan=replace(p,garage_sequence=self._garage_first[1],variant_id=setup_id)
+
+    def confirmed_setup_change(self,now,sequence,setup_id,values,aux):
+        """Authoritative receiver promotion: known repeated garage candidate
+        AND flying confirmation. The strict collector never sees tentative
+        setups from the garage. Use promotion as a conservative cutoff."""
+        from setup_recommendation_gate import probe_values_match
+        p=self.plan
+        if (p is not None and p.stage=="box" and p.probe is not None
+                and setup_id is not None and setup_id!=p.key[0]
+                and aux==p.probe.candidate.auxiliary_setup
+                and probe_values_match(p.probe,p.baseline[0].conditions.setup_values,values)):
+            self.plan=replace(p,garage_sequence=sequence,variant_id=setup_id,
+                              stage="trial",stage_at=now,completed=0)
+
+    def expire(self,now):
+        p=self.plan
+        if p is None:
+            return
+        if p.stage=="result":
+            if now-p.stage_at>150:
+                self.plan=None
+            return
+        if now-p.stage_at>(PRACTICE_BOX_SECONDS if p.stage=="box" else PRACTICE_PLAN_SECONDS):
+            self._finish(now,"Проверка не завершена вовремя. Эффект изменения не установлен.")
+
+    def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True):
+        from setup_recommendation_gate import build_practice_probe,probe_values_match
+        from setup_diagnostics import diagnostic_baseline
+        self.expire(now)
+        if not laps:
+            return
+        p=self.plan; last=laps[-1]; window=tuple(laps[-3:])
+        if p is not None:
+            if p.stage=="result" or last.end_sequence<=p.opening_sequence:
+                return
+            # Pit/outlaps and transient garage changes do not count as
+            # tests. They can never alone confirm a different setup.
+            if "pit_or_non_flying" in last.exclusions or "partial_start" in last.exclusions:
+                return
+            # A lap straddling authoritative setup promotion is incomplete
+            # for this experiment even if the game reports a timed lap.
+            if p.stage=="trial" and last.start_sequence<p.garage_sequence:
+                return
+            count=p.completed+1
+            self.plan=p=replace(p,completed=count)
+            if p.stage=="baseline":
+                if last.conditions is not None and last.setup_id!=p.baseline[0].setup_id:
+                    self._finish(now,"Сетап изменился до контрольной серии. Проверка отменена.",refs=_ranges((last,)))
+                    return
+                if len(window)==3 and diagnostic_baseline(window):
+                    fresh=window[0].start_sequence>=p.opening_sequence
+                    # A distinct, independently measured local question can
+                    # supersede a *pending baseline request*, not an active
+                    # garage/trial instruction. Traffic outside that region
+                    # must not block it. The three source laps remain pinned.
+                    ready=sorted((h for h in questions if h.status=="experimental"
+                        and (last.setup_id,h.parameter,h.signal) not in self.attempted
+                        and (fresh or (h.region_m and h.signal!=p.hypothesis.signal))),
+                        key=lambda h:(h.parameter!=p.hypothesis.parameter,
+                            h.primary_metric!="wear_delta_pp_per_lap",
+                            not h.parameter.endswith("_pressure"),h.parameter))
+                    for h in ready:
+                        probe=build_practice_probe(window,h,owner,context)
+                        if probe:
+                            self.baseline_attempted.add((p.key[0],p.hypothesis.signal))
+                            self.plan=replace(p,hypothesis=h,baseline=window,stage="box",stage_at=now,
+                                probe=probe,completed=0,source_ranges=h.source_ranges,
+                                opening_sequence=window[-1].end_sequence)
+                            return
+                    if (fresh and all(l.eligible for l in window)
+                            and max(l.lap_time_ms for l in window)-min(l.lap_time_ms for l in window)<=.02*median(l.lap_time_ms for l in window)
+                            and not any(h.signal==p.hypothesis.signal for h in questions)):
+                        self._finish(now,"На новой чистой серии исходный признак не повторился. Сетап оставляем без изменений.",
+                                     "not_repeated",_ranges(window))
+                        return
+                if count>=PRACTICE_BASELINE_WAIT:
+                    self._finish(now,"Контрольная серия не получилась: трафик, темп или условия не сопоставимы. Сетап пока не меняем.")
+                return
+            if p.stage in ("box","trial"):
+                if last.conditions is not None and last.setup_id!=p.baseline[0].setup_id:
+                    if (p.garage_sequence is None or last.setup_id!=p.variant_id
+                            or not probe_values_match(p.probe,p.baseline[0].conditions.setup_values,last.conditions.setup_values)):
+                        self._finish(now,"Обнаружен другой вариант сетапа. Запланированный однофакторный эксперимент отменён.",refs=_ranges((last,)))
+                        return
+                    if p.stage=="box":
+                        self.plan=p=replace(p,stage="trial",stage_at=now,completed=1)
+                        count=1
+                if p.stage=="trial":
+                    if last.conditions is not None and last.setup_id!=p.variant_id:
+                        self._finish(now,"Сетап ещё раз изменился до окончания проверки. Эффект не установлен.",refs=_ranges((last,)))
+                        return
+                    if (len(window)==3 and all(l.setup_id==p.variant_id for l in window)
+                            and window[0].start_sequence>=p.garage_sequence
+                            and window[0].start_sequence>=p.last_examined and diagnostic_baseline(window)):
+                        self.plan=p=replace(p,last_examined=window[-1].end_sequence)
+                        result=evaluate_practice_probe(p,window)
+                        if result:
+                            self._finish(now,result[1],result[0],_ranges(window))
+                            return
+                    if count>=PRACTICE_TRIAL_WAIT:
+                        self._finish(now,"После изменения не набралось трёх сопоставимых кругов. Не подтверждаю ни улучшения, ни ухудшения.")
+                elif count>=PRACTICE_BASELINE_WAIT:
+                    self._finish(now,"Пробное изменение не подтверждено в гараже и на трассе. Сравнение отменено.")
+                return
+        if (not allow_open or len(self.attempted)>=128 or len(window)!=3
+                or not questions or not diagnostic_baseline(window)):
+            return
+        # Retain the proven existing directional/AI path; B adds the missing
+        # sensitivity path. Prefer a measured resource question to an isolated
+        # thermal proxy when both are ready.
+        if any(h.status=="directional" for h in questions):
+            return
+        candidates=sorted(questions,key=lambda h:(h.status!="experimental",
+            h.primary_metric!="wear_delta_pp_per_lap",
+            not h.parameter.endswith("_pressure"),h.parameter))
+        for h in candidates:
+            key=(last.setup_id,h.parameter,h.signal)
+            if key in self.attempted or (h.status=="needs_controlled_baseline"
+                    and (key[0],h.signal) in self.baseline_attempted):
+                continue
+            probe=build_practice_probe(window,h,owner,context) if h.status=="experimental" else None
+            if h.status=="experimental" and probe is None:
+                continue
+            self.plan=PracticeCycle(owner,h,window,"box" if probe else "baseline",
+                now,now,last.end_sequence,probe=probe,source_ranges=h.source_ranges)
+            return

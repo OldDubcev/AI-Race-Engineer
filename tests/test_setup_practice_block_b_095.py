@@ -1,0 +1,263 @@
+"""Post-Candidate 39: actual packet -> plan -> garage -> actual trial -> result."""
+from dataclasses import replace
+import struct
+import unittest
+
+from live_setup_advisor import LiveSetupCore
+from production_live_090 import directed_practice
+from setup_recommendation_gate import (directional_evidence,build_practice_probe,
+    revalidate_practice_probe,menu_anchor,qualify_menu)
+from setup_diagnostics import practice_hypotheses
+from setup_telemetry import FIELDS
+from test_setup_live_advisor_095 import OWNER,stream
+from test_setup_recommendation_gate_095 import live
+
+
+def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,other=False,laps=3):
+    for raw,t in stream(neutral=True,laps=laps):
+        if garage and t>1.:
+            break
+        b=bytearray(raw);n=round(t*2)
+        struct.pack_into("<fII",b,15,t+offset,round((t+offset)*2)+1,round((t+offset)*2)+1)
+        if b[6]==1:b[2]=25
+        if b[6]==5:
+            struct.pack_into("<f",b,29+29+8,pressure)
+            if other:b[29]+=1
+        if b[6]==10:
+            struct.pack_into("<4f",b,29,2+n*.06,2+n*.06,2+n*wear_rate,2+n*.06)
+        if b[6]==2:
+            b[62]+=lap_offset
+            if garage:
+                b[62]=5
+                b[29+44]=0
+                struct.pack_into("<f",b,49,0.)
+        if b[6]==6 and garage:
+            struct.pack_into("<H",b,29,0)
+        yield bytes(b),t+offset
+
+
+def drive(core,**kwargs):
+    for raw,t in packets(**kwargs):
+        core.ingest(raw,t,OWNER)
+
+
+def snapshot(core,garage=False):
+    p=core.practice_cycle.plan;c=p.probe.candidate
+    snap=live(c,setup=dict(zip(FIELDS,core.collector.setup_values)),
+              track=c.temperatures[0],air=c.temperatures[2],
+              speed=0 if garage else 180,driver_status=0 if garage else 1)
+    snap.session_uid=OWNER[1];snap.generation=OWNER[3]
+    snap.data["weekend"].update(core.context)
+    snap.data["setup_metadata"].update(session_uid=OWNER[1],
+        engine_braking_percent=core.setup_aux[0],ballast=core.setup_aux[1])
+    return snap
+
+
+class PracticeBlockB(unittest.TestCase):
+    def started(self):
+        core=LiveSetupCore(); drive(core)
+        p=core.practice_cycle.plan
+        self.assertIsNotNone(p)
+        self.assertEqual(p.stage,"box")
+        self.assertEqual(p.hypothesis.parameter,"front_left_pressure")
+        self.assertEqual((p.probe.before,p.probe.after),(23.5,23.6))
+        self.assertFalse(directional_evidence(p.probe.candidate))
+        return core
+
+    def test_complete_raw_cycle_and_result(self):
+        core=self.started()
+        state=core.state(); now=state.updated_at
+        box=directed_practice(state,snapshot(core),None,OWNER[0],now).ai_advice
+        self.assertIn("вернись в боксы",box.text)
+        self.assertNotIn("23.6",box.text)
+        self.assertEqual(box.key,directed_practice(state,snapshot(core),None,OWNER[0],now).ai_advice.key)
+        # Real garage transition, unchanged setup.
+        drive(core,offset=31.,garage=True)
+        state=core.state(); now=state.updated_at
+        gate=directed_practice(state,snapshot(core,True),None,OWNER[0],now).ai_advice
+        self.assertIn("было 23.5",gate.text)
+        self.assertIn("попробуй 23.6",gate.text)
+        self.assertIn("не гарантированное улучшение",gate.text)
+        # Detect the requested step over several real garage packets.
+        drive(core,offset=32.5,garage=True,pressure=23.6)
+        p=core.practice_cycle.plan
+        self.assertIsNotNone(p.garage_sequence)
+        self.assertIsNotNone(p.variant_id)
+        # Fresh tyres and comparable starting fuel, 3 full timed laps.
+        drive(core,offset=34.,lap_offset=5,pressure=23.6,wear_rate=.065)
+        p=core.practice_cycle.plan
+        self.assertEqual(p.stage,"result",p.result)
+        self.assertEqual(p.outcome,"keep_for_check",p.result)
+        self.assertIn("Износ передней левой шины",p.result)
+        self.assertIn("оставим",p.result)
+        self.assertEqual(len(p.source_ranges),6)
+        self.assertEqual(len(core.state().practice_results),1)
+        state=core.state()
+        report=directed_practice(state,snapshot(core),None,OWNER[0],state.updated_at).ai_advice
+        self.assertEqual(report.kind,"result")
+        self.assertLessEqual(len(report.text),400)
+        core.practice_cycle.expire(core.last_at+160.)
+        self.assertEqual(len(core.state().practice_results),1)
+        self.assertIsNone(core.practice_cycle.plan)
+
+    def test_real_accumulator_garage_promotion_to_radio_result(self):
+        from live_protocol_090 import LiveAccumulator090
+        from live_setup_advisor import practice_owner,safe_radio_window
+        from engineer_conversation import EngineerConversation
+        from verified_facts import VerifiedFact
+        accum=LiveAccumulator090();core=LiveSetupCore();radio=EngineerConversation()
+        promotions=[]
+        def feed(**kwargs):
+            for raw,t in packets(**kwargs):
+                accepted=accum.ingest(raw,t)
+                if accum.last_confirmed_setup_change:
+                    self.assertTrue(accepted and raw[6]==5)
+                    promotions.append(t)
+                if accepted:
+                    core.ingest(raw,t,practice_owner(accum.snapshot(t),OWNER[0]),
+                                confirmed_setup_change=accum.last_confirmed_setup_change)
+        def radio_input(garage=False):
+            state=core.state();t=core.last_at;owner=state.owner
+            advice=directed_practice(state,accum.snapshot(t),None,OWNER[0],t).ai_advice
+            self.assertIsNotNone(advice)
+            # Radio timing is controlled; test the actual conversation and
+            # its safe-window contract, not physical speech hardware.
+            v=dict(session_type_id=1,flashback_count=0,safety_car=0,speed=0 if garage else 150,
+                   driver_status=0 if garage else 1,pit_status=0,steer=.03,brake=0,throttle=.5,lap=state.lap)
+            facts=tuple(VerifiedFact(k,float(val),"code","LIVE",f"{owner[1]}:0:{owner[3]}",
+                        owner[0],t,0.,"native-event-counter" if k=="flashback_count" else "packet")
+                        for k,val in v.items())
+            self.assertTrue(safe_radio_window(replace(state,advice=advice),facts,t))
+            if not radio.entries:
+                radio.update(facts,now=t-10.)
+            radio.update(facts,now=t)
+            return advice,t
+        feed()
+        p=core.practice_cycle.plan
+        self.assertIsNotNone(p)
+        # Establish owner first; the opening greeting has its own cooldown.
+        box,t=radio_input()
+        self.assertIn("вернись в боксы",box.text)
+        entry=radio.setup_check(box,now=t,validator=lambda:True)
+        self.assertIsNotNone(entry)
+        # Advance real packet clock through a garage wait; the accepted
+        # receiver does not promote provisional setup packets here.
+        for i in range(10):
+            feed(offset=31.+i*1.5,garage=True)
+        numeric,t=radio_input(True)
+        self.assertIn("попробуй 23.6",numeric.text)
+        self.assertIsNotNone(radio.setup_check(numeric,now=t,validator=lambda:True))
+        feed(offset=46.,garage=True,pressure=23.6)
+        self.assertFalse(promotions)
+        self.assertTrue(accum.snapshot(core.last_at).setup_pending)
+        self.assertEqual(core.state().setup_id,p.baseline[0].setup_id)
+        feed(offset=47.5,lap_offset=5,pressure=23.6,wear_rate=.065,laps=4)
+        self.assertEqual(len(promotions),1)
+        p=core.practice_cycle.plan
+        self.assertEqual(p.stage,"result",p.result)
+        self.assertEqual(p.outcome,"keep_for_check",p.result)
+        report,t=radio_input()
+        self.assertEqual(report.kind,"result")
+        self.assertIsNotNone(radio.setup_check(report,now=t,validator=lambda:True))
+        self.assertEqual(len([r for r in radio.entries if r.code=="SETUP_CHECK"]),3)
+
+    def test_worse_and_inconclusive_outcomes(self):
+        for rate,expected in ((.18,"revert_for_check"),(.12,"inconclusive")):
+            with self.subTest(rate=rate):
+                core=self.started()
+                drive(core,offset=31.,garage=True,pressure=23.6)
+                drive(core,offset=32.5,lap_offset=5,pressure=23.6,wear_rate=rate)
+                p=core.practice_cycle.plan
+                self.assertEqual(p.stage,"result")
+                self.assertEqual(p.outcome,expected,p.result)
+
+    def test_all_twenty_adjacent_menu_steps_at_both_bounds(self):
+        # Isolate the menu/gate, not the physical symptom detector. The
+        # latter is exercised by Block A and the engineering A/B tests.
+        from decimal import Decimal
+        from unittest.mock import patch
+        from setup_recommendation_gate import REFERENCE_TRIAL_GRIDS,probe_values_match
+        from setup_telemetry import configuration_id
+        core=self.started(); plan=core.practice_cycle.plan
+        for i,k in enumerate(FIELDS):
+            lo,hi,step=map(Decimal,REFERENCE_TRIAL_GRIDS[k])
+            for current,target in ((lo,lo+step),(hi,hi-step)):
+                with self.subTest(parameter=k,current=current):
+                    values=list(plan.baseline[0].conditions.setup_values);values[i]=float(current)
+                    sid=configuration_id(dict(zip(FIELDS,values)))
+                    laps=tuple(replace(l,setup_id=sid,conditions=replace(l.conditions,setup_values=tuple(values)))
+                               for l in plan.baseline)
+                    h=replace(plan.hypothesis,parameter=k)
+                    with patch("setup_diagnostics.practice_hypotheses",return_value=(h,)):
+                        probe=build_practice_probe(laps,h,OWNER,core.context)
+                    self.assertIsNotNone(probe)
+                    self.assertEqual((probe.before,probe.after),(float(current),float(target)))
+                    self.assertFalse(directional_evidence(probe.candidate))
+                    snap=live(probe.candidate,setup=dict(zip(FIELDS,values)),
+                              track=probe.candidate.temperatures[0],air=probe.candidate.temperatures[2])
+                    snap.session_uid=OWNER[1];snap.generation=OWNER[3]
+                    snap.data["weekend"].update(core.context)
+                    snap.data["setup_metadata"].update(session_uid=OWNER[1],
+                        engine_braking_percent=core.setup_aux[0],ballast=core.setup_aux[1])
+                    self.assertTrue(revalidate_practice_probe(probe,snap,profile_id=OWNER[0],
+                        received_at=core.last_at,now=core.last_at,simulation=False,source_verified=lambda _:True))
+                    changed=values.copy();changed[i]=float(target)
+                    self.assertTrue(probe_values_match(probe,values,changed))
+                    changed[(i+1)%20]+=1
+                    self.assertFalse(probe_values_match(probe,values,changed))
+
+    def test_gate_rejects_stale_owner_menu_disagreement_and_wrong_step(self):
+        core=self.started()
+        p=core.practice_cycle.plan; snap=snapshot(core,True); now=core.last_at
+        kwargs=dict(profile_id=OWNER[0],received_at=now,now=now,simulation=False,
+                    source_verified=lambda x:x is p.probe)
+        self.assertTrue(revalidate_practice_probe(p.probe,snap,**kwargs))
+        self.assertFalse(revalidate_practice_probe(p.probe,snap,**dict(kwargs,simulation=True)))
+        self.assertFalse(revalidate_practice_probe(p.probe,snap,**dict(kwargs,now=now+2)))
+        self.assertFalse(revalidate_practice_probe(p.probe,snap,**dict(kwargs,source_verified=lambda _:False)))
+        anchor=menu_anchor(snap,profile_id=OWNER[0],received_at=now,now=now)
+        scope=qualify_menu(snap,anchor=anchor,revision="synthetic",confirmed=True,
+            rows={"front_left_pressure":("22.5","29.5","0.5")},
+            profile_id=OWNER[0],received_at=now,now=now)
+        self.assertIsNotNone(scope)
+        self.assertFalse(revalidate_practice_probe(p.probe,snap,scope=scope,**kwargs))
+        snap.data["weekend"]["session_type"]=5
+        self.assertFalse(revalidate_practice_probe(p.probe,snap,**kwargs))
+        fake=replace(p.hypothesis,rationale="unmeasured")
+        self.assertIsNone(build_practice_probe(p.baseline,fake,OWNER,core.context))
+
+    def test_wrong_or_unconfirmed_change_cannot_be_attributed(self):
+        for other,garage_seen in ((True,True),(False,False)):
+            with self.subTest(other=other,garage_seen=garage_seen):
+                core=self.started()
+                if garage_seen:
+                    drive(core,offset=31.,garage=True,pressure=23.6,other=other)
+                drive(core,offset=32.5 if garage_seen else 31.,lap_offset=5,pressure=23.6,other=other)
+                p=core.practice_cycle.plan
+                self.assertEqual(p.stage,"result")
+                self.assertNotEqual(p.outcome,"keep_for_check")
+                self.assertIn("отменён",p.result)
+
+    def test_baseline_task_waits_for_new_laps_and_does_not_repeat(self):
+        from live_setup_evaluation import PracticeCycleTracker
+        from setup_traffic import TRAFFIC_EXCLUSIONS
+        core=self.started()
+        original=core.practice_cycle.plan.baseline
+        near=tuple(replace(l,exclusions=(next(iter(TRAFFIC_EXCLUSIONS)),)) for l in original)
+        tracker=PracticeCycleTracker()
+        tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,1.)
+        p=tracker.plan
+        self.assertEqual(p.stage,"baseline")
+        self.assertIsNone(p.probe)
+        tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,2.)
+        self.assertEqual(tracker.plan.completed,0)
+        tracker.expire(1000.)
+        self.assertEqual(tracker.plan.stage,"result")
+        tracker.expire(1200.)
+        tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,1201.)
+        self.assertIsNone(tracker.plan)
+
+    def test_rewind_revokes_plan(self):
+        core=self.started()
+        core.rewind((*OWNER[:3],OWNER[3]+1),core.last_game-1)
+        self.assertIsNone(core.practice_cycle.plan)

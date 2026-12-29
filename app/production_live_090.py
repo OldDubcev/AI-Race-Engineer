@@ -23,7 +23,7 @@ from setup_telemetry import configuration_id
 from weekend_intelligence import selected_invitation, box_invitation
 from setup_recommendation_gate import (menu_anchor, qualify_menu, qualified_rows,
                                        remember_menu, prepare_catalog, prepare_reference, trial_radio_payload,
-                                       reference_target_possible, MenuScope)
+                                       reference_target_possible, MenuScope, revalidate_practice_probe, probe_values_match)
 
 
 def _managed_ai_worker():
@@ -122,9 +122,146 @@ def _garage_debrief(state,snapshot,profile,now,received_at):
     return replace(state,ai_advice=advice)
 
 
+def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
+    """One owned plan, one pending driver task. Every UI/playback read runs
+    the real snapshot gate; nothing writes the game or asserts delivery."""
+    p=state.practice_plan
+    if p is None:
+        return None
+    if (practice_owner(snapshot,profile)!=p.owner or state.owner!=p.owner
+            or not 0<=now-state.updated_at<=2 or not 0<=now-received_at<=.5):
+        return replace(state,advice=None,ai_advice=None)
+    data=snapshot.data
+    ages=snapshot.data_ages
+    if any(not 0<=ages.get(k,float("inf"))+now-received_at<=.5 for k in ("speed","driver_status","weekend")):
+        return replace(state,advice=None,ai_advice=None)
+    # Never use a cached task after a session/team/auxiliary/setup change.
+    view=from_live_weekend(snapshot,profile_id=profile)
+    try:
+        observed_id=configuration_id(view.setup) if view and view.setup else None
+    except (ValueError,TypeError,KeyError):
+        observed_id=None
+    if (view is None or view.setup is None or view.context.get("session_link")!=state.session_link
+            or view.context.get("network_game")!=0 or view.context.get("parc_ferme_rules") not in (0,1)
+            or any(not 0<=ages.get(k,float("inf"))+now-received_at<=1. for k in ("setup","setup_metadata"))
+            or observed_id is None or observed_id!=state.setup_id
+            or state.setup_aux!=(view.setup_metadata.get("engine_braking_percent"),view.setup_metadata.get("ballast"))):
+        return replace(state,advice=None,ai_advice=None)
+    h=p.hypothesis
+    from statistics import median
+    from setup_knowledge import CONTROLS
+    wear_signal="Повторяется разница темпа износа шин."
+    if h.primary_metric=="wear_delta_pp_per_lap" and h.baseline:
+        wheel=h.signal.removeprefix("repeated_wear_rate_")
+        names={"rear_left":"Задняя левая","rear_right":"Задняя правая",
+               "front_left":"Передняя левая","front_right":"Передняя правая"}
+        if wheel in names:
+            diff=median(a-b for _,a,b in h.baseline)
+            wear_signal=f"{names[wheel]} шина изнашивается быстрее другой на этой оси: на {diff:.2f} процентного пункта за круг."
+    title=CONTROLS[h.parameter].title.lower()
+    old=p.baseline[0]
+    if p.stage!="result" and (
+            view.context.get("weather")!=old.weather
+            or (view.context.get("steering_assist"),view.context.get("braking_assist"))!=old.conditions.environment[2:]
+            or data.get("player_team")!=old.conditions.team_id
+            or not 0<=ages.get("player_team",float("inf"))+now-received_at<=15.
+            or state.setup_aux!=old.conditions.auxiliary_setup):
+        return replace(state,advice=None,ai_advice=None)
+    garage=data.get("speed")==0 and data.get("driver_status")==0
+    on_track=data.get("driver_status") in (1,4)
+    location=None
+    if h.region_m:
+        from setup_corner_phases import locate_laps
+        location=locate_laps(data["weekend"],old.track_length_m or old.conditions.track_length_m,
+            h.region_m,h.phase,h.sector,p.baseline)
+    where=(location.text+" ") if location and location.corner else ""
+    refs=("practice_experiment",h.parameter,h.signal,p.stage)+tuple(
+        f"lap:{n}@{a}-{b}" for n,a,b in p.source_ranges)
+    phase=p.stage; kind="test"
+    if p.stage=="result":
+        text=p.result
+        kind="result"
+    elif p.stage=="baseline":
+        if state.setup_id!=old.setup_id or not (garage or on_track):
+            return replace(state,advice=None,ai_advice=None)
+        text=(f"{where}{wear_signal} Причину ещё проверяем. Сетап не меняй. "
+              "Проедь три зачётных круга на одном комплекте в стабильном темпе. "
+              "Круги с трафиком не используем для строгого сравнения.")
+    else:
+        probe=p.probe
+        values=data.get("setup")
+        from setup_telemetry import FIELDS
+        variant=(isinstance(values,dict) and all(k in values for k in FIELDS)
+                 and state.setup_id==p.variant_id and p.garage_sequence is not None
+                 and probe_values_match(probe,old.conditions.setup_values,tuple(values[k] for k in FIELDS)))
+        if variant and (garage or on_track):
+            phase="trial"
+            text=(f"Пробное изменение «{title}» обнаружено. Другие настройки не меняй. "
+                  f"Тот же состав и близкий возраст шин; на первом зачётном круге примерно {old.fuel_start_kg:.1f} кг топлива. "
+                  "Проедь три зачётных круга в одном ритме; я сравню результат.")
+        elif p.stage=="box" and state.setup_id==old.setup_id and (garage or on_track):
+            manual=_manual_scope_for(scope,state,h.parameter)
+            admissible=revalidate_practice_probe(probe,snapshot,profile_id=profile,
+                received_at=received_at,now=now,simulation=False,
+                source_verified=lambda candidate: candidate is p.probe,scope=manual,garage=garage)
+            if not admissible:
+                if not garage:
+                    return replace(state,advice=None,ai_advice=None)
+                phase="garage_unavailable"
+                text=f"Проверка «{title}»: доступный шаг или условия не подтверждены. Оставь значение без изменений."
+            elif garage:
+                phase="garage"
+                unit=(" процентов" if h.parameter in ("on_throttle_diff","off_throttle_diff","brake_pressure","front_brake_bias")
+                      else " градуса" if h.parameter.endswith(("_toe","_camber"))
+                      else " PSI" if h.parameter.endswith("_pressure") else "")
+                text=(f"Пробный тест, не гарантированное улучшение. Если значение доступно, {title}: "
+                      f"было {probe.before:g}{unit}, попробуй {probe.after:g}{unit}. "
+                      "Только один параметр. Затем три сопоставимых зачётных круга; "
+                      + ("сравним темп износа и время круга." if h.primary_metric=="wear_delta_pp_per_lap"
+                         else "сравним реакцию машины и темп."))
+            else:
+                from live_setup_evaluation import metric_label
+                phase="box"
+                # Keep this actionable and do not claim a root cause.
+                signal=(wear_signal
+                        if h.primary_metric=="wear_delta_pp_per_lap" else {
+                            "tyre_surface_front_left":"Повторяется повышенная температура передней левой шины.",
+                            "tyre_surface_front_right":"Повторяется повышенная температура передней правой шины.",
+                            "tyre_surface_rear_left":"Повторяется повышенная температура задней левой шины.",
+                            "tyre_surface_rear_right":"Повторяется повышенная температура задней правой шины.",
+                        }.get(h.signal,"Повторяется признак: "+h.rationale.split(". ")[0].rstrip(".")+"."))
+                if len(signal)>145:
+                    signal="Повторяется отклонение: "+metric_label(h.primary_metric)+"."
+                text=(f"{where}{signal} В конце круга вернись в боксы. "
+                      f"Проверим один шаг настройки «{title}», затем три зачётных круга.")
+        else:
+            return replace(state,advice=None,ai_advice=None)
+    # Stable code per stage/experiment; no per-tick/per-lap re-announcement.
+    # Results carry the actual present setup ID (including a cancelled change).
+    code=f"practice_cycle:{p.tag}:{phase}"
+    if phase=="garage":
+        code+=f":garage:{h.parameter}:{p.probe.after:g}"
+    if len(text)>400:
+        # Remove location qualifier first, never truncate the driver's action.
+        if where and text.startswith(where):
+            text=text[len(where):]
+        if len(text)>400:
+            return replace(state,advice=None,ai_advice=None)
+    advice=LiveSetupAdvice(state.owner,state.setup_id,state.lap or old.lap,p.stage_at,
+        kind,code,h.region_m,tuple(n for n,_,_ in p.source_ranges),text,refs,
+        h.rationale,parameter=h.parameter,phase=h.phase,sector=h.sector,location=location)
+    # Own the task/radio while active; an unrelated old recommendation cannot
+    # race a planned garage edit. The measured progress remains in state/UI.
+    return replace(state,advice=None,ai_advice=advice)
+
+
 def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
     """Translate a chosen experiment into an actual driver task. Do not
     override a model abstention or an older completed comparison."""
+    received_at=now if received_at is None else received_at
+    cycle=_practice_cycle_advice(state,snapshot,scope,profile,now,received_at)
+    if cycle is not None:
+        return cycle
     state=qualified_live_advice(state,snapshot,scope,profile,now,received_at=received_at)
     if state.ai_advice is not None and ":garage:" in state.ai_advice.code:
         return state
@@ -229,7 +366,8 @@ class ProductionLive090:
                     self.setup_worker.offer(live_packet,now,practice_owner(snapshot,self.context.identity.profile_id),
                         rewind_count=getattr(snapshot,"flashback_count",0),
                         timeline_epoch=getattr(snapshot,"setup_timeline_epoch",None),
-                        rewinds=getattr(snapshot,"setup_rewinds",()))
+                        rewinds=getattr(snapshot,"setup_rewinds",()),
+                        confirmed_setup_change=getattr(self.receiver,"last_confirmed_setup_change",False))
                 return accepted
             self.receiver=self.receiver_factory(
                 host=self.host,port=self.port,
@@ -400,7 +538,7 @@ class ProductionLive090:
                 extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
                 state=replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
-                    analysis_disposition="",selected_trial=None,briefing="")
+                    analysis_disposition="",selected_trial=None,briefing="",practice_plan=None)
                 return _garage_debrief(state,snapshot,profile,time.monotonic(),received_at)
         return directed_practice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
 

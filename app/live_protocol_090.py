@@ -215,8 +215,10 @@ class LiveAccumulator090:
         self._last_rewind = None
         self._weekend_context = None
         self._setup_gate = SetupSelection()
+        self.last_confirmed_setup_change = False
 
     def ingest(self, packet, now=None):
+        self.last_confirmed_setup_change = False
         now = time.monotonic() if now is None else float(now)
         if not math.isfinite(now):
             return False
@@ -286,6 +288,7 @@ class LiveAccumulator090:
             incoming = ((own["setup"], meta.get("engine_braking_percent"), meta.get("ballast"))
                         if "setup" in own else None)
             game=struct.unpack_from("<f",packet,15)[0]
+            previous_setup=self._setup_gate.active
             if not self._setup_gate.consider(incoming,now,game):
                 # Preserve RAW data in Replay; do not feed a provisional
                 # setup to the strict LIVE evidence worker or refresh old values.
@@ -294,6 +297,9 @@ class LiveAccumulator090:
                     self.data_at.pop(key,None)
                 self.health.record(now)
                 return False
+            # True only when SetupSelection promoted a verified garage
+            # candidate on a flying lap. Never expose provisional RAW as LIVE.
+            self.last_confirmed_setup_change=(previous_setup is not None and previous_setup!=incoming)
         for key in PACKET_CHANNELS.get(packet_id, ()):
             self.data.pop(key, None)
             self.data_at.pop(key, None)

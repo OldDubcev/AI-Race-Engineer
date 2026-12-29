@@ -253,8 +253,19 @@ def box_invitation(a):
 
 
 def plan_status(state):
+    p=getattr(state,"practice_plan",None)
+    if p is not None:
+        from setup_knowledge import CONTROLS
+        name=CONTROLS[p.hypothesis.parameter].title
+        progress={"baseline":"Контрольный выезд: три зачётных круга без изменений.",
+                  "box":"Вызов в боксы: один проверочный шаг, затем три зачётных круга.",
+                  "trial":"Проверка варианта: собираем сопоставимые зачётные круги.",
+                  "result":"Проверка завершена: "+p.result}[p.stage]
+        return f"Эксперимент · {name}. {progress}"
     if state.effect and state.effect.status=="collecting":
         return "Проверка нового сетапа: три сопоставимых круга."
+    if getattr(state,"practice_results",()):
+        return "Последний эксперимент: "+state.practice_results[-1].text
     if state.analysis_disposition=="pending":
         return "Проверяем инженерные гипотезы; продолжай текущую серию."
     if state.analysis_disposition in ("inspect","insufficient"):

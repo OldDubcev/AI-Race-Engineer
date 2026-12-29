@@ -175,7 +175,7 @@ def _fresh(snapshot,name,elapsed,limit=1.):
     return data.get(name)
 
 
-def _current(candidate,snapshot,profile_id,received_at,now,simulation):
+def _current(candidate,snapshot,profile_id,received_at,now,simulation,*,require_garage=True):
     if (simulation or candidate.profile_id!=profile_id or
             type(received_at) not in (float,int) or type(now) not in (float,int)
             or not math.isfinite(now) or not math.isfinite(received_at)
@@ -201,8 +201,8 @@ def _current(candidate,snapshot,profile_id,received_at,now,simulation):
             or _fresh(snapshot,"setup",elapsed) is None
             or _fresh(snapshot,"setup_metadata",elapsed) is None
             or _fresh(snapshot,"player_team",elapsed,15.) is None
-            or _fresh(snapshot,"speed",elapsed,.5)!=0
-            or _fresh(snapshot,"driver_status",elapsed,.5)!=0):
+            or (require_garage and (_fresh(snapshot,"speed",elapsed,.5)!=0
+                or _fresh(snapshot,"driver_status",elapsed,.5)!=0))):
         return None
     if (view.setup_metadata.get("engine_braking_percent"),view.setup_metadata.get("ballast"))!=candidate.auxiliary_setup:
         return None
@@ -821,3 +821,108 @@ def remember_menu(store,profile_id,scope):
         if pending is not None and os.path.exists(pending):
             try: os.unlink(pending)
             except OSError: pass
+
+
+@dataclass(frozen=True)
+class PracticeProbe:
+    """One deliberate adjacent *test*, not a directional recommendation."""
+    candidate: Candidate
+    before: float
+    after: float
+
+
+def build_practice_probe(laps,h,owner,context):
+    """Pin a candidate to Block A measurements and a known reference grid.
+
+    The direction of a sensitivity experiment is a reproducible test choice,
+    not a prediction. Prefer one increasing step, use decreasing at the
+    upper bound. Actual editability is never inferred from the reference.
+    """
+    from setup_diagnostics import diagnostic_baseline, PracticeHypothesis, practice_hypotheses
+    from types import SimpleNamespace
+    if (not isinstance(h,PracticeHypothesis) or h.status!="experimental"
+            or h.direction is not None or h.parameter not in FIELDS
+            or not diagnostic_baseline(laps) or laps[0].source!="LIVE_RAW"
+            or tuple((l.lap,l.start_sequence,l.end_sequence) for l in laps)!=h.source_ranges
+            or len(owner)!=4 or (laps[0].profile_id,laps[0].session_uid,laps[0].player_index)!=owner[:3]
+            or context.get("packet_format")!=2026 or context.get("game_build")!=REFERENCE_BUILD
+            or context.get("formula")!=13 or context.get("network_game")!=0
+            or context.get("parc_ferme_rules") not in (0,1)):
+        return None
+    # An arbitrary/model-authored question with matching lap IDs is not evidence.
+    if h not in practice_hypotheses(laps):
+        return None
+    first=laps[0]; ctx=first.context; c=first.conditions
+    temps=tuple(v for i in (0,2) for v in (
+        min(l.conditions.temperature_range[i] for l in laps),
+        max(l.conditions.temperature_range[i+1] for l in laps)))
+    if temps[1]-temps[0]>2 or temps[3]-temps[2]>2:
+        return None
+    grid=REFERENCE_TRIAL_GRIDS[h.parameter]
+    value=c.setup_values[FIELDS.index(h.parameter)]
+    if not _valid_grid(grid,h.parameter,value):
+        return None
+    g=SimpleNamespace(minimum=grid[0],maximum=grid[1],step=grid[2])
+    for direction in ("increase","decrease"):
+        pair=_step(value,g,direction)
+        if pair is not None and all(wire_value(h.parameter,v) for v in pair):
+            key=(first.profile_id,c.team_id)+tuple(ctx[i] for i in (0,1,2,3,4,5,6,7,10))
+            candidate=Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)),
+                first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
+                h.parameter,direction,h.rationale,h.tradeoff,("practice-probe",h.signal),
+                h.region_m,owner,ctx[8])
+            return PracticeProbe(candidate,*pair)
+    return None
+
+
+def revalidate_practice_probe(probe,snapshot,*,profile_id,received_at,now,simulation,
+                              source_verified,scope=None,garage=True):
+    """Separate gate: never accepted by prepare()/directional_evidence().
+
+    An explicit manual grid overrides the reference; disagreement stops the
+    experiment, not silently changing its pinned target.
+    """
+    from types import SimpleNamespace
+    if not isinstance(probe,PracticeProbe):
+        return False
+    c=probe.candidate
+    if (not c.live_owner or c.target is not None or c.parameter not in FIELDS
+            or len(c.evidence_codes)!=2 or c.evidence_codes[0]!="practice-probe"
+            or c.direction not in ("increase","decrease") or len(c.source_refs)!=3):
+        return False
+    view=_current(c,snapshot,profile_id,received_at,now,simulation,require_garage=garage)
+    if view is None:
+        return False
+    try:
+        if source_verified(probe) is not True:
+            return False
+    except Exception:
+        return False
+    grid=reference_grid(view,c.parameter)
+    if scope is not None:
+        # The saved context must be verified anew in the garage. On track
+        # accept it only if its owner/context still matches the current view.
+        if not isinstance(scope,MenuScope) or scope.anchor[0]!=c.live_owner:
+            return False
+        entry=capability_for(view,c.parameter,scope.revision,catalog=scope.catalog,scope=scope)
+        if entry is None:
+            return False
+        if garage:
+            anchor=menu_anchor(snapshot,profile_id=profile_id,received_at=received_at,now=now,simulation=simulation)
+            if anchor is None or anchor[:-1]!=scope.anchor:
+                return False
+        grid=(entry.minimum,entry.maximum,entry.step)
+    if not grid or not _valid_grid(grid,c.parameter,view.setup.get(c.parameter)):
+        return False
+    pair=_step(view.setup.get(c.parameter),SimpleNamespace(minimum=grid[0],maximum=grid[1],step=grid[2]),c.direction)
+    return pair==(probe.before,probe.after)
+
+
+def probe_values_match(probe,baseline_values,observed_values):
+    """Actual single decoded change, preserving all other 19 values."""
+    if not isinstance(probe,PracticeProbe) or observed_values is None or len(observed_values)!=20:
+        return False
+    i=FIELDS.index(probe.candidate.parameter)
+    return (abs(baseline_values[i]-probe.before)<=.00002
+            and abs(observed_values[i]-probe.after)<=.00002
+            and all(x==y for j,(x,y) in enumerate(zip(baseline_values,observed_values)) if j!=i))
