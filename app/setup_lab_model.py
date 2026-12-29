@@ -58,6 +58,11 @@ def practice_display(state, *, context_stage=None, simulation=False):
     focus = "Инженер · " + (program.label if program else "Сбор телеметрии")
     progress = (f"Обработано кругов практики: {getattr(state,'practice_completed',state.completed)}. "
                 f"С текущим сетапом: {state.completed}.")
+    profile=getattr(state,"track_profile",None)
+    if profile:
+        kind=("игровые ориентиры сопоставлены по UDP" if profile["source"]=="game_recorded"
+              else "ориентиры FIA · номера только при совпадении локальных замеров")
+        progress+=f"\nТрасса: {profile['circuit']} · {profile['turns']} пов. · {kind}."
     if state.analysis_summary:
         progress += "\n"+state.analysis_summary
     if state.ai_activity:

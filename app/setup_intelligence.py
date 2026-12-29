@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from setup_ab_experiment import (ExperimentContext, ExperimentRecipe, ExperimentResult, evaluate, reference)
-from setup_corner_phases import matched_run
+from setup_corner_phases import matched_run, locate_laps, track_profile
 from setup_diagnostics import diagnose_run, observe_lap
 from setup_knowledge import CONTROLS
 from setup_lab_model import PARAMETERS, format_value
@@ -55,6 +55,8 @@ class IntelligenceReport:
     omitted_stints: int
     observations: tuple[LapObservation, ...] = ()
     regional_stints: tuple[Stint, ...] = ()
+    localized: tuple = ()
+    track: dict | None = None
 
 
 def analyze_recording(laps, *, profile_id, recording_id):
@@ -130,9 +132,45 @@ def analyze_recording(laps, *, profile_id, recording_id):
             regional.append(Stint(len(regional)+1,numbers.get(window[0].setup_id,0),window,diagnosis))
         if len(regional)>=MAX_STINTS:
             break
+    # Local archive report uses the very same scoped location mechanism as LIVE.
+    # Never attach a later session layout to an earlier lap. Limit this extra
+    # report to five distinct repeated observations with actual source laps.
+    layouts={(l.context,l.track_length_m,l.sector_starts_m) for l in laps
+             if l.context is not None and l.track_length_m is not None and l.sector_starts_m is not None}
+    localized=[];passport=None
+    if len(layouts)==1:
+        key,length,sectors=next(iter(layouts))
+        if len(key)==13:
+            ctx=dict(packet_format=key[0],game_build=key[1],circuit_id=key[10],
+                     track_length_m=length,sector_starts_m=sectors)
+            passport=track_profile(ctx,length)
+            source_laps={l.start_sequence:l for l in laps
+                         if (l.context,l.track_length_m,l.sector_starts_m)==(key,length,sectors)}
+            witnesses={}
+            for row in observations:
+                if row.start_sequence not in source_laps:
+                    continue
+                for event in row.symptoms:
+                    if event.sector not in (1,2,3):
+                        continue
+                    k=(event.code,event.bin_index,event.phase,event.sector)
+                    witnesses.setdefault(k,[]).append(row.start_sequence)
+            for (code,bin_index,phase,sector),refs in sorted(witnesses.items(),key=lambda e:(-len(e[1]),e[0][0],e[0][1])):
+                if len(set(refs))<2 or len(localized)>=5:
+                    continue
+                support=[source_laps[r] for r in sorted(set(refs))[-8:]]
+                region=(bin_index*50,(bin_index+1)*50)
+                loc=locate_laps(ctx,length,region,phase,sector,support)
+                if not loc:
+                    continue
+                if any(old_code==code and old_loc.topic==loc.topic for old_code,old_loc,_ in localized):
+                    continue
+                localized.append((code,loc,tuple(l.lap for l in support)))
     return IntelligenceReport(profile_id,recording_id,len(laps),sum(l.eligible for l in laps),
         tuple(Counter(reason for lap in laps for reason in lap.exclusions).most_common()),
-        tuple(stints),max(0,len(groups)-MAX_STINTS),tuple(observations),tuple(regional))
+        tuple(stints),max(0,len(groups)-MAX_STINTS),tuple(observations),tuple(regional),
+        tuple(localized),passport)
+
 
 
 
@@ -222,6 +260,14 @@ def observation_text(report):
                              f"{d.interpretation}")
         lines.append("Локальные симптомы не разрешают команду изменения сетапа или сравнение полного времени кругов.")
     lines.append("Это наблюдения, не доказательство проблемы сетапа. Трафик, ошибки пилота и условия могут влиять на результат.")
+    if report.track:
+        lines.append(f"Трасса: {report.track['circuit']} · {report.track['turns']} пронумерованных поворотов в справочнике.")
+    if report.localized:
+        lines.append("Повторные измерения по участкам (не диагноз сетапа):")
+        for code,loc,laps in report.localized:
+            family=next((k for k in OBSERVATION_LABELS if code==k or code.startswith(k+"_")),None)
+            if family:
+                lines.append(f"• {loc.text} {OBSERVATION_LABELS[family]}; круги "+", ".join(map(str,laps))+".")
     return "\n".join(lines)
 
 

@@ -226,13 +226,13 @@ def engineering_prompt_context(context,hypotheses):
     reviews=engineering_reviews(hypotheses)
     allowed=("stage","focus","observed_run","previous_practice_notes","evidence_quality",
              "measured_laps","setup","build","formula","circuit","assist","track_temp","air_temp",
-             "menu_verified","prior_effect","previous_effect","previous_hypotheses","schema",
+             "menu_verified","track_profile","prior_effect","previous_effect","previous_hypotheses","schema",
              "pace","delta_ms","wear","local_counts","changes")
     programme={k:context[k] for k in allowed if k in context}
     compact=[]
     for h in hypotheses:
         entry={k:h[k] for k in ("id","parameter","direction","directional_allowed","region_m",
-              "phase","sector","corner","observation","primary_metric","guard_metric","tradeoff","proof","ab") if k in h}
+              "phase","sector","corner","corner_name","location_confidence","measured_region","observation","primary_metric","guard_metric","tradeoff","proof","ab") if k in h}
         entry["evidence"]=[]
         for i,e in enumerate(h["evidence"]):
             row={k:e[k] for k in ("lap","distance_m","speed_kph","metrics","traffic") if k in e}

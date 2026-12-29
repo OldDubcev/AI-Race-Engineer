@@ -38,6 +38,7 @@ class CleanMeasurement:
     team_id: int | None = None
     traffic_slots: tuple | None = None
     roster_count: int | None = None
+    sector_starts_m: tuple | None = None
 
 
 def read_clean_measurements(cursor, index, *, recording_id, session_uid,
@@ -129,4 +130,5 @@ def project_owned_packet(packet, *, recording_id, profile_id, session_uid, playe
     return CleanMeasurement(recording_id,profile_id,session_uid,player_index,sequence,kind,
         struct.unpack_from("<I",packet,19)[0],capture_seconds,game_seconds,break_before,
         facts,setup,context_key,length,environment,values.get("player_team"),
-        decode_lap_slots(packet) if kind==2 else None,decode_roster_count(packet) if kind==4 else None)
+        decode_lap_slots(packet) if kind==2 else None,decode_roster_count(packet) if kind==4 else None,
+        context.get('sector_starts_m') if isinstance(context,dict) else None)

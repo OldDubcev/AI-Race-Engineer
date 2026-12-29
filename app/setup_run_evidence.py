@@ -237,6 +237,8 @@ class LapEvidence:
     resources: LapResources | None = None
     source: str = "REPLAY"
     local_traffic_bins: tuple = ()
+    track_length_m: int | None = None
+    sector_starts_m: tuple | None = None
 
     @property
     def eligible(self):
@@ -263,6 +265,7 @@ class RunEvidenceCollector:
         self.cache = {}
         self.context = None
         self.length = None
+        self.sector_starts_m = None
         self.setup_id = None
         self.setup_values = self.environment = self.team_id = self.team_sequence = None
         self.auxiliary_setup = None
@@ -278,6 +281,7 @@ class RunEvidenceCollector:
         self.rotation.reset()
         self.brake_rotation.reset()
         self.context = self.length = self.setup_id = self.current = None
+        self.sector_starts_m = None
         self.setup_values = self.environment = self.team_id = self.team_sequence = None
         self.auxiliary_setup = None
         self.roster = None
@@ -293,7 +297,7 @@ class RunEvidenceCollector:
         self.rotation.reset()
         self.brake_rotation.reset()
         self.current = dict(lap=lap, start=row.sequence, distance=distance,
-                            setup=None, context=self.context, length=self.length,
+                            setup=None, context=self.context, length=self.length, sectors=self.sector_starts_m,
                             weather=None, compound=None, fuel=None, age=None,
                             wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
                             ab_initialized=False, traffic={}, local_traffic={}, resources=ResourceTracker(), initialized=False)
@@ -393,7 +397,7 @@ class RunEvidenceCollector:
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source,tuple(sorted(c["local_traffic"].items()))))
+            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source,tuple(sorted(c["local_traffic"].items())),c["length"],c["sectors"]))
 
     def feed(self, rows):
         for row in rows:
@@ -439,6 +443,12 @@ class RunEvidenceCollector:
                     self._reset()
                     self.cache[1] = (now, facts, row.sequence)
                 self.context, self.length = row.session_context, row.track_length_m
+                sectors=getattr(row,"sector_starts_m",None)
+                # Geometry is a separate observation; do not invalidate lap
+                # timing or setup on a bad split. Contradiction vetoes number.
+                if self.current is not None and self.current["sectors"]!=sectors:
+                    self.current["sectors"]=None
+                self.sector_starts_m=sectors
                 self.environment = row.environment
             if kind == 4:
                 if self.current and self.team_id != row.team_id:

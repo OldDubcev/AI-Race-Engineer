@@ -23,7 +23,7 @@ from weekend_intelligence import practice_program, WeekendMemory, race_resource_
 from live_setup_evaluation import LiveEvaluationTracker, LiveEffect
 from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECONDS, validate_engineering
 from setup_knowledge import CONTROLS
-from setup_corner_phases import TrackLocation, locate, related
+from setup_corner_phases import TrackLocation, locate, related, locate_laps, track_profile
 from weekend_intelligence import start_exit_check, check_exit, local_pace_gap
 from setup_diagnostics import RULES
 from setup_recommendation_gate import (candidate_from_diagnosis, calibration_from_result,
@@ -103,6 +103,7 @@ class LiveSetupStatus:
     selected_trial: LiveSetupAdvice | None = None
     briefing: str = ""
     radio_traffic: str = UNKNOWN
+    track_profile: dict | None = None
 
 
 def practice_owner(snapshot,profile_id):
@@ -285,6 +286,10 @@ class LiveSetupCore:
         if packet[6]==1:
             context=decode_weekend(packet)
             if context is not None:
+                old_sectors=self.context.get("sector_starts_m")
+                new_sectors=context.get("sector_starts_m")
+                layout_changed=(old_sectors is not None and new_sectors is not None and
+                    max(abs(a-b) for a,b in zip(old_sectors,new_sectors))>2)
                 if self.context and any(context.get(k)!=self.context.get(k) for k in
                         ("session_type","session_link","weekend_link","season_link","circuit_id","game_build",
                          "game_mode","rule_set","formula","equal_car","network_game","steering_assist","braking_assist")):
@@ -292,6 +297,12 @@ class LiveSetupCore:
                     self.reset(owner)
                     self.last_game,self.last_at,self.last_frame=game,now,frame
                     self.seq=1
+                elif layout_changed:
+                    # A changed split invalidates old location-dependent
+                    # advice but must not fabricate a new setup version.
+                    self.advice=None; self.options=(); self.trial_options=()
+                    self.analysis_context=None; self.driver_check=None
+                    self.evaluation=LiveEvaluationTracker(); self.calibrations=()
                 self.context=context
                 if self.collector.team_id is None:
                     self.memory_ready=False
@@ -860,7 +871,8 @@ class LiveSetupCore:
         from setup_telemetry import FIELDS
         values=dict(zip(FIELDS,c.setup_values)) if c is not None and l.setup_id==self.setup_id else None
         return dict(setup=values,build=self.context.get("game_build"),formula=self.context.get("formula"),
-                    circuit=self.context.get("circuit_id"),assist=[self.context.get("steering_assist"),
+                    circuit=self.context.get("circuit_id"),track_profile=track_profile(self.context,self.collector.length),
+                    assist=[self.context.get("steering_assist"),
                     self.context.get("braking_assist")],track_temp=c.environment[0] if c else None,
                     air_temp=c.environment[1] if c else None,menu_verified=False,
                     schema="analysis-context-v1",setup_identity=(self.setup_id if values is not None else None),
@@ -871,27 +883,7 @@ class LiveSetupCore:
                       for n in self.memory.notes[-4:] if n.setup_id==self.setup_id])
 
     def _location(self,region,phase=None,sector=None):
-        length=self.collector.length
-        from setup_diagnostics import data_for
-        from setup_corner_phases import _turn,_valid
-        sectors=set()
-        bend=[]
-        for lap in self.collector.laps[-3:]:
-            signs=set()
-            for sample in lap.samples:
-                if type(sample.distance_m) in (int,float) and region[0]<=sample.distance_m<region[1]:
-                    if sector is None:
-                        v=data_for(sample,lap)[0].get("sector")
-                        if v in (0,1,2):
-                            sectors.add(int(v)+1)
-                    if _valid(sample,lap) and _turn(sample):
-                        signs.add(1 if sample.steer>0 else -1)
-            if len(signs)==1:
-                bend.append(next(iter(signs)))
-        if sector is None:
-            sector=next(iter(sectors)) if len(sectors)==1 else None
-        direction=("правый" if bend[0]>0 else "левый") if len(bend)>=2 and len(set(bend))==1 else None
-        return locate(self.context,length,region,phase,sector,direction)
+        return locate_laps(self.context,self.collector.length,region,phase,sector,self.collector.laps[-3:])
 
     def _where(self,region,phase=None,sector=None):
         loc=self._location(region,phase,sector)
@@ -1031,7 +1023,8 @@ class LiveSetupCore:
             self.options if self.advice and self.options and self.options[0]==self.advice else (),
             self._quality_summary(), measured_laps=self.measured_laps,
             practice_completed=max(0,len(self.lap_marks)-1),trial_options=self.trial_options,
-            analysis_context=self.analysis_context,briefing=self.briefing,radio_traffic=self.radio_traffic)
+            analysis_context=self.analysis_context,briefing=self.briefing,radio_traffic=self.radio_traffic,
+            track_profile=track_profile(self.context,self.collector.length))
 
 
 def independent_practice_advice(advice):
@@ -1097,8 +1090,15 @@ def _analysis_options(state):
             directional_allowed=bool(direct),region_m=a.region_m,phase=a.phase,sector=a.sector,
             observation=a.detail[:220],evidence=evidence[:3],alternatives=alts,
             test_id=test_id,test_ids=(test_id,*checks) if direct else checks)
-        if a.location and a.location.corner:
-            h["corner"]=a.location.corner
+        if a.location:
+            h["phase"]=a.location.phase or h["phase"]
+            h["sector"]=a.location.sector or h["sector"]
+            if a.location.corner:
+                h["corner"]=a.location.corner
+                h["corner_name"]=a.location.name
+                h["location_confidence"]=a.location.confidence
+            if a.location.measured:
+                h["measured_region"]=dict(a.location.measured)
         if a.parameter in RULES:
             rule=RULES[a.parameter]
             h.update(primary_metric=rule.metric,guard_metric=rule.guard,tradeoff=CONTROLS[a.parameter].tradeoff[:160])
@@ -1150,7 +1150,7 @@ def decision_for(state):
         # rolling pace/fuel report to advance without reusing changed facts.
         import hashlib,json
         material={k:context.get(k) for k in ("stage","focus","build","formula","circuit",
-                    "setup","assist","track_temp","air_temp","prior_effect","previous_effect",
+                    "setup","assist","track_temp","air_temp","track_profile","prior_effect","previous_effect",
                     "analysis_hypotheses")}
         signature+=(hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False,
                                    allow_nan=False).encode("utf-8")).hexdigest(),)
@@ -1208,8 +1208,9 @@ def _deep_advice(state,selection,decision):
     where=loc.text+" " if loc else ""
     reason=(f"Причина пока не подтверждена. Проверим: {alternative}. " if result.status=="insufficient"
             else f"Исключим альтернативную причину: {alternative}. ")
-    if selected.code==state.advice.code and (action in state.advice.text or result.test_id=="compare_pace"):
-        return state  # do not repeat the already delivered driving instruction
+    if selected.code==state.advice.code and (action in state.advice.text or result.test_id=="compare_pace"
+            or (selected.code.endswith(":local_pace") and result.test_id=="repeat_conditions")):
+        return state  # preserve the AI judgement without repeating the factual driving check
     text=where+reason+action
     if selected.code!=state.advice.code and selected.kind not in ("test","result") and len(selected.text)+len(reason)+len(action)<=400:
         text=selected.text+" "+reason+action
