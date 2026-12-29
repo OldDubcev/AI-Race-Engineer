@@ -40,6 +40,20 @@ class Rotation095Tests(unittest.TestCase):
                 self.assertAlmostEqual(event.duration_s,.12)
                 self.assertTrue(event.source_sequences)
 
+    def test_high_rate_absolute_relative_braking_with_abs_and_surface_guard(self):
+        from setup_wheel_rotation import BrakeRotationDetector
+        raw=[replace(f,steer=.02,brake=0. if i<2 or i==6 else .8) for i,f in enumerate(frames())]
+        def run(abs_enabled=0,surface=(0,0,0,0),forces=(100.,)*4,rows=raw):
+            detector=BrakeRotationDetector()
+            return tuple(e for f in rows for e in detector.feed(f,abs_enabled=abs_enabled,
+                surface=surface,forces=forces,status_sequence=f.sequence-1,motion_sequence=f.sequence))
+        event,=run()
+        self.assertEqual((event.code,event.wheel),("brake_axle_drop","fl"))
+        self.assertEqual(run(abs_enabled=1),())
+        self.assertEqual(run(surface=(0,0,1,0)),())
+        self.assertEqual(run(forces=(100.,100.,0.,100.)),())
+        self.assertEqual(run(rows=raw[:-1]),())
+
     def test_normal_baseline_before_brake_and_recovery_after_release(self):
         raw=frames("brake")
         raw=[replace(f,brake=0.) if i<2 or i==len(raw)-1 else f for i,f in enumerate(raw)]

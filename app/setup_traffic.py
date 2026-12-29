@@ -90,3 +90,39 @@ def event_state(bins, index, *, radius=1):
     states=bins if isinstance(bins,dict) else dict(bins)
     relevant=[states.get(i,UNKNOWN) for i in range(index-radius,index+radius+1)]
     return max(relevant,key=PRIORITY.__getitem__)
+
+
+def local_proximity(slots,player,length,roster_count,now,previous,*,strict):
+    """Directional local *observation* context, not a strict A/B waiver.
+
+    A following car 100–250 m back which is not closing quickly cannot by
+    proximity alone establish interference. Unknown chronology, passing/side
+    by side, ahead, or closing rapidly stay uncertain/near. Whole-lap strict
+    classification remains unchanged.
+    """
+    if strict!=NEAR or previous is None:
+        return strict
+    old_time,old=previous
+    if (not isinstance(old,tuple) or len(old)!=24 or not 0<now-old_time<=.5
+            or not isinstance(slots,tuple) or len(slots)!=24
+            or type(roster_count) is not int):
+        return NEAR
+    occupied=0
+    for i,(d,pos,pit,driver,result) in enumerate(slots):
+        if result in (0,1) and pos==0 and driver==0 and pit==0:
+            continue
+        occupied+=1
+        if i==player or driver==0 and result in (1,2):
+            continue
+        if (result!=2 or pit!=0 or driver not in (1,4) or not math.isfinite(d)
+                or not -100<=d<=length+100):
+            return NEAR
+        delta=(d-slots[player][0]+length/2)%length-length/2
+        if abs(delta)>NEAR_METRES:
+            continue
+        if delta>=-100 or old[i][2:]!=slots[i][2:] or old[player][2:]!=slots[player][2:]:
+            return NEAR
+        before=(old[i][0]-old[player][0]+length/2)%length-length/2
+        if not math.isfinite(before) or before>=-100 or (delta-before)/(now-old_time)>5:
+            return NEAR
+    return CLEAR if occupied==roster_count else NEAR

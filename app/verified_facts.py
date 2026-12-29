@@ -7,6 +7,7 @@ An absent, stale or malformed field is unknown, never guessed.
 from dataclasses import dataclass
 import math
 from dynamics_telemetry import UNITS as DYNAMICS_UNITS
+from dynamics_telemetry import SETUP_SIGNAL_UNITS
 
 
 # Deliberately small verified scalar subset; expand only against decoded tests.
@@ -41,6 +42,7 @@ SCALAR_UNITS = {
 }
 
 SCALAR_UNITS.update(DYNAMICS_UNITS)
+SCALAR_UNITS.update(SETUP_SIGNAL_UNITS)
 # Existing decoder's four-wheel arrays, RL/RR/FL/FR; no synthesized values.
 WHEEL_FACTS = {f"tyre_{kind}_{wheel}": (source, index, unit)
                for kind, source, unit in (("surface_temp","surface","C"),

@@ -639,3 +639,8 @@ playback and confirmation; IPC tests use real child transport with a fake
 speaker, and the Windows frozen candidate synthesizes a representative
 analytical message using pinned Ruslan. These are not physical audio or
 GPU QA. Raw telemetry is never added to GitHub.
+
+
+## Блок B — состояние реализации (29.12.2026)
+
+В ветке разработки реализованы расширенные измерения 2026 UDP, фазовые инженерные правила, региональный A/B по всем 20 параметрам, структурированный Qwen3-анализ и версия каталога меню. Это проверяемая реализация механизмов, **не физическая квалификация 20/20 и не релиз**. [Отчёт и незакрытые ворота](ARE_095_BLOCK_B_IMPLEMENTATION.md). До реального QA нельзя утверждать, что все числовые советы и голос на целевой системе подтверждены.

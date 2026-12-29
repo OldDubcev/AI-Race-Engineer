@@ -32,6 +32,7 @@ class LiveEffect:
     local_counts: tuple=()
     reason: str=""
     source_ranges: tuple=()
+    parameter_effect: object=None
 
     @property
     def summary(self):
@@ -53,6 +54,13 @@ class LiveEffect:
         if self.local_counts:
             a,b=self.local_counts
             items.append(f"Сброс газа в проверенной зоне: {a}/{LAPS} → {b}/{LAPS} кругов")
+        if self.parameter_effect is not None:
+            from setup_knowledge import CONTROLS
+            m=self.parameter_effect
+            label={"better":"локальный показатель улучшился","worse":"локальный показатель ухудшился",
+                   "mixed":"улучшение с компромиссом","guard_worse":"сопутствующий показатель ухудшился",
+                   "inconclusive":"разница в пределах разброса"}[m.status]
+            items.append(f"{CONTROLS[m.parameter].title}: {label} ({m.region_m[0]}–{m.region_m[1]} м)")
         if self.pace_status is None:
             items.append("Темп всей дистанции не сопоставлен")
         return "Сравнение серий: "+" · ".join(items)+". Не доказательство причинности."
@@ -64,6 +72,40 @@ class LiveEffect:
         if self.status!="observed":
             return None
         from engineer_conversation import radio_seconds
+        if self.parameter_effect is not None:
+            from setup_knowledge import CONTROLS
+            m=self.parameter_effect
+            name=CONTROLS[m.parameter].title.lower()
+            where=f"На участке {m.region_m[0]}–{m.region_m[1]} метров "
+            labels={"steering_demand":"реакция машины на руль","rear_yaw":"стабильность кузова",
+                "rear_rotation":"согласованность вращения колёс","braking_distance":"замедление при торможении",
+                "brake_imbalance":"баланс вращения осей","front_contact":"показатель боковой нагрузки передней оси",
+                "rear_contact":"показатель боковой нагрузки задней оси",
+                "front_travel":"стабильность хода передней подвески","rear_travel":"стабильность хода задней подвески",
+                "front_height_loss":"стабильность передней высоты","rear_height_loss":"стабильность задней высоты",
+                "front_load_loss":"стабильность нагрузки передней оси","rear_load_loss":"стабильность нагрузки задней оси"}
+            for w,label in zip(("rl","rr","fl","fr"),("задней левой","задней правой","передней левой","передней правой")):
+                labels["contact_"+w]="показатель боковой нагрузки "+label+" шины"
+                labels["thermal_"+w]="стабильность температуры "+label+" шины"
+            primary=labels.get(m.metric,"основной показатель")
+            guard=labels.get(m.guard_metric,"сопутствующий показатель")
+            message={"better":f"{primary} — улучшение",
+                "worse":f"{primary} — ухудшение",
+                "mixed":f"{primary} — улучшение, но {guard} — ухудшение",
+                "guard_worse":f"{guard} — ухудшение",
+                "inconclusive":"разница пока в пределах разброса"}[m.status]
+            text=where+message+f". Проверяли {name}."
+            if self.wear_status in ("worse","mixed"):
+                text+=" Износ некоторых шин вырос."
+            if self.pace_status=="observed_slower":
+                text+=" Сопоставимый темп стал хуже."
+            if m.followup_direction and m.status=="worse" and self.pace_status!="observed_faster":
+                text+=" Если настройка доступна в гараже, попробуй вернуться к прежнему значению и повторить серию."
+            elif m.status=="better" and self.wear_status not in ("worse","mixed") and self.pace_status!="observed_slower":
+                text+=" Пока оставим для проверки следующей серии, причинность ещё не доказана."
+            else:
+                text+=" Окончательный эффект не установлен."
+            return text
         if self.pace_status in ("observed_faster","observed_slower"):
             direction="быстрее" if self.pace_status=="observed_faster" else "медленнее"
             text=f"На новом сетапе сопоставимые круги {direction} примерно на {radio_seconds(abs(self.delta_ms)/1000,accusative=True)}."
@@ -204,14 +246,19 @@ def evaluate_live(baseline,variant,*,setup_id,change_sequence,region=()):
     # Directional traction follow-up only for the single recommended change.
     targeted=len(changes)==1 and changes[0][0]=="on_throttle_diff" and changes[0][2]<changes[0][1]
     local=_local_effect(a,b,region) if targeted else ()
+    parameter_effect=None
+    if len(changes)==1 and _paired_conditions(a,b,regional=True):
+        from setup_diagnostics import compare_parameter
+        parameter_effect=compare_parameter(a,b,changes[0][0],region)
+    # Multiple edits never produce a parameter-specific effect.
     if all(l.eligible for l in a+b) and _paired_conditions(a,b):
         _,mid,_,_,_,pace=observed_pace(a,b)
         _,_,wear=observed_wear(a,b)
         return LiveEffect(status="observed",changes=changes,pace_status=pace,delta_ms=mid,
                           wear_status=wear,baseline_fuel_kg=_fuel(a),variant_fuel_kg=_fuel(b),
-                          local_counts=local,**common)
-    if local:
-        return LiveEffect(status="observed",changes=changes,local_counts=local,**common)
+                          local_counts=local,parameter_effect=parameter_effect,**common)
+    if local or parameter_effect is not None:
+        return LiveEffect(status="observed",changes=changes,local_counts=local,parameter_effect=parameter_effect,**common)
     return reject("Трафик, топливо, состояние шин или условия трассы различаются.")
 
 

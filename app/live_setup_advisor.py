@@ -21,9 +21,11 @@ from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
 from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
 from live_setup_evaluation import LiveEvaluationTracker, LiveEffect
-from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks
+from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECONDS, validate_engineering
+from setup_knowledge import CONTROLS
+from setup_diagnostics import RULES
 
-PACKETS=frozenset((0,1,2,4,5,6,7,10,13))
+PACKETS=frozenset((0,1,2,4,5,6,7,10,13,16))
 MAX_PENDING=4096
 KEEP_LAPS=8
 MAX_SETUP_MARKS=4096  # compact timeline, independent of the bounded evidence window
@@ -48,6 +50,12 @@ class LiveSetupAdvice:
     evidence: tuple
     detail: str = ""
     measured_events: tuple = ()
+    parameter: str | None = None
+    direction: str | None = None
+    alternatives: tuple = ()
+    phase: str | None = None
+    sector: int | None = None
+    proof: tuple = ()
 
     @property
     def key(self):
@@ -76,6 +84,8 @@ class LiveSetupStatus:
     measured_laps: tuple = ()
     ai_advice: LiveSetupAdvice | None = None
     practice_completed: int = 0
+    trial_options: tuple = ()
+    analysis_context: dict | None = None
 
 
 def practice_owner(snapshot,profile_id):
@@ -120,6 +130,8 @@ class LiveSetupCore:
         self.advice=None
         self.options=()
         self.measured_laps=()
+        self.trial_options=()
+        self.analysis_context=None
         self.last_quality_text=None
         self.progress_seen={}
         self.lap=None
@@ -192,6 +204,8 @@ class LiveSetupCore:
         self.advice=None
         self.options=()
         self.measured_laps=()
+        self.trial_options=()
+        self.analysis_context=None
         self.last_quality_text=None
 
     def ingest(self,packet,now,owner):
@@ -252,15 +266,27 @@ class LiveSetupCore:
                 self.evaluation=LiveEvaluationTracker()
                 self.advice=None
                 self.options=()
+                self.trial_options=()
             if observed!=self.setup_id or aux!=self.setup_aux:
                 if observed!=self.setup_id and aux==self.setup_aux:
+                    hint=self.advice
+                    previous_values=self.collector.setup_values
+                    if previous_values is not None and row.setup is not None:
+                        from setup_telemetry import FIELDS
+                        edits=[(k,x,y) for k,x,y in zip(FIELDS,previous_values,row.setup.values) if x!=y]
+                        if len(edits)==1:
+                            k,x,y=edits[0]
+                            hint=next((a for a in self.trial_options if a.parameter==k and
+                                a.direction==("increase" if y>x else "decrease")),hint)
                     self.evaluation.change(self.setup_id,observed,self.collector.laps,
-                                           self.lap,self.seq,now,self.advice)
+                                           self.lap,self.seq,now,hint)
                 self.setup_id=observed
                 self.advice=None
                 self.options=()
                 self.completed=0
                 self.measured_laps=()
+                self.trial_options=()
+                self.analysis_context=None
                 self.program=practice_program(self.context)
                 self.setup_marks.append((self.seq,game,observed,aux))
                 del self.setup_marks[:-MAX_SETUP_MARKS]
@@ -291,10 +317,13 @@ class LiveSetupCore:
                  or self.lap is None or self.lap>self.advice.lap+PLAN_LAPS+1):
             self.advice=None
             self.options=()
+            self.trial_options=()
 
     def _completed_lap(self,now):
         lap=self.collector.laps[-1]
         self.measured_laps=self._measured_laps()
+        self.analysis_context=self._analysis_context()
+        self.trial_options=()
         if (self.setup_id is not None and lap.setup_id==self.setup_id
                 and not SETUP_UNCERTAIN.intersection(lap.exclusions)):
             self.completed+=1
@@ -321,7 +350,14 @@ class LiveSetupCore:
                 ("live_setup_effect",outcome.status)+tuple(
                     f"lap:{n}@{a}-{b}" for n,a,b in outcome.source_ranges))
             self.options=()
-            if outcome.status=="observed" and outcome.pace_status in ("observed_faster","observed_slower"):
+            if outcome.parameter_effect is not None:
+                m=outcome.parameter_effect
+                self.advice=replace(self.advice,region_m=m.region_m,parameter=m.parameter,
+                    detail=f"{m.metric}: {m.status}; guard {m.guard_metric}.",
+                    measured_events=tuple((o.lap,round(o.distance_m,1),0,
+                         tuple((k,round(v,5)) for k,v in o.metrics[:3]),CLEAR)
+                         for o in m.baseline_inputs+m.variant_inputs))
+            if outcome.status=="observed" and (outcome.parameter_effect is not None or outcome.pace_status in ("observed_faster","observed_slower")):
                 self.options=(self.advice,)
             return
         if not complete_window or self.program is None:
@@ -348,11 +384,21 @@ class LiveSetupCore:
             if not any(d.code==self.advice.code and d.corroboration for d in report.diagnoses):
                 self.advice=None
         ordered=sorted(report.diagnoses,key=self.program.diagnosis_order)
+        self.trial_options=tuple(a for d in ordered if d.engineering_trial
+            if (a:=self._engineering_advice(d,window,now,trial=True)) is not None)[:4]
         strong=next((d for d in ordered if d.corroboration),None)
         if strong is not None:
             # Never ask a language model to decide whether an intervention is justified.
             self.advice=self._diagnostic_advice(strong,window,now,strong=True)
             self.options=()
+            # Preserve the independently verified traction invitation; deep
+            # analysis can review competing hypotheses when richer data exists.
+            if self.analysis_context:
+                h=strong.possible_tests[0]
+                enriched=replace(self.advice,parameter=h.parameter,direction=h.direction,
+                    alternatives=strong.alternatives,phase="turn_exit",
+                    proof=("rear_rotation_and_lift",))
+                self.trial_options=(enriched,)+self.trial_options[:3]
             return
 
         if self.advice and self.advice.kind=="test":
@@ -369,7 +415,8 @@ class LiveSetupCore:
                     f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in clean),
                     "Repeated measured axle wear-rate imbalance on this stint."))
         for d in ordered[:4]:
-            advice=self._diagnostic_advice(d,window,now)
+            advice=(self._engineering_advice(d,window,now,trial=False) if d.engineering_trial
+                    else self._diagnostic_advice(d,window,now))
             if advice is not None:
                 choices.append(advice)
         novel=[]
@@ -493,14 +540,20 @@ class LiveSetupCore:
             if self.progress_seen.get(key,(None,None))[0]==clear:
                 continue
             observation,check=descriptions[code]
-            text=f"На отметке {region[0]} метров от линии старта {observation}."
+            phases={e.phase for e in events if e.phase}
+            sectors={e.sector for e in events if e.sector}
+            text=self._where(region,next(iter(phases)) if len(phases)==1 else None,
+                             next(iter(sectors)) if len(sectors)==1 else None)+" "+observation.capitalize()+"."
             if code=="exit_throttle_lift":
                 drops=[dict(e.metrics).get("throttle_drop") for e in events]
                 if all(v is not None for v in drops):
                     text+=f" Снижение газа примерно на {round(median(drops)*100)} процентных пунктов."
             text+=" Причина пока не установлена."
             if not clear:
-                text+=" Трафик не исключён, повтори на свободной трассе."
+                if all(e.local_traffic_state==CLEAR for e in events):
+                    text+=" Близкая машина позади не доказывает помеху. "+check
+                else:
+                    text+=" Трафик не исключён, повтори на свободной трассе."
             else:
                 text+=" "+check
             measured=tuple((e.lap,round(e.distance_m,1),round(e.speed_kph,1),
@@ -599,6 +652,70 @@ class LiveSetupCore:
         # The factual report remains immediately available during inference.
         self.options=tuple(a for a,_,_ in novel[:6]) if self.advice.code.rsplit(":",1)[-1]!="quality" else ()
 
+    def _analysis_context(self):
+        """Anonymous bounded game context, emitted only with real spatial
+        evidence. Old/missing channels fall back to simple factual radio."""
+        laps=self.collector.laps[-3:]
+        if not laps:
+            return None
+        coords=set()
+        for l in laps:
+            for s in l.samples[:20]:
+                for block in s.sensor_blocks:
+                    if block.packet==0:
+                        v=dict(block.values)
+                        if "world_x" in v and "world_z" in v:
+                            coords.add((round(v["world_x"],1),round(v["world_z"],1)))
+        if len(coords)<2:
+            return None
+        l=laps[-1]
+        c=l.conditions
+        from setup_telemetry import FIELDS
+        values=dict(zip(FIELDS,c.setup_values)) if c is not None and l.setup_id==self.setup_id else None
+        return dict(setup=values,build=self.context.get("game_build"),formula=self.context.get("formula"),
+                    circuit=self.context.get("circuit_id"),assist=[self.context.get("steering_assist"),
+                    self.context.get("braking_assist")],track_temp=c.environment[0] if c else None,
+                    air_temp=c.environment[1] if c else None,menu_verified=False,
+                    schema="analysis-context-v1",setup_identity=(self.setup_id if values is not None else None),
+                    prior_effect=(dict(status=self.evaluation.effect.status,
+                        changes=self.evaluation.effect.changes,pace=self.evaluation.effect.pace_status,
+                        wear=self.evaluation.effect.wear_status) if self.evaluation.effect else None),
+                    previous_hypotheses=[dict(code=n.code,region=n.region_m,support=n.support)
+                      for n in self.memory.notes[-4:] if n.setup_id==self.setup_id])
+
+    @staticmethod
+    def _where(region,phase=None,sector=None):
+        words={"approach_braking":"торможение","turn_entry":"вход в поворот",
+               "cornering":"дуга поворота","turn_exit":"выход из поворота",
+               "exit_acceleration":"разгон на выходе"}
+        return (f"Сектор {sector}, " if sector else "")+f"участок {region[0]}–{region[1]} метров"+(
+            ", "+words[phase] if phase in words else "")+"."
+
+    def _engineering_advice(self,d,window,now,*,trial):
+        t=d.engineering_trial
+        rule=RULES[t.parameter]
+        title=CONTROLS[t.parameter].title.lower()
+        action={"front_wing":"увеличить","rear_wing":"увеличить",
+                "front_suspension":"смягчить","rear_suspension":"смягчить",
+                "front_anti_roll_bar":"смягчить","rear_anti_roll_bar":"смягчить"}.get(
+                    t.parameter,"увеличить" if t.direction=="increase" else "уменьшить")
+        where=self._where(t.region_m,t.phase,t.sector)
+        # Test text is a conditional invitation: physical editability and
+        # numeric grid are not implied by UDP. No automatic game write.
+        text=where+" "+t.rationale
+        if trial:
+            text+=f" В гараже, если разрешено, попробуем {action} {title}. Проверим тот же участок."
+        else:
+            text+=" Повтори траекторию и темп на этом участке, проверим причину."
+        support=tuple(o.lap for o in t.observations)
+        refs=("live_raw_setup",d.code,t.code,f"region:{t.region_m[0]}-{t.region_m[1]}m")+tuple(
+            f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
+        measured=tuple((o.lap,round(o.distance_m,1),round(dict(o.metrics)["speed_kph"],1),
+                        tuple((k,round(v,5)) for k,v in o.metrics),CLEAR) for o in t.observations)
+        return LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,
+            "test" if trial else "observation",d.code,t.region_m,support,text,refs,t.rationale,
+            measured,t.parameter,t.direction if trial else None,t.alternatives,t.phase,t.sector,(t.code,rule.metric,rule.guard))
+
     def _diagnostic_advice(self,d,window,now,*,strong=False):
         if strong:
             kind="test"
@@ -642,7 +759,11 @@ class LiveSetupCore:
                 return None
         support=tuple(sorted({e.lap for e in d.evidence}))
         region=(50*d.first_bin,50*(max((d.last_bin,*(e.bin_index for e in d.corroboration)))+1))
-        text=f"Участок {region[0]}–{region[1]} метров от линии старта. "+text
+        phases={e.phase for e in d.evidence if e.phase}
+        sectors={e.sector for e in d.evidence if e.sector}
+        phase=next(iter(phases)) if len(phases)==1 else None
+        sector=next(iter(sectors)) if len(sectors)==1 else None
+        text=self._where(region,phase,sector)+" "+text
         refs=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
             f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
         if d.corroboration:
@@ -655,9 +776,9 @@ class LiveSetupCore:
             self.memory.remember(self.owner[1],self.context,self.setup_id,d.code,region,support)
         measured=tuple((e.lap,round(e.distance_m,1),round(e.speed_kph,1),
                         tuple((k,round(v,3)) for k,v in e.metrics if math.isfinite(v)),e.traffic_state)
-                       for e in d.evidence[:6])
+                       for e in (d.evidence+d.corroboration)[:6])
         return LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,kind,d.code,region,support,text,refs,
-                               d.interpretation,measured)
+                               d.interpretation,measured,alternatives=d.alternatives,phase=phase,sector=sector)
 
     def state(self):
         if self.owner is None or self.last_at is None:
@@ -668,7 +789,8 @@ class LiveSetupCore:
             self.context.get("session_link"),self.evaluation.effect,self.setup_aux,
             self.options if self.advice and self.options and self.options[0]==self.advice else (),
             self._quality_summary(), measured_laps=self.measured_laps,
-            practice_completed=max(0,len(self.lap_marks)-1))
+            practice_completed=max(0,len(self.lap_marks)-1),trial_options=self.trial_options,
+            analysis_context=self.analysis_context)
 
 
 def independent_practice_advice(advice):
@@ -678,10 +800,68 @@ def independent_practice_advice(advice):
             and advice.evidence[1]!="setup_pace")
 
 
+def _analysis_options(state):
+    """Build a bounded, owner-local set of trial/inspection options. No raw
+    identity, packet stream or ready-made radio text is sent in deep requests."""
+    candidates=[]
+    if not state.analysis_context:
+        return ()
+    # Qualified engineering trials first; observations remain real competing
+    # explanations. Don't pass both duplicate forms of the same hypothesis.
+    for a in (*state.trial_options,*state.options):
+        if a.owner!=state.owner or a.setup_id!=state.setup_id or any(
+                p.code==a.code and p.region_m==a.region_m for p,_ in candidates):
+            continue
+        if a.kind not in ("test","observation","result"):
+            continue
+        i=len(candidates)
+        ident=f"H{i}"
+        evidence=[]
+        for event in a.measured_events[:6]:
+            lap,distance,speed,metrics,traffic=event
+            if not metrics:
+                continue
+            # Only a bounded subset of actual metrics. Source references stay
+            # in the locally retained advice and validator; IDs link the reply.
+            important=tuple(metrics[:14])
+            evidence.append(dict(id=f"{ident}E{len(evidence)}",lap=lap,
+                distance_m=distance,speed_kph=speed,metrics=important,traffic=traffic))
+        if len(evidence)<2:
+            for lap in state.measured_laps:
+                if lap["lap"] not in a.support:
+                    continue
+                fields={k:lap.get(k) for k in ("lap_time_ms","fuel_used_kg","wear_delta_pp",
+                        "coverage","exclusions","compound","weather","tyre_age") if lap.get(k) is not None}
+                if not fields:
+                    continue
+                evidence.append(dict(id=f"{ident}E{len(evidence)}",lap=lap["lap"],metrics=fields))
+        if len(evidence)<2:
+            continue
+        direct=(a.kind=="test" and a.parameter in RULES and a.direction in ("increase","decrease")
+                and a.proof and len({e["lap"] for e in evidence})>=3)
+        alternatives=a.alternatives or ("другой ввод пилота или траектория","условия трассы и качество данных")
+        alts=[dict(id=f"{ident}A{j}",text=word) for j,word in enumerate(alternatives[:3])]
+        checks=permitted_checks(a.code)
+        checks=tuple(k for k in checks if k!="none") or ("repeat_conditions",)
+        test_id=f"{ident}T" if direct else checks[0]
+        h=dict(id=ident,parameter=a.parameter,direction=a.direction if direct else None,
+            directional_allowed=bool(direct),region_m=a.region_m,phase=a.phase,sector=a.sector,
+            observation=a.detail[:180],evidence=evidence[:6],alternatives=alts,
+            test_id=test_id,test_ids=(test_id,*checks) if direct else checks)
+        if a.parameter in RULES:
+            rule=RULES[a.parameter]
+            h.update(primary_metric=rule.metric,guard_metric=rule.guard,tradeoff=CONTROLS[a.parameter].tradeoff[:160])
+        candidates.append((a,h))
+        if len(candidates)>=3:
+            break
+    return tuple(candidates)
+
+
 def decision_for(state):
-    if (state is None or state.program is None or state.advice is None
-            or not 1<=len(state.options)<=6 or state.options[0]!=state.advice
-            or state.advice.kind=="test"):
+    if state is None or state.program is None or state.advice is None:
+        return None
+    deep=_analysis_options(state)
+    if not deep and (not 1<=len(state.options)<=6 or state.options[0]!=state.advice or state.advice.kind=="test"):
         return None
     # These structures are internal, not user- or model-authored.
     if any(a.owner!=state.owner or a.setup_id!=state.setup_id or a.kind!=state.advice.kind
@@ -691,15 +871,73 @@ def decision_for(state):
                  observed_run=state.program.observed_run,previous_practice_notes=len(state.previous_notes),
                  evidence_quality=state.analysis_summary,
                  measured_laps=state.measured_laps)
-    if state.advice.kind=="result" and state.effect:
+    if state.effect:
         e=state.effect
         context.update(pace=e.pace_status,delta_ms=e.delta_ms,wear=e.wear_status,
                        local_counts=e.local_counts,changes=len(e.changes))
+        if e.parameter_effect is not None:
+            m=e.parameter_effect
+            context["previous_effect"]=dict(parameter=m.parameter,status=m.status,metric=m.metric,
+                baseline=m.baseline,variant=m.variant,guard=m.guard_metric,
+                guard_baseline=m.guard_baseline,guard_variant=m.guard_variant)
+    options=state.options or (state.advice,)
     choices=tuple(dict(index=i,code=a.code,repeat_laps=len(a.support),region_m=a.region_m,
                        observation=a.detail,measured_events=a.measured_events,
-                       radio=a.text) for i,a in enumerate(state.options))
+                       radio=a.text) for i,a in enumerate(options))
     a=state.advice
-    return Decision((a.owner,a.setup_id,a.lap,a.created_at,a.kind),context,choices)
+    if deep:
+        context.update(state.analysis_context)
+        context["analysis_hypotheses"]=tuple(h for _,h in deep)
+    signature=tuple((x.code,x.region_m,x.support) for x,_ in deep)
+    token=(a.owner,a.setup_id,a.lap,signature,a.created_at,a.kind) if deep else (
+        a.owner,a.setup_id,a.lap,a.created_at,a.kind)
+    return Decision(token,context,choices)
+
+
+def _fallback_trial(state):
+    if not state.trial_options or state.advice.kind in ("result","test"):
+        return state
+    selected=state.trial_options[0]
+    if selected.owner!=state.owner or selected.setup_id!=state.setup_id:
+        return state
+    return replace(state,ai_advice=replace(selected,evidence=selected.evidence+("deterministic_trial",)))
+
+
+def _deep_advice(state,selection,decision):
+    deep=_analysis_options(state)
+    result=getattr(selection,"analysis",None)
+    if result is None:
+        return state
+    try:
+        result=validate_engineering(result,tuple(h for _,h in deep))
+    except (ValueError,TypeError):
+        return state
+    selected,h=next((a,h) for a,h in deep if h["id"]==result.hypothesis_id)
+    if result.status=="insufficient":
+        return state
+    if result.status=="directional_trial":
+        if selected.key==state.advice.key:
+            return state  # already stated as a verified trial, not repeated
+        extra=selected
+    else:
+        action=CHECK_TEXT.get(result.test_id)
+        if not action:
+            action=CHECK_TEXT["repeat_conditions"]
+        # Initial/rolling pace report already gives a driving task.
+        # A paraphrased instruction in the same window adds no information.
+        if (action in state.advice.text or
+                (selected.code==state.advice.code and result.test_id=="compare_pace")):
+            return state
+        # Do not copy an existing setup test when the model requested only
+        # inspection. Render deterministic validated check and its location.
+        where=LiveSetupCore._where(selected.region_m,selected.phase,selected.sector)+" " if selected.region_m else ""
+        text=where+action
+        if selected.code!=state.advice.code and selected.kind!="test" and len(selected.text)+len(action)<=400:
+            text=selected.text+" "+action
+        extra=replace(selected,kind="observation",direction=None,
+            code="ai:"+selected.code.rsplit(":",1)[-1]+":"+result.test_id,text=text)
+    return replace(state,ai_advice=replace(extra,evidence=extra.evidence+(
+        "local_ai_analysis",result.hypothesis_id,result.status,result.alternative_id,result.test_id)+result.evidence_ids))
 
 
 class LiveSetupWorker:
@@ -748,12 +986,22 @@ class LiveSetupWorker:
                     or not 0<=now-state.updated_at<=FRESH_SECONDS):
                 return None
             if self.ai is None:
-                return state
+                return _fallback_trial(state)
             state=replace(state,ai_activity=self.ai.activity)
             decision=decision_for(state)
             if decision is None:
-                return state
+                return _fallback_trial(state)
             selection=self.ai.resolve(decision.token)
+            if decision.context.get("analysis_hypotheses"):
+                if selection.assisted and getattr(selection,"analysis",None) is not None:
+                    return _deep_advice(state,selection,decision)
+                if selection.pending:
+                    return state
+                # Allow the real model its bounded analysis window. If disabled,
+                # unavailable, or elapsed, retain independently qualified trial.
+                status=getattr(self.ai,"status",None)
+                unavailable=isinstance(status,tuple) and (status[0] is False or status[1] not in ("ready","loading","checking"))
+                return _fallback_trial(state) if unavailable or now-state.advice.created_at>=WAIT_SECONDS else state
             if not selection.assisted or not 0<=selection.index<len(state.options):
                 return state  # immediately available even during model inference
             selected=state.options[selection.index]
@@ -787,6 +1035,7 @@ class LiveSetupWorker:
         last_ai_check=-float("inf")
         previous_decision=None
         previous_advice=None
+        previous_trials=None
         while not self._stop.is_set():
             try:
                 token,packet,now,owner,rewind_count,timeline_epoch,rewinds=self._queue.get(timeout=.1)
@@ -819,6 +1068,7 @@ class LiveSetupWorker:
                 epoch=token
                 previous_decision=None
                 previous_advice=None
+                previous_trials=None
                 last_ai_check=-float("inf")
             try:
                 core.ingest(packet,now,owner)
@@ -841,7 +1091,8 @@ class LiveSetupWorker:
                         if poll_ai:
                             self.ai.prepare(owner)
                             last_ai_check=now
-                        if self._latest is None or advice is not previous_advice or (poll_ai and previous_decision is None):
+                        trials=tuple((a.code,a.region_m,a.support) for a in state.trial_options) if state is not None else ()
+                        if self._latest is None or advice is not previous_advice or trials!=previous_trials or (poll_ai and previous_decision is None):
                             decision=decision_for(state)
                             if decision is not None and decision.token!=previous_decision:
                                 previous_decision=decision.token if self.ai.offer(decision) else None
@@ -849,6 +1100,7 @@ class LiveSetupWorker:
                                 self.ai.cancel_decision()
                                 previous_decision=None
                             previous_advice=advice
+                            previous_trials=trials
                     self._latest=state
 
     def close(self):

@@ -73,6 +73,45 @@ class RecommendationGateTests(unittest.TestCase):
         self.assertFalse(still_valid(p,self.snap,**dict(self.kw,received_at=116.,now=116.)))
         self.assertFalse(still_valid(p,self.snap,**dict(self.kw,source_verified=lambda c:False)))
 
+    def test_catalog_exact_context_and_unqualified_default(self):
+        from setup_recommendation_gate import (MenuCapability, MENU_CONTEXT, prepare_catalog,
+                                               VERIFIED_MENU_CATALOG)
+        self.assertEqual(VERIFIED_MENU_CATALOG,())
+        self.snap.data["weekend"]["parc_ferme_rules"]=0
+        ctx=tuple(self.snap.data["weekend"][k] for k in MENU_CONTEXT)
+        entry=MenuCapability(ctx,self.c.weekend_key[1],"R1",self.c.parameter,"10","100","5",
+            "owner_garage_qa","synthetic test only","2026-12-29",True,True)
+        kw=dict(self.kw,car_revision="R1")
+        self.assertIsNone(prepare_catalog(self.c,self.snap,**kw))
+        result=prepare_catalog(self.c,self.snap,**kw,catalog=(entry,))
+        self.assertEqual((result.before,result.after),(40,35))
+        for invalid in (replace(entry,wire_mapping_verified=False),replace(entry,garage_editable=False),
+                        replace(entry,car_revision="other"),replace(entry,step="7"),replace(entry,source_ref=""),
+                        replace(entry,minimum="40"),replace(entry,team_id=999)):
+            self.assertIsNone(prepare_catalog(self.c,self.snap,**kw,catalog=(invalid,)))
+        self.assertIsNone(prepare_catalog(self.c,self.snap,**kw,catalog=(entry,entry)))
+        self.snap.data["weekend"]["parc_ferme_rules"]=1
+        self.assertIsNone(prepare_catalog(self.c,self.snap,**kw,catalog=(entry,)))
+
+    def test_all_20_synthetic_menu_grids_bounds_and_signed_values(self):
+        from setup_recommendation_gate import _step,wire_value
+        for parameter in FIELDS:
+            with self.subTest(parameter=parameter):
+                if parameter.endswith(("_camber","_toe")):
+                    lo,hi,step,x="-5","5",".1",-2.
+                elif parameter.endswith("_pressure") and parameter!="brake_pressure":
+                    lo,hi,step,x="20","30",".1",23.
+                else:
+                    lo,hi,step,x="0","100","1",50
+                c=replace(self.confirm,parameter=parameter,minimum=lo,maximum=hi,step=step)
+                for direction in ("increase","decrease"):
+                    pair=_step(x,c,direction)
+                    self.assertIsNotNone(pair)
+                    self.assertTrue(all(wire_value(parameter,v) for v in pair))
+                self.assertIsNone(_step(float(lo),c,"decrease"))
+                self.assertIsNone(_step(float(hi),c,"increase"))
+                self.assertIsNone(_step(x+.013,c,"increase"))
+
     def test_permission_not_inferred_from_udp(self):
         for confirm in (replace(self.confirm,menu_available=False),
                         replace(self.confirm,comparable_conditions=False),

@@ -9,7 +9,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import math
 
 from setup_ab_experiment import _measured, reference
-from setup_diagnostics import observe_lap, traction_corroboration
+from setup_diagnostics import observe_lap, traction_corroboration, diagnose_run
+from setup_telemetry import FIELDS
+from setup_knowledge import CONTROLS
 from setup_corner_phases import matched_run
 from collections import defaultdict
 from setup_telemetry import configuration_id
@@ -78,24 +80,34 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
     laps=tuple(l for l in stint.laps if l.lap in evidence)
     if len(laps)<3 or len(evidence)!=len(laps) or not all(_measured(l) for l in laps):
         return None
-    # Recompute from the retained lap measurements rather than trusting a
-    # display-level diagnosis or an isolated throttle lift.
-    if parameter!="on_throttle_diff" or match[0].direction!="decrease":
+    # Recompute the retained measurements rather than trusting a display
+    # report, language-model response, or arbitrary parameter/direction.
+    if d.engineering_trial is None and (parameter!="on_throttle_diff" or match[0].direction!="decrease"):
         return None
     try:
         if not matched_run(laps):
             return None
     except (ValueError,TypeError):
         return None
-    groups=defaultdict(list)
-    for lap in laps:
-        for event in observe_lap(lap):
-            groups[(event.code,event.bin_index)].append(event)
-    if any(e not in groups.get((e.code,e.bin_index),()) for e in d.evidence):
-        return None
-    corroboration=traction_corroboration(d.evidence,groups)
-    if not corroboration or corroboration!=d.corroboration:
-        return None
+    if d.engineering_trial is not None:
+        verified=next((r for r in diagnose_run(laps).diagnoses if r==d),None)
+        if verified is None:
+            return None
+        corroboration=()
+        region=d.engineering_trial.region_m
+        codes=("engineering-v1",d.engineering_trial.code)
+    else:
+        groups=defaultdict(list)
+        for lap in laps:
+            for event in observe_lap(lap):
+                groups[(event.code,event.bin_index)].append(event)
+        if any(e not in groups.get((e.code,e.bin_index),()) for e in d.evidence):
+            return None
+        corroboration=traction_corroboration(d.evidence,groups)
+        if not corroboration or corroboration!=d.corroboration:
+            return None
+        codes=tuple(sorted({e.code for e in d.evidence+corroboration}))
+        region=(50*d.first_bin,50*(max(d.last_bin,*(e.bin_index for e in corroboration))+1))
     first=laps[0]
     c=first.conditions
     ctx=first.context
@@ -117,8 +129,7 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
     return Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)),
                      first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
                      parameter,h.direction,h.rationale,h.tradeoff,
-                     tuple(sorted({e.code for e in d.evidence+corroboration})),
-                     (50*d.first_bin,50*(max(d.last_bin,*(e.bin_index for e in corroboration))+1)))
+                     codes,region)
 
 
 def _fresh(snapshot,name,elapsed,limit=1.):
@@ -193,17 +204,48 @@ def _step(value,confirmation,direction):
 
 
 def directional_evidence(candidate):
-    """A prepared radio trial must carry the two measured signal codes."""
-    return (isinstance(candidate,Candidate) and candidate.parameter=="on_throttle_diff"
-            and candidate.direction=="decrease" and isinstance(candidate.evidence_codes,tuple)
-            and "exit_throttle_lift" in candidate.evidence_codes
-            and any(code in ("rear_rotation_excess_rl","rear_rotation_excess_rr")
-                    for code in candidate.evidence_codes)
-            and isinstance(candidate.region_m,tuple) and len(candidate.region_m)==2
-            and all(type(v) is int for v in candidate.region_m)
-            and 0<=candidate.region_m[0]<candidate.region_m[1]<=30000
-            and isinstance(candidate.source_refs,tuple)
-            and len(candidate.source_refs)>=3)
+    """Proof codes encode a qualified rule; caller still independently
+    verifies source evidence immediately before preparing/repeating a trial."""
+    if (not isinstance(candidate,Candidate) or candidate.parameter not in FIELDS
+            or candidate.direction not in ("increase","decrease")
+            or not isinstance(candidate.evidence_codes,tuple)
+            or not isinstance(candidate.region_m,tuple) or len(candidate.region_m)!=2
+            or not all(type(v) is int for v in candidate.region_m)
+            or not 0<=candidate.region_m[0]<candidate.region_m[1]<=30000
+            or not isinstance(candidate.source_refs,tuple) or len(candidate.source_refs)<3):
+        return False
+    if candidate.parameter=="on_throttle_diff" and candidate.direction=="decrease" and "exit_throttle_lift" in candidate.evidence_codes:
+        return any(code in ("rear_rotation_excess_rl","rear_rotation_excess_rr") for code in candidate.evidence_codes)
+    from setup_diagnostics import RULES
+    expected={
+        "front_wing":{"increase":"steering_response_and_yaw"},
+        "rear_wing":{"increase":"correction_and_chassis_yaw"},
+        "off_throttle_diff":{"increase":"coast_correction_and_yaw","decrease":"coast_response_and_yaw"},
+        "front_anti_roll_bar":{"decrease":"steering_response_and_yaw"},
+        "rear_anti_roll_bar":{"decrease":"correction_and_chassis_yaw"},
+        "front_suspension":{"decrease":"travel_acceleration_and_load"},
+        "rear_suspension":{"decrease":"travel_acceleration_and_load"},
+        "front_ride_height":{"increase":"edge_height_travel_and_load"},
+        "rear_ride_height":{"increase":"edge_height_travel_and_load"},
+        "brake_pressure":{"decrease":"both_axles_brake_rotation"},
+        "front_brake_bias":{"decrease":"front_axle_brake_rotation","increase":"rear_axle_brake_rotation"},
+    }
+    code=expected.get(candidate.parameter,{}).get(candidate.direction)
+    return (candidate.direction in RULES[candidate.parameter].direct and code is not None
+            and set(candidate.evidence_codes)=={"engineering-v1",code})
+
+
+def wire_value(parameter,v):
+    """Broad wire sanity, never garage bounds. A verified grid is separate."""
+    if type(v) not in (int,float) or not math.isfinite(v):
+        return False
+    if parameter in ("on_throttle_diff","off_throttle_diff","brake_pressure","front_brake_bias"):
+        return 0<=v<=100 and v==int(v)
+    if parameter.endswith(("_camber","_toe")):
+        return -20<=v<=20
+    if parameter.endswith("_pressure"):
+        return 0<v<=100
+    return parameter in FIELDS and 0<=v<=255 and v==int(v)
 
 
 def prepare(candidate,confirmation,snapshot,*,profile_id,received_at,now,simulation,source_verified):
@@ -228,8 +270,7 @@ def prepare(candidate,confirmation,snapshot,*,profile_id,received_at,now,simulat
     except Exception:
         return None
     pair=_step(view.setup.get(candidate.parameter),confirmation,candidate.direction)
-    if pair is None or not all(0<=v<=100 and v==int(v) for v in pair):
-        # UDP on-throttle differential is an integer percent.
+    if pair is None or not all(wire_value(candidate.parameter,v) for v in pair):
         return None
     return Proposal(candidate,confirmation,*pair,confirmation.confirmed_at+TTL_SECONDS)
 
@@ -244,15 +285,25 @@ def still_valid(proposal,snapshot,**kwargs):
 def trial_radio_payload(proposal):
     """Short Russian test call; retain measured signal and raw-range references."""
     if (not isinstance(proposal,Proposal) or not directional_evidence(proposal.candidate)
-            or not _finite_percent(proposal.before) or not _finite_percent(proposal.after)
-            or not proposal.after<proposal.before):
+            or not all(wire_value(proposal.candidate.parameter,v) for v in (proposal.before,proposal.after))
+            or ((proposal.after>proposal.before) != (proposal.candidate.direction=="increase"))
+            or proposal.after==proposal.before):
         return None
     from engineer_conversation import radio_count
     c=proposal.candidate
-    number=radio_count(proposal.after,("процент","процента","процентов"))
-    text=("На разгоне повторяются раскрутка заднего колеса и сброс газа. "
-          f"На следующий выезд попробуй: дифференциал под газом — {number}. "
-          "Проверим тягу и стабильность.")
+    if c.parameter in ("on_throttle_diff","off_throttle_diff","front_brake_bias","brake_pressure"):
+        number=radio_count(proposal.after,("процент","процента","процентов"))
+    else:
+        number=f"{proposal.after:g}"+(" градуса" if c.parameter.endswith(("_camber","_toe")) else
+                                      " PSI" if c.parameter.endswith("_pressure") else "")
+    if c.parameter=="on_throttle_diff":
+        text=("На разгоне повторяются раскрутка заднего колеса и сброс газа. "
+              f"На следующий выезд попробуй: дифференциал под газом — {number}. "
+              "Проверим тягу и стабильность.")
+    else:
+        text=(f"Участок {c.region_m[0]}–{c.region_m[1]} метров. {c.rationale} "
+              f"В гараже попробуй: {CONTROLS[c.parameter].title.lower()} — {number}. "
+              "Сравним измерения и темп следующей серии.")
     evidence=("setup_hypothesis",c.parameter,"driver_confirmed_menu",
               "recording:"+c.recording_id,f"region:{c.region_m[0]}-{c.region_m[1]}m")+c.evidence_codes+tuple(
                  f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)
@@ -261,3 +312,67 @@ def trial_radio_payload(proposal):
 
 def _finite_percent(value):
     return type(value) in (int,float) and math.isfinite(value) and 0<=value<=100 and value==int(value)
+
+
+# Versioned, evidence-backed menu data. This branch deliberately ships no
+# unverified range, editability, sign convention or car revision. One garage
+# qualification populates these entries; no per-lap driver confirmation.
+MENU_CATALOG_SCHEMA=1
+MENU_CONTEXT=("packet_format","game_build","formula","game_mode","rule_set",
+              "equal_car","session_type","parc_ferme_rules","network_game")
+
+
+@dataclass(frozen=True)
+class MenuCapability:
+    context: tuple
+    team_id: int
+    car_revision: str
+    parameter: str
+    minimum: str
+    maximum: str
+    step: str
+    source_kind: str
+    source_ref: str
+    verified_date: str
+    # Exact observed mapping between menu and UDP; never infer toe sign.
+    wire_mapping_verified: bool
+    garage_editable: bool
+    schema: int=MENU_CATALOG_SCHEMA
+
+
+VERIFIED_MENU_CATALOG=()
+
+
+def capability_for(view,parameter,car_revision,*,catalog=VERIFIED_MENU_CATALOG):
+    if (view is None or view.key is None or parameter not in FIELDS
+            or not isinstance(car_revision,str) or not car_revision.strip()):
+        return None
+    context=tuple(view.context.get(k) for k in MENU_CONTEXT)
+    if any(v is None for v in context) or context[-2:]!=(0,0) or context[6] not in PRACTICE:
+        return None
+    matches=[e for e in catalog if isinstance(e,MenuCapability) and e.schema==MENU_CATALOG_SCHEMA
+            and e.context==context and e.team_id==view.key[1] and e.parameter==parameter
+            and e.car_revision==car_revision and e.wire_mapping_verified is True and e.garage_editable is True
+            and e.source_kind in ("official_documentation","owner_garage_qa")
+            and isinstance(e.source_ref,str) and bool(e.source_ref.strip())
+            and isinstance(e.verified_date,str) and len(e.verified_date)==10]
+    return matches[0] if len(matches)==1 else None
+
+
+def prepare_catalog(candidate,snapshot,*,car_revision,profile_id,received_at,now,simulation,
+                    source_verified,catalog=VERIFIED_MENU_CATALOG):
+    """Same fail-closed current-state/proposal gate with an exact qualified
+    context instead of independent manual confirmations. The observed game
+    state must still be a fresh stopped garage and restricted modes are off.
+    """
+    if not directional_evidence(candidate):
+        return None
+    view=_current(candidate,snapshot,profile_id,received_at,now,simulation)
+    entry=capability_for(view,candidate.parameter,car_revision,catalog=catalog)
+    if entry is None:
+        return None
+    confirmation=GarageConfirmation(profile_id,view.session_uid,view.player_index,
+        view.generation,candidate.setup_id,candidate.parameter,entry.minimum,
+        entry.maximum,entry.step,entry.car_revision,True,True,now)
+    return prepare(candidate,confirmation,snapshot,profile_id=profile_id,received_at=received_at,
+                   now=now,simulation=simulation,source_verified=source_verified)

@@ -229,7 +229,7 @@ class ProductionLive090:
                 factual=(state.advice if independent_practice_advice(state.advice)
                          else options[0] if options else None)
                 extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
-                return replace(state,advice=factual,options=options,ai_advice=extra,effect=None,
+                return replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.")
         return state
 

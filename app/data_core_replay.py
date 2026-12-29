@@ -13,6 +13,7 @@ from replay_stream_090 import ReplayTimelineError090
 from setup_telemetry import SetupSnapshot, decode_setup
 from verified_facts import VerifiedFact, from_replay_observation, from_live_raw_observation
 from setup_traffic import decode_lap_slots, decode_roster_count
+from dynamics_telemetry import decode_setup_signals, SETUP_SIGNAL_CHANNELS as SETUP_CHANNELS
 
 MAX_BATCH = 256
 
@@ -109,6 +110,8 @@ def project_owned_packet(packet, *, recording_id, profile_id, session_uid, playe
     kind=packet[6]
     decoded=decode_packet(packet) if channels is None or channels or kind in (1,4,5) else None
     values=decoded[3] if decoded is not None else {}
+    if kind in SETUP_CHANNELS and (channels is None or set(channels).intersection(SETUP_CHANNELS[kind])):
+        values.update(decode_setup_signals(packet))
     project=from_replay_observation if source=="REPLAY" else from_live_raw_observation
     facts=project(values,session_key=session_uid,profile_key=profile_id,
                   game_seconds=game_seconds,recording_id=recording_id,sequence=sequence,channels=channels)

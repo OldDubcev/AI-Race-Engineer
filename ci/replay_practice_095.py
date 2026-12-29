@@ -54,6 +54,15 @@ class DecisionProbe:
         if age < min(latency, WAIT_SECONDS):
             return Selection(pending=True)
         if latency < WAIT_SECONDS:
+            hypotheses=self.decision.context.get("analysis_hypotheses",())
+            if hypotheses:
+                from local_engineer_ai import EngineeringAssessment
+                h=hypotheses[0]
+                direct=h["directional_allowed"]
+                row=EngineeringAssessment(h["id"],"directional_trial" if direct else "inspect",
+                    tuple(e["id"] for e in h["evidence"]),h["alternatives"][0]["id"],
+                    h["parameter"] if direct else None,h["direction"] if direct else None,h["test_id"])
+                return Selection(assisted=True,analysis=row)
             i=min(1,len(self.decision.choices)-1)
             checks=permitted_checks(self.decision.choices[i]["code"])
             return Selection(index=i, assisted=True,check=checks[0])
@@ -241,7 +250,7 @@ def replay(path, *, ai_mode="timeout"):
     by_sequence={key[-1]:status for key,status in voice.delivery.items()}
     generated = [{"t": round(row.capture_seconds, 2), "lap": row.lap,
                   "code": row.code, "text": row.text,
-                  "simulated_ai_assisted": "local_ai_selection" in row.evidence,
+                  "simulated_ai_assisted": any(code in row.evidence for code in ("local_ai_selection","local_ai_analysis")),
                   "simulated_delivery":by_sequence.get(row.sequence)}
                  for row in journal]
     return {

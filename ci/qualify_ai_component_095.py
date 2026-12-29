@@ -9,7 +9,7 @@ from threading import Event
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"app"))
 from ai_component import ManagedBackend, provision, MODEL_SHA, RUNTIME_SHA
-from local_engineer_ai import Decision, Assessment, permitted_checks
+from local_engineer_ai import Decision, Assessment, EngineeringAssessment, validate_engineering, permitted_checks
 
 
 def main():
@@ -57,6 +57,22 @@ def main():
                     or selected.check not in permitted_checks(decision.choices[selected.index]["code"])):
                 raise RuntimeError("Unexpected structured model response")
             print("ARE_STRUCTURED_PRACTICE_ASSESSMENT_PASS",flush=True)
+            h={"id":"H0","parameter":"front_anti_roll_bar","direction":"decrease",
+                "directional_allowed":True,"region_m":[200,250],"phase":"cornering","sector":1,
+                "primary_metric":"steering_demand","guard_metric":"rear_yaw",
+                "observation":"Steering demand rises with no matching yaw response.",
+                "evidence":[{"id":f"H0E{i}","lap":i+2,"distance_m":200,
+                    "metrics":{"steering_demand":.7,"rear_yaw":.02,"speed_kph":140},"traffic":"clear"}
+                    for i in range(3)],
+                "alternatives":[{"id":"H0A0","text":"Different driving line"}],
+                "test_id":"H0T","test_ids":["H0T","repeat_line"]}
+            deep=Decision(("engineering-qualification",),{"stage":1,"focus":"balance",
+                "measured_laps":[],"analysis_hypotheses":[h]},())
+            result=backend._active_client().choose(deep,timeout=120.)
+            if not isinstance(result,EngineeringAssessment):
+                raise RuntimeError("Deep engineering response missing")
+            validate_engineering(result,(h,))
+            print("ARE_ENGINEERING_ASSESSMENT_PASS",flush=True)
             print("ARE_MANAGED_AI_COMPONENT_PASS",flush=True)
         except BaseException:
             output.flush()

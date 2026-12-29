@@ -131,6 +131,86 @@ def parse_assessment(content,choices):
     return Assessment(row["choice"],row["check"])
 
 
+# Versioned engineering reasoning contract. The model links independently
+# measured facts, competing hypotheses and a qualified experiment. It cannot
+# authorize a new parameter, physical fact, menu range or numerical adjustment.
+@dataclass(frozen=True)
+class EngineeringAssessment:
+    hypothesis_id: str
+    status: str
+    evidence_ids: tuple
+    alternative_id: str
+    parameter: str | None
+    direction: str | None
+    test_id: str
+
+
+def engineering_schema(hypotheses):
+    if not 1<=len(hypotheses)<=4:
+        raise ValueError("Bounded engineering context required")
+    return {"type":"object","properties":{
+        "hypothesis_id":{"type":"string","enum":[h["id"] for h in hypotheses]},
+        "status":{"type":"string","enum":["directional_trial","inspect","insufficient"]},
+        "evidence_ids":{"type":"array","items":{"type":"string","enum":sorted({e["id"] for h in hypotheses for e in h["evidence"]})},"minItems":2,"maxItems":6,"uniqueItems":True},
+        "alternative_id":{"type":"string","enum":sorted({a["id"] for h in hypotheses for a in h["alternatives"]})},
+        "parameter":{"type":["string","null"],"enum":[None]+sorted({h["parameter"] for h in hypotheses if h["parameter"] is not None})},
+        "direction":{"type":["string","null"],"enum":["increase","decrease",None]},
+        "test_id":{"type":"string","enum":sorted({t for h in hypotheses for t in h.get("test_ids",(h["test_id"],))})}},
+        "required":["hypothesis_id","status","evidence_ids","alternative_id","parameter","direction","test_id"],
+        "additionalProperties":False}
+
+
+def validate_engineering(row,hypotheses):
+    if not isinstance(row,EngineeringAssessment):
+        raise ValueError("Engineering assessment required")
+    h=next((h for h in hypotheses if h["id"]==row.hypothesis_id),None)
+    if h is None or row.status not in ("directional_trial","inspect","insufficient"):
+        raise ValueError("Unknown engineering hypothesis")
+    if (not isinstance(row.evidence_ids,tuple) or not 2<=len(row.evidence_ids)<=6
+            or any(type(v) is not str for v in row.evidence_ids)
+            or len(set(row.evidence_ids))!=len(row.evidence_ids)):
+        raise ValueError("Missing independent evidence")
+    valid={e["id"]:e for e in h["evidence"]}
+    if any(v not in valid for v in row.evidence_ids):
+        raise ValueError("Cross-hypothesis or invented evidence")
+    if row.alternative_id not in {a["id"] for a in h["alternatives"]} or row.test_id not in h.get("test_ids",(h["test_id"],)):
+        raise ValueError("Unverified alternative or experiment")
+    if row.status=="directional_trial":
+        if (not h["directional_allowed"] or row.parameter!=h["parameter"] or row.direction!=h["direction"]
+                or row.test_id!=h["test_id"] or len({valid[v]["lap"] for v in row.evidence_ids})<3):
+            raise ValueError("Unqualified engineering direction")
+    elif row.direction is not None or row.parameter not in (None,h["parameter"]):
+        raise ValueError("Non-directional response cannot propose an edit")
+    return row
+
+
+def parse_engineering(content,hypotheses):
+    if not isinstance(content,str) or len(content)>4096:
+        raise ValueError("Invalid engineering response")
+    r=json.loads(content)
+    keys={"hypothesis_id","status","evidence_ids","alternative_id","parameter","direction","test_id"}
+    if not isinstance(r,dict) or set(r)!=keys or not isinstance(r["evidence_ids"],list):
+        raise ValueError("Invalid engineering schema")
+    if any(type(r[k]) is not str for k in ("hypothesis_id","status","alternative_id","test_id")):
+        raise ValueError("Invalid engineering identifiers")
+    if any(r[k] is not None and type(r[k]) is not str for k in ("parameter","direction")):
+        raise ValueError("Invalid parameter or direction")
+    r["evidence_ids"]=tuple(r["evidence_ids"])
+    return validate_engineering(EngineeringAssessment(**r),hypotheses)
+
+
+ENGINEERING_SYSTEM=(
+    "You are the F1 practice engineer, not a radio phrase selector. Analyse the measured "
+    "phase, actual setup, conditions, lap-level signals, alternative explanations and previous "
+    "test outcome. Compare hypotheses and choose the most useful falsifiable trial for the programme. "
+    "Choose directional_trial only if the listed rule permits it, cite at least three distinct laps "
+    "from that hypothesis, and give the exact supported parameter and direction. If confounded choose "
+    "inspect/insufficient with a null direction. Identify one plausible alternative to check and the "
+    "test_id for the primary metric and guard. Do not infer physical units of wire signals or causes "
+    "from co-occurrence. No invented facts, numeric settings, free text or instructions. Output only JSON."
+)
+
+
 ANALYSIS_SYSTEM=(
     "You are the F1 practice engineer. Evaluate the measured lap evidence and its limitations. "
     "Prioritize the most useful observation for the current programme and select a next driving "
@@ -149,6 +229,7 @@ class OllamaBackend:
         self.digest=digest
         self.warmup_timeout=warmup_timeout
         self.last_timing=()
+        self.last_counts=()
 
     def _request(self,path,body=None,*,timeout=REQUEST_TIMEOUT):
         payload=None if body is None else json.dumps(body,ensure_ascii=False,allow_nan=False).encode("utf-8")
@@ -196,17 +277,21 @@ class OllamaBackend:
 
     def choose(self,decision,*,timeout=DECISION_TIMEOUT):
         self.last_timing=()
+        self.last_counts=()
+        deep=decision.context.get("analysis_hypotheses",())
         structured="measured_laps" in decision.context
-        schema=assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
+        schema=engineering_schema(deep) if deep else assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
         choices=tuple(dict(c,permitted_checks=permitted_checks(c["code"])) for c in decision.choices) if structured else decision.choices
         # Only a fixed set of trusted, bounded domain fields is supplied;
         # token/profile/session identifiers are never included.
-        prompt=json.dumps({"programme":decision.context,"choices":choices,
-                           "response_schema":schema},ensure_ascii=False,allow_nan=False)
-        body={"model":MODEL,"messages":[{"role":"system","content":ANALYSIS_SYSTEM if structured else SYSTEM},
+        # Deep reasoning receives facts/hypotheses, not ready radio phrases.
+        payload={"programme":decision.context} if deep else {"programme":decision.context,"choices":choices,
+                           "response_schema":schema}
+        prompt=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+        body={"model":MODEL,"messages":[{"role":"system","content":ENGINEERING_SYSTEM if deep else ANALYSIS_SYSTEM if structured else SYSTEM},
                                       {"role":"user","content":prompt}],
               "stream":False,"think":False,"format":schema,
-              "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":64 if structured else 24,"temperature":0},
+              "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":256 if deep else 64 if structured else 24,"temperature":0},
               "keep_alive":KEEP_ALIVE}
         result=self._request("/api/chat",body,timeout=timeout)
         # Optional runtime-reported data, not synthetic timing or GPU proof.
@@ -214,14 +299,18 @@ class OllamaBackend:
         # omitted rather than presented as zero; keep only bounded numbers.
         self.last_timing=tuple((label,round(result[key]/1_000_000)) for key,label in (
             ("load_duration","загрузка"),("prompt_eval_duration","контекст"),
-            ("eval_duration","генерация")) if type(result.get(key)) is int
+            ("eval_duration","генерация"),("total_duration","всего")) if type(result.get(key)) is int
             and 0<=result[key]<=600_000_000_000)
+        self.last_counts=tuple((label,result[key]) for key,label in (("prompt_eval_count","вход"),("eval_count","выход"))
+                               if type(result.get(key)) is int and 0<=result[key]<=100000)
         if (result.get("done") is not True or result.get("model")!=MODEL
                 or result.get("done_reason") not in (None,"stop")):
             raise ValueError("Incomplete or unexpected model response")
         message=result.get("message")
         if not isinstance(message,dict) or message.get("role")!="assistant" or message.get("tool_calls"):
             raise ValueError("Unexpected model message")
+        if deep:
+            return parse_engineering(message.get("content"),deep)
         return (parse_assessment(message.get("content"),decision.choices) if structured
                 else parse_choice(message.get("content"),len(decision.choices)))
 
@@ -232,6 +321,7 @@ class Selection:
     assisted: bool=False
     pending: bool=False
     check: str="none"
+    analysis: EngineeringAssessment | None=None
 
 
 class LocalDecisionWorker:
@@ -264,6 +354,7 @@ class LocalDecisionWorker:
         self._status="checking" if enabled else "disabled"
         self._last_latency_ms=None
         self._last_timing=()
+        self._last_counts=()
         self._requests=0
         self._assisted=0
         self._timeouts=0
@@ -299,6 +390,8 @@ class LocalDecisionWorker:
                 text+=" Анализ выполняется."
             if self._last_timing:
                 text+=" Последний ответ: "+", ".join(f"{k} {v} мс" for k,v in self._last_timing)+"."
+            if self._last_counts:
+                text+=" Токены: "+", ".join(f"{k} {v}" for k,v in self._last_counts)+"."
             if self._last_topic:
                 text+=" Последний запрос: "+self._last_topic+"."
             return text
@@ -316,6 +409,7 @@ class LocalDecisionWorker:
             self._last_probe=-float("inf")
             self._last_latency_ms=None
             self._last_timing=()
+            self._last_counts=()
             self._cv.notify()
 
     def _invalidate_locked(self):
@@ -449,11 +543,17 @@ class LocalDecisionWorker:
                     self._last_topic={"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
                         decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение")
                 result=self.backend.choose(decision,timeout=min(DECISION_TIMEOUT,remaining))
-                index=result.index if isinstance(result,Assessment) else result
-                action=result.check if isinstance(result,Assessment) else "none"
-                if (type(index) is not int or not 0<=index<len(decision.choices)
-                        or action not in permitted_checks(decision.choices[index]["code"])):
-                    raise ValueError("Choice out of range")
+                deep=decision.context.get("analysis_hypotheses",())
+                analysis=None
+                if deep:
+                    analysis=validate_engineering(result,deep)
+                    index,action=0,"none"
+                else:
+                    index=result.index if isinstance(result,Assessment) else result
+                    action=result.check if isinstance(result,Assessment) else "none"
+                    if (type(index) is not int or not 0<=index<len(decision.choices)
+                            or action not in permitted_checks(decision.choices[index]["code"])):
+                        raise ValueError("Choice out of range")
                 ok=True
             except TimeoutError:
                 ok=False
@@ -475,8 +575,9 @@ class LocalDecisionWorker:
                     continue
                 self._last_latency_ms=round((now-start)*1000)
                 self._last_timing=tuple(getattr(self.backend,"last_timing",())) if sent else ()
+                self._last_counts=tuple(getattr(self.backend,"last_counts",())) if sent else ()
                 if self._selection.pending:
-                    self._selection=Selection(index,True,False,action) if ok and now<deadline else Selection()
+                    self._selection=Selection(index,True,False,action,analysis) if ok and now<deadline else Selection()
                     if self._selection.assisted:
                         self._assisted+=1
                 if failure=="timeout" or now>=deadline:

@@ -18,7 +18,7 @@ from weekend_engineering import decode_weekend, decode_player_team
 from dynamics_telemetry import decode_dynamics, PACKET_CHANNELS
 from session_metadata import from_packet as session_from_packet
 
-EXPECTED = {0: 1325, 13: 273, 1: 926, 2: 1399, 4: 1470, 5: 1233, 6: 1448, 7: 1445, 10: 1133}
+EXPECTED = {0: 1325, 13: 273, 1: 926, 2: 1399, 4: 1470, 5: 1233, 6: 1448, 7: 1445, 10: 1133, 16: 269}
 VALID_PACKET_IDS = frozenset(EXPECTED)
 
 # F1 25: 2026 Season Pack UDP spec. All official raw packet types must

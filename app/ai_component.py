@@ -512,6 +512,7 @@ class ManagedBackend:
         self._client=None
         self.progress=("checking",0,None)
         self.last_timing=()
+        self.last_counts=()
 
     def _notify(self,stage,done,total):
         self.progress=(stage,done,total)
@@ -648,9 +649,11 @@ class ManagedBackend:
     def choose(self,decision,*,timeout=None):
         # Never provision in a time-critical decision: only the ready process.
         self.last_timing=()
+        self.last_counts=()
         client=self._active_client()
         try:
             return client.choose(decision) if timeout is None else client.choose(decision,timeout=timeout)
         finally:
             self.last_timing=getattr(client,"last_timing",())
+            self.last_counts=getattr(client,"last_counts",())
 

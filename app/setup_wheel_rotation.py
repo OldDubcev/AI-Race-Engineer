@@ -134,3 +134,82 @@ class RotationDetector:
                 self.normal.pop(key,None)
                 self.pending.pop(key,None)
         return tuple(events)
+
+
+class BrakeRotationDetector:
+    """High-rate per-wheel normalized rotation against measured car speed.
+
+    Calibrates only within one continuous straight braking opportunity. Requires
+    ABS off, asphalt, normal -> anomalous -> recovered rotation and measured
+    non-vanishing relative wheel load. No conversion of wire speed to m/s.
+    """
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.previous=None
+        self.reference=None
+        self.reference_count=0
+        self.pending={}
+
+    def feed(self,f,*,abs_enabled,surface,forces,status_sequence,motion_sequence):
+        if (not _valid(f) or abs_enabled!=0 or surface!=(0,0,0,0)
+                or abs(f.steer)>.10 or f.throttle>.15 or not isinstance(forces,tuple)
+                or len(forces)!=4 or any(not _finite(v) or abs(v)<=1e-6 for v in forces)
+                or any(type(n) is not int or not 1<=n<=f.sequence for n in (status_sequence,motion_sequence))):
+            self.reset()
+            return ()
+        if self.previous:
+            prior=self.previous
+            if f.game_seconds==prior.game_seconds:
+                return ()
+            if (not 0<f.game_seconds-prior.game_seconds<=MAX_GAP or f.sequence<=prior.sequence
+                    or not -2<=f.distance_m-prior.distance_m<=30):
+                self.reset()
+        self.previous=f
+        ratios=tuple(v/f.speed_kph for v in f.wheel_speed_wire)
+        if any(v<0 for v in ratios):
+            self.reset()
+            return ()
+        if self.reference is None:
+            if min(ratios)>1e-6 and f.brake<.35:
+                self.reference=(f,ratios,forces,status_sequence)
+                self.reference_count=1
+            return ()
+        base,normal,loads,base_status=self.reference
+        if f.game_seconds-base.game_seconds>3:
+            self.reset()
+            return ()
+        normalized=tuple(v/r for v,r in zip(ratios,normal))
+        if self.reference_count<2:
+            if f.brake<.35 and all(.85<=v<=1.15 for v in normalized):
+                self.reference_count+=1
+            else:
+                self.reset()
+            return ()
+        events=[]
+        for i,w in enumerate(WHEELS):
+            r=normalized[i]
+            state=self.pending.get(w)
+            if r<.5 and f.brake>=.5 and abs(forces[i])>=abs(loads[i])*.5:
+                if state is None:
+                    self.pending[w]=[f,f,1,r,status_sequence]
+                elif f.game_seconds-state[0].game_seconds<=MAX_DURATION:
+                    state[1]=f;state[2]+=1;state[3]=min(state[3],r)
+                else:
+                    self.pending.pop(w,None)
+            elif .8<=r<=1.2 and state is not None:
+                first,last,count,extreme,event_status=state
+                duration=last.game_seconds-first.game_seconds
+                if count>=3 and MIN_DURATION-1e-9<=duration<=MAX_DURATION:
+                    refs=tuple(sorted({base.sequence,base.lap_sequence,base.control_sequence,base_status,
+                        first.sequence,first.lap_sequence,first.control_sequence,event_status,
+                        last.sequence,f.sequence,f.control_sequence,status_sequence,motion_sequence}))
+                    events.append(RotationEpisode("brake_axle_drop",w,first.distance_m,first.speed_kph,
+                        first.sequence,last.sequence,duration,count,extreme,refs))
+                self.pending.pop(w,None)
+            elif r>=.5 or f.brake<.5:
+                self.pending.pop(w,None)
+        if f.brake<.35 and not self.pending and all(.85<=r<=1.15 for r in normalized):
+            self.reference=(f,ratios,forces,status_sequence)
+        return tuple(events)

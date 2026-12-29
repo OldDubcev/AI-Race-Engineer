@@ -11,7 +11,8 @@ from statistics import median
 
 from setup_corner_phases import classify_lap_phases, matched_run, _valid, _adjacent
 from setup_knowledge import CONTROLS
-from setup_run_evidence import LapEvidence, BIN_METRES
+from setup_run_evidence import LapEvidence, BIN_METRES, DistanceSample, SensorBlock, RUN_CHANNELS, TTL
+from setup_telemetry import FIELDS
 from setup_wheel_rotation import RotationEpisode
 from setup_traffic import event_state, CLEAR, UNKNOWN
 
@@ -28,6 +29,9 @@ class Symptom:
     excluded_reasons: tuple[str, ...]
     traffic_state: str = UNKNOWN
     event_sequence: int | None = None
+    phase: str | None = None
+    sector: int | None = None
+    local_traffic_state: str = UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,7 @@ class Diagnosis:
     possible_tests: tuple[ParameterHypothesis,...]
     status: str = "hypothesis_only"
     corroboration: tuple[Symptom,...] = ()
+    engineering_trial: object = None
 
 
 @dataclass(frozen=True)
@@ -182,8 +187,16 @@ def observe_lap(lap):
     # Use surrounding bins because several symptoms depend on previous
     # controls or sustained rotation. This is proximity, not causation.
     bins=dict(lap.traffic_bins)
+    local=dict(lap.local_traffic_bins) if lap.local_traffic_bins else bins
+    by_bin={s.bin_index:s for s in lap.samples}
+    def sector(e):
+        sample=by_bin.get(e.bin_index)
+        v=data_for(sample,lap)[0].get("sector") if sample is not None else None
+        return int(v)+1 if v in (0,1,2) else None
     return tuple(replace(e,traffic_state=event_state(bins,e.bin_index,
-                     radius=0 if e.code.startswith("tyre_") else 2)) for e in out)
+                     radius=0 if e.code.startswith("tyre_") else 2),
+                    local_traffic_state=event_state(local,e.bin_index,radius=0 if e.code.startswith("tyre_") else 2),
+                    phase=phase_by_bin.get(e.bin_index),sector=sector(e)) for e in out)
 
 
 def _test(key,direction,why):
@@ -309,10 +322,20 @@ def diagnose_run(laps, *, local_traffic=False, live_observation=False):
             title,meaning,alternatives,tests=_explain(code,evidence,corroboration)
             result.append(Diagnosis(code,title,meaning,alternatives,evidence,
                 region[0][0],region[-1][0],tests,corroboration=corroboration))
+    for trial in engineering_trials(clean):
+        events=tuple(Symptom("engineering:"+trial.code,o.lap,o.bin_index,o.distance_m,
+             dict(o.metrics)["speed_kph"],o.metrics,o.sequences,(),CLEAR,
+             event_sequence=max(o.sequences)) for o in trial.observations)
+        result.append(Diagnosis("engineering:"+trial.parameter+":"+trial.direction,
+            CONTROLS[trial.parameter].title,trial.rationale,trial.alternatives,events,
+            trial.region_m[0]//50,trial.region_m[1]//50-1,
+            (_test(trial.parameter,trial.direction,trial.rationale),),engineering_trial=trial))
     # Bounded display payload: order by support and distance, not a fabricated
     # severity. Full observations remain available to audit.
-    result.sort(key=lambda d:(not bool(d.corroboration),-len(d.evidence),d.first_bin,d.code))
+    result.sort(key=lambda d:(not bool(d.corroboration or d.engineering_trial),-len(d.evidence),d.first_bin,d.code))
     def family(d):
+        if d.engineering_trial:
+            return CONTROLS[d.engineering_trial.parameter].group
         if d.code.startswith("tyre_"):
             return "tyres"
         if d.code in ("steering_response","loaded_steering_reversal"):
@@ -370,3 +393,573 @@ def diagnose_recording(laps):
         stints.append(tuple(current))
     return tuple(diagnose_run(s) for s in stints)
 
+
+
+# Evidence-bound engineering trials and regional A/B (Block B).
+WHEELS=("rl","rr","fl","fr")
+MIN_LAPS=3
+RULE_SCHEMA="engineering-v1"
+
+@dataclass(frozen=True)
+class Rule:
+    parameter: str
+    phase: tuple
+    metric: str
+    guard: str
+    alternatives: tuple
+    # Numerical direction in a verified menu, not an unconditional remedy.
+    direct: tuple = ()
+
+RULES={
+    "front_wing":Rule("front_wing",("cornering",),"steering_demand","rear_yaw",
+        ("траектория и скорость входа","режим аэродинамики","передние шины и повреждения"),("increase",)),
+    "rear_wing":Rule("rear_wing",("cornering",),"rear_yaw","steering_demand",
+        ("смена направления","поребрик","режим аэродинамики и состояние шин"),("increase",)),
+    "on_throttle_diff":Rule("on_throttle_diff",("turn_exit","exit_acceleration"),"rear_rotation","rear_yaw",
+        ("дозирование газа","следующий поворот","работа TC и разгрузка колеса"),("decrease",)),
+    "off_throttle_diff":Rule("off_throttle_diff",("turn_entry","cornering"),"steering_demand","rear_yaw",
+        ("торможение","передача и торможение двигателем","линия входа"),("increase","decrease")),
+    "front_camber":Rule("front_camber",("cornering",),"front_contact","braking_distance",
+        ("нагрузка шины","давление","схождение и температура; нет трёх зон протектора")),
+    "rear_camber":Rule("rear_camber",("cornering","turn_exit"),"rear_contact","rear_rotation",
+        ("дифференциал","давление","нагрузка и состав шины")),
+    "front_toe":Rule("front_toe",("turn_entry",),"steering_demand","front_contact",
+        ("геометрия и подвеска","режим аэродинамики","неподтверждённый знак меню")),
+    "rear_toe":Rule("rear_toe",("cornering","turn_entry"),"rear_yaw","rear_contact",
+        ("дифференциал","геометрия и давление","неподтверждённый знак меню")),
+    "front_suspension":Rule("front_suspension",("cornering","turn_entry"),"front_travel","front_load_loss",
+        ("поребрик","клиренс","стабилизатор и шины"),("decrease",)),
+    "rear_suspension":Rule("rear_suspension",("cornering","turn_exit"),"rear_travel","rear_load_loss",
+        ("поребрик","дифференциал","клиренс и шины"),("decrease",)),
+    "front_anti_roll_bar":Rule("front_anti_roll_bar",("cornering",),"steering_demand","rear_yaw",
+        ("траектория","передняя подвеска и шины","аэродинамика"),("decrease",)),
+    "rear_anti_roll_bar":Rule("rear_anti_roll_bar",("cornering",),"rear_yaw","rear_rotation",
+        ("смена направления","шины и дифференциал","аэро и поребрики"),("decrease",)),
+    "front_ride_height":Rule("front_ride_height",("cornering","turn_entry"),"front_height_loss","front_travel",
+        ("неровность","передняя подвеска","топливо и аэрорежим"),("increase",)),
+    "rear_ride_height":Rule("rear_ride_height",("cornering","turn_exit"),"rear_height_loss","rear_travel",
+        ("неровность","задняя подвеска","нагрузка, тяга и топливо"),("increase",)),
+    "brake_pressure":Rule("brake_pressure",("approach_braking","turn_entry"),"braking_distance","rear_yaw",
+        ("ABS","баланс тормозов","сцепление и точка торможения"),("decrease",)),
+    "front_brake_bias":Rule("front_brake_bias",("approach_braking","turn_entry"),"brake_imbalance","braking_distance",
+        ("ABS","передние/задние шины","техника торможения и поверхность"),("increase","decrease")),
+}
+for name,w in zip(("rear_left","rear_right","front_left","front_right"),WHEELS):
+    k=name+"_pressure"
+    RULES[k]=Rule(k,("cornering","turn_exit","turn_entry"),"contact_"+w,"thermal_"+w,
+        ("нагрузка конкретного колеса","состав и возраст шин","прогрев и давление; нет универсального окна"))
+assert set(RULES)==set(FIELDS)
+
+@dataclass(frozen=True)
+class RegionObservation:
+    parameter: str
+    lap: int
+    bin_index: int
+    distance_m: float
+    phase: str
+    sector: int | None
+    metrics: tuple
+    sequences: tuple
+    # Matched comparison uses actual input values, not an assertion by Qwen.
+    signature: tuple
+    primary: float
+    guard: float
+
+@dataclass(frozen=True)
+class EngineeringTrial:
+    parameter: str
+    direction: str
+    code: str
+    region_m: tuple
+    phase: str
+    sector: int | None
+    observations: tuple
+    alternatives: tuple
+    rationale: str
+    tradeoff: str
+
+@dataclass(frozen=True)
+class ParameterEffect:
+    parameter: str
+    region_m: tuple
+    metric: str
+    guard_metric: str
+    baseline: float
+    variant: float
+    guard_baseline: float
+    guard_variant: float
+    status: str
+    source_ranges: tuple
+    # Reverting the one observed change is the only qualified direction
+    # when the actual comparison was detrimental; no extrapolated step.
+    followup_direction: str | None = None
+    baseline_inputs: tuple = ()
+    variant_inputs: tuple = ()
+
+
+def finite(x):
+    return type(x) in (int,float) and math.isfinite(x)
+
+
+def data_for(s,lap):
+    """Fresh packet-bound values with exact source sequence. Reject duplicates,
+    future/cross-lap references, unknown packet channels and malformed ages.
+    Older fixture samples remain usable by the legacy factual detectors.
+    """
+    if not isinstance(s,DistanceSample) or not _valid(s,lap):
+        return {},{}
+    data,refs={},{}
+    kinds=set()
+    for b in s.sensor_blocks:
+        if (not isinstance(b,SensorBlock) or b.packet in kinds or b.packet not in TTL
+                or type(b.sequence) is not int or not 1<=b.sequence<=s.sequence
+                or not finite(b.game_seconds) or not 0<=s.game_seconds-b.game_seconds<=TTL[b.packet]
+                or not isinstance(b.values,tuple)):
+            return {},{}
+        kinds.add(b.packet)
+        for n,v in b.values:
+            if n not in RUN_CHANNELS.get(b.packet,()) or n in data or not finite(v):
+                return {},{}
+            data[n]=v
+            refs[n]=b.sequence
+    return data,refs
+
+
+def _vals(d,names):
+    vals=tuple(d.get(n) for n in names)
+    return vals if all(finite(x) for x in vals) else None
+
+def _sensor_axle(d,name,axle):
+    return _vals(d,tuple(name+"_"+w for w in (WHEELS[:2] if axle=="rear" else WHEELS[2:])))
+
+def _mode(d):
+    # Packet 16 takes precedence for actual 2026 cars. DRS alone never
+    # represents active aero. In absence of 16 don't make an aero diagnosis.
+    m=d.get("active_aero_mode")
+    return m if m in (0,1) else None
+
+def _smooth(d):
+    return all(d.get("surface_type_"+w)==0 for w in WHEELS)
+
+def _condition(d):
+    return (_smooth(d) and d.get("traction_control") in (0,1,2) and
+            d.get("abs_enabled") in (0,1) and d.get("actual_compound") in (16,17,18,19,20,21,22)
+            and d.get("live_brake_bias") is not None and d.get("ers_deploy_mode") in (0,1,2,3))
+
+def _compatible(a,b):
+    # Same modes and surface; no gear change, intermittent mode/assist
+    # or per-wheel missing facts should be translated into setup evidence.
+    keys=("traction_control","abs_enabled","actual_compound","live_brake_bias",
+          "ers_deploy_mode","gear")
+    return (_condition(a) and _condition(b) and all(a.get(k) is not None and a[k]==b.get(k) for k in keys)
+            and _mode(a) is not None and _mode(a)==_mode(b))
+
+def _relative_loss(a,b):
+    if a is None or b is None or min(map(abs,a))<=1e-6:
+        return None
+    return max((abs(x)-abs(y))/abs(x) for x,y in zip(a,b))
+
+def _relative_change(a,b):
+    if a is None or b is None or max(map(abs,a))<=1e-6:
+        return None
+    return max(abs(y-x) for x,y in zip(a,b))/max(map(abs,a))
+
+def _contact(d,axle):
+    # Ratio of reported lateral vs vertical per-wheel forces; wire units
+    # may differ, so only same-channel/vehicle comparative proxy, NOT mu.
+    lat,vert=_sensor_axle(d,"wheel_lat_force",axle),_sensor_axle(d,"wheel_vert_force",axle)
+    if lat is None or vert is None or min(map(abs,vert))<=1e-6:
+        return None
+    return sum(abs(x)/abs(y) for x,y in zip(lat,vert))/2
+
+def _single_contact(d,w):
+    pair=_vals(d,("wheel_lat_force_"+w,"wheel_vert_force_"+w))
+    return abs(pair[0])/abs(pair[1]) if pair is not None and abs(pair[1])>1e-6 else None
+
+def _rear_rotation(d):
+    v=_vals(d,tuple("wheel_speed_"+w for w in WHEELS))
+    if v is None or min(v)<=1e-6:
+        return None
+    return max(v[:2])/median(v[2:])
+
+def _braking_distance(a,s):
+    # Distance required to lose one squared-speed unit under observed pedal.
+    # Only meaningful for matched braking opportunity, not actual full stop.
+    delta=a.speed_kph**2-s.speed_kph**2
+    return (s.distance_m-a.distance_m)/delta if delta>100 and min(a.brake,s.brake)>=.3 else None
+
+def _brake_imbalance(a,b):
+    vals=_vals(a,tuple("wheel_speed_"+w for w in WHEELS))
+    new=_vals(b,tuple("wheel_speed_"+w for w in WHEELS))
+    if vals is None or new is None or min(vals)<=1e-6 or min(new)<0:
+        return None
+    return abs(median(new[:2])/median(vals[:2])-median(new[2:])/median(vals[2:]))
+
+def _phase_points(lap):
+    return {p.bin_index:p.phase for window in classify_lap_phases(lap).windows for p in window.points}
+
+def _metric(rule,a,s,x,y):
+    # All primary scores are "smaller is preferable" within matched context;
+    # guards likewise. Some are relative proxies, not physical parameters.
+    rear_yaw=abs(y["chassis_yaw"]) if "chassis_yaw" in y else None
+    if not finite(rear_yaw):
+        return None
+    yaw_rate=abs(y.get("angular_vy",float("nan")))
+    # Rotation response is interpreted only comparatively; unknown sign/axis
+    # qualification makes absence or implausible zero response unusable.
+    steer_angle=abs(y.get("front_wheels_angle",float("nan")))
+    demand=steer_angle/max(yaw_rate,.02) if finite(steer_angle) and finite(yaw_rate) and yaw_rate>.02 else None
+    contact={axle:_contact(y,axle) for axle in ("front","rear")}
+    rear_rotation=_rear_rotation(y)
+    brake_distance=_braking_distance(a,s)
+    values={"rear_yaw":rear_yaw,"steering_demand":demand,
+            "front_contact":-contact["front"] if contact["front"] is not None else None,
+            "rear_contact":-contact["rear"] if contact["rear"] is not None else None,
+            "rear_rotation":abs(rear_rotation-1) if rear_rotation is not None else None,
+            "braking_distance":brake_distance,"brake_imbalance":_brake_imbalance(x,y)}
+    for axle in ("front","rear"):
+        travel=_relative_change(_sensor_axle(x,"suspension_position",axle),_sensor_axle(y,"suspension_position",axle))
+        loss=_relative_loss(_sensor_axle(x,"wheel_vert_force",axle),_sensor_axle(y,"wheel_vert_force",axle))
+        old,new=x.get(axle+"_aero_height"),y.get(axle+"_aero_height")
+        height=(1-new/old if finite(old) and finite(new) and old>1e-6 and new>=0 else None)
+        values.update({axle+"_travel":travel,axle+"_load_loss":max(loss,0) if loss is not None else None,
+                       axle+"_height_loss":max(height,0) if height is not None else None})
+    for w in WHEELS:
+        c=_single_contact(y,w)
+        p=y.get("tyre_pressure_"+w)
+        t=y.get("tyre_surface_temp_"+w)
+        old_t=x.get("tyre_surface_temp_"+w)
+        # Validate actual pressure and temperature, but never infer a target
+        # from them. Compare observed contact proxy plus thermal rise only.
+        values["contact_"+w]=-c if c is not None and finite(p) and p>0 else None
+        values["thermal_"+w]=abs(t-old_t) if finite(t) and finite(old_t) and finite(p) and p>0 else None
+    # Front camber needs a separate braking guard, which is not measured in
+    # the same cornering sample. A separate guard is obtained from lap pace/
+    # wear and braking opportunities by the caller, not filled with a zero.
+    guard=values.get(rule.guard)
+    if rule.parameter=="front_camber":
+        guard=rear_yaw
+    if rule.parameter=="front_toe":
+        guard=values["front_contact"]
+    primary=values.get(rule.metric)
+    return (primary,guard) if finite(primary) and finite(guard) else None
+
+
+def region_observation(lap,parameter,index,*,phases=None,points=None,cache=None):
+    """Local measurement for one parameter, with actual phase and provenance."""
+    rule=RULES.get(parameter)
+    if rule is None or type(index) is not int:
+        return None
+    # Strict regional setup comparison; traffic in other regions does not
+    # invalidate this local measurement.
+    if event_state(lap.traffic_bins,index,radius=1)!=CLEAR:
+        return None
+    phases=_phase_points(lap) if phases is None else phases
+    phase=phases.get(index)
+    if phase not in rule.phase:
+        return None
+    points={s.bin_index:s for s in lap.samples} if points is None else points
+    a,s=points.get(index-1),points.get(index)
+    if not _valid(a,lap) or not _valid(s,lap) or not _adjacent(a,s) or min(a.speed_kph,s.speed_kph)<50:
+        return None
+    x,xr=data_for(a,lap) if cache is None else cache[index-1]
+    y,yr=data_for(s,lap) if cache is None else cache[index]
+    if not _compatible(x,y):
+        return None
+    xy=_vals(x,("world_x","world_z"))
+    xy2=_vals(y,("world_x","world_z"))
+    if xy is None or xy2 is None or not 1<=math.dist(xy,xy2)<=110:
+        return None
+    # Actual tyre conditions and measured wheel geometry are required for
+    # geometry/pressure hypotheses; unknown data is not a positive test.
+    if "camber" in parameter:
+        axle=parameter.split("_")[0]
+        if any(_sensor_axle(y,name,axle) is None for name in ("wheel_camber","wheel_camber_gain","wheel_vert_force",
+                                                    "tyre_pressure","tyre_surface_temp","tyre_wear")):
+            return None
+    if "toe" in parameter and any(_sensor_axle(y,n,parameter.split("_")[0]) is None
+            for n in ("tyre_pressure","tyre_surface_temp","tyre_wear")):
+        return None
+    metric=_metric(rule,a,s,x,y)
+    if metric is None:
+        return None
+    primary,guard=metric
+    refs=tuple(sorted(set((a.sequence,s.sequence,*xr.values(),*yr.values()))))
+    mode=(_mode(y),y["gear"],y["traction_control"],y["abs_enabled"],y["actual_compound"],
+          y["ers_deploy_mode"],y["live_brake_bias"])
+    # Include exact path anchors and entry input. Bias itself may change in
+    # a bias A/B; signature omits only that explicitly changed knob.
+    if parameter=="front_brake_bias":
+        mode=mode[:-1]
+    signature=(a.distance_m,s.distance_m,a.speed_kph,s.speed_kph,a.steer,s.steer,
+               a.throttle,s.throttle,a.brake,s.brake,*xy,*xy2,mode)
+    sector=y.get("sector")
+    sector=int(sector)+1 if sector in (0,1,2) else None
+    metrics=[(rule.metric,primary),(rule.guard if parameter!="front_camber" else "rear_yaw",guard),
+             ("speed_kph",s.speed_kph),("steer_before",a.steer),("steer_after",s.steer),
+             ("lateral_g_before",a.lateral_g),("lateral_g_after",s.lateral_g)]
+    for name in ("front_wheels_angle","angular_vy","chassis_yaw"):
+        if name in x and name in y: metrics.extend(((name+"_before",x[name]),(name+"_after",y[name])))
+    if parameter.endswith("_pressure") and parameter!="brake_pressure":
+        w=dict(zip(("rear_left","rear_right","front_left","front_right"),WHEELS))[parameter.removesuffix("_pressure")]
+        for name in ("tyre_pressure","tyre_surface_temp","tyre_inner_temp","tyre_wear"):
+            if name+"_"+w in y: metrics.append((name+"_"+w,y[name+"_"+w]))
+    if "suspension" in parameter or "ride_height" in parameter:
+        axle=parameter.split("_")[0]
+        for name,value in (("relative_travel_change",_relative_change(_sensor_axle(x,"suspension_position",axle),_sensor_axle(y,"suspension_position",axle))),
+             ("relative_load_loss",_relative_loss(_sensor_axle(x,"wheel_vert_force",axle),_sensor_axle(y,"wheel_vert_force",axle))),
+             ("edge_height_before_wire",x.get(axle+"_aero_height")),("edge_height_after_wire",y.get(axle+"_aero_height"))):
+            if finite(value): metrics.append((name,value))
+    return RegionObservation(parameter,lap.lap,index,s.distance_m,phase,sector,
+        tuple(metrics),refs,signature,primary,guard)
+
+
+def comparable_inputs(a,b,*,setup_trial=False):
+    if a.phase!=b.phase or a.bin_index!=b.bin_index or a.signature[-1]!=b.signature[-1]:
+        return False
+    # Fixed distance and line, matched approach and control input. Steer at
+    # the end is a response metric for some controls, not a matching feature.
+    x,y=a.signature,b.signature
+    limits=(15,15,10,15,.15,.25,.15,.15,.15,.15,5,5,5,5)
+    return all(abs(u-v)<=lim for u,v,lim in zip(x[:-1],y[:-1],limits))
+
+
+def _direct(lap,a,s,x,y,phase):
+    """Candidate direction from independent *observed* signals, provisional
+    broad evidence thresholds. Geometry/tyres require a measured A/B, not
+    direction from absolute wire speed/temperature.
+    """
+    if not _compatible(x,y) or not _smooth(y):
+        return ()
+    if min(a.speed_kph,s.speed_kph)<50:
+        return ()
+    result=[]
+    # Similar curvature/radius at adjacent measured points: independent
+    # yaw-response corroboration, not just steer and lateral acceleration.
+    xa,ya=_vals(x,("front_wheels_angle","angular_vy","chassis_yaw")), _vals(y,("front_wheels_angle","angular_vy","chassis_yaw"))
+    if xa and ya and abs(xa[1])>.04 and abs(ya[1])>.04 and xa[1]*ya[1]>0:
+        stable=(abs(s.speed_kph-a.speed_kph)<=10 and abs(s.throttle-a.throttle)<=.15 and
+                abs(s.brake-a.brake)<=.15 and s.steer*a.steer>0 and s.lateral_g*a.lateral_g>0)
+        deficit=(stable and abs(s.steer)-abs(a.steer)>=.10 and abs(ya[0])-abs(xa[0])>=.015
+                 and abs(ya[1])<=abs(xa[1])*1.10 and abs(s.lateral_g)-abs(a.lateral_g)<=.05
+                 and max(abs(xa[2]),abs(ya[2]))<.10)
+        rear=(s.steer*a.steer<0 and min(abs(s.steer),abs(a.steer))>=.12
+              and s.lateral_g*a.lateral_g>0 and min(abs(s.lateral_g),abs(a.lateral_g))>=.65
+              and abs(ya[2])>=.08 and abs(ya[2])>=abs(xa[2])+.03
+              and abs(s.throttle-a.throttle)<=.15 and max(a.brake,s.brake)<.15
+              and abs(s.speed_kph-a.speed_kph)<=15)
+        fast=min(a.speed_kph,s.speed_kph)>=180 and _mode(y)==0
+        slow=max(a.speed_kph,s.speed_kph)<=160
+        coast=max(a.throttle,s.throttle)<=.10 and max(a.brake,s.brake)<=.15
+        if phase=="cornering" and deficit:
+            if fast:result.append(("front_wing","increase","steering_response_and_yaw"))
+            elif slow and coast:result.append(("off_throttle_diff","decrease","coast_response_and_yaw"))
+            elif slow:result.append(("front_anti_roll_bar","decrease","steering_response_and_yaw"))
+        if phase in ("turn_entry","cornering") and rear:
+            if fast and phase=="cornering":result.append(("rear_wing","increase","correction_and_chassis_yaw"))
+            elif slow and coast:result.append(("off_throttle_diff","increase","coast_correction_and_yaw"))
+            elif slow and phase=="cornering":result.append(("rear_anti_roll_bar","decrease","correction_and_chassis_yaw"))
+    # A relative change in stroke + unloading on the same axle, with
+    # distinct sources (Motion Ex and Motion). Never call it bottoming.
+    for axle in ("front","rear"):
+        travel=_relative_change(_sensor_axle(x,"suspension_position",axle),_sensor_axle(y,"suspension_position",axle))
+        load=_relative_loss(_sensor_axle(x,"wheel_vert_force",axle),_sensor_axle(y,"wheel_vert_force",axle))
+        acceleration=_sensor_axle(y,"suspension_acceleration",axle)
+        prev_acc=_sensor_axle(x,"suspension_acceleration",axle)
+        spike=(acceleration is not None and prev_acc is not None and max(map(abs,prev_acc))>1e-6 and
+               max(map(abs,acceleration))>=3*max(map(abs,prev_acc)))
+        vg=(finite(a.vertical_g) and finite(s.vertical_g) and abs(s.vertical_g-a.vertical_g)>=.8)
+        old,new=x.get(axle+"_aero_height"),y.get(axle+"_aero_height")
+        height=(finite(old) and finite(new) and old>1e-6 and 0<=new<=.20*old)
+        if phase in RULES[axle+"_suspension"].phase and travel is not None and travel>=.25 and load is not None and load>=.40 and spike and vg:
+            if height and phase in RULES[axle+"_ride_height"].phase:
+                result.append((axle+"_ride_height","increase","edge_height_travel_and_load"))
+            else:
+                result.append((axle+"_suspension","decrease","travel_acceleration_and_load"))
+    return tuple(result)
+
+
+def engineering_trials(laps):
+    """Collect repeated direct trials on complete local evidence. No synthetic
+    calibration record is loaded into production. Conservative thresholds are
+    initial qualification heuristics; controlled A/B is required for effect.
+    """
+    groups={}
+    if len(laps)<MIN_LAPS:
+        return ()
+    from setup_ab_experiment import _trial
+    if not _trial(laps,source=laps[0].source,local_traffic=True):
+        return ()
+    for lap in laps:
+        if lap.conditions is None:
+            continue
+        phases=_phase_points(lap)
+        points={s.bin_index:s for s in lap.samples}
+        cache={i:data_for(s,lap) for i,s in points.items()}
+        for index,phase in phases.items():
+            a,s=points.get(index-1),points.get(index)
+            if not _valid(a,lap) or not _valid(s,lap) or not _adjacent(a,s):
+                continue
+            x,xr=cache[index-1];y,yr=cache[index]
+            for parameter,direction,code in _direct(lap,a,s,x,y,phase):
+                obs=region_observation(lap,parameter,index,phases=phases,points=points,cache=cache)
+                if obs is not None:
+                    groups.setdefault((parameter,direction,code,index),[]).append(obs)
+        # Independent high-rate brake rotation events + ABS/straight and
+        # same axle/phase evidence. A positive opportunity must be retained.
+        episodes=tuple(e for e in lap.rotation_episodes if e.code=="brake_axle_drop"
+            and e.wheel in WHEELS and finite(e.distance_m) and 0<=e.distance_m<30000
+            and finite(e.extreme_ratio) and 0<=e.extreme_ratio<.5
+            and finite(e.duration_s) and .08-1e-9<=e.duration_s<=2 and e.samples>=3
+            and lap.start_sequence<=e.start_sequence<=e.end_sequence<lap.end_sequence
+            and len(e.source_sequences)>=3 and all(type(n) is int and 1<=n<lap.end_sequence for n in e.source_sequences))
+        for index in sorted({int(e.distance_m//50) for e in episodes}):
+            a,s=points.get(index-1),points.get(index)
+            if not _valid(a,lap) or not _valid(s,lap):
+                continue
+            x,xr=cache[index-1];y,yr=cache[index]
+            if not _compatible(x,y) or y.get("abs_enabled")!=0 or max(abs(a.steer),abs(s.steer))>.12:
+                continue
+            hit={e.wheel for e in episodes if int(e.distance_m//50)==index}
+            if hit==set(WHEELS):
+                parameter,direction,code="brake_pressure","decrease","both_axles_brake_rotation"
+            elif hit==set(WHEELS[2:]):
+                parameter,direction,code="front_brake_bias","decrease","front_axle_brake_rotation"
+            elif hit==set(WHEELS[:2]):
+                parameter,direction,code="front_brake_bias","increase","rear_axle_brake_rotation"
+            else:
+                continue
+            obs=region_observation(lap,parameter,index,phases=phases,points=points,cache=cache)
+            if obs is not None:
+                from dataclasses import replace
+                measured_events=tuple(e for e in episodes if int(e.distance_m//50)==index)
+                high_rate=tuple((f"brake_rotation_{e.wheel}",e.extreme_ratio) for e in measured_events)
+                obs=replace(obs,metrics=obs.metrics[:2]+high_rate+obs.metrics[2:],
+                    sequences=tuple(sorted(set(obs.sequences+tuple(
+                    n for e in measured_events for n in e.source_sequences)))))
+                groups.setdefault((parameter,direction,code,index),[]).append(obs)
+    result=[]
+    for (parameter,direction,code,i),rows in groups.items():
+        if (len(rows)<MIN_LAPS or len(set(r.lap for r in rows))!=len(rows)
+                or not all(comparable_inputs(rows[0],r) for r in rows[1:])):
+            continue
+        rule=RULES[parameter]
+        # Multiple contradictory directions for a parameter/region are not
+        # an actionable hypothesis.
+        if any(p==parameter and j==i and d!=direction and len(rr)>=MIN_LAPS
+               for (p,d,_,j),rr in groups.items()):
+            continue
+        wording={
+            "steering_response_and_yaw":"Растёт запрос рулём, но реакция по вращению и боковой нагрузке не растёт.",
+            "coast_response_and_yaw":"На накате растёт запрос рулём без сопоставимой реакции машины.",
+            "correction_and_chassis_yaw":"Повторяется коррекция с ростом угла кузова к направлению движения.",
+            "coast_correction_and_yaw":"На входе без газа повторяется коррекция с ростом угла кузова.",
+            "travel_acceleration_and_load":"В одной зоне повторяются скачок хода и ускорения подвески с падением относительной нагрузки колеса.",
+            "edge_height_travel_and_load":"Повторяется уменьшение высоты края планки вместе с изменением хода и нагрузки оси.",
+            "both_axles_brake_rotation":"При торможении без ABS повторно падает нормированное вращение колёс обеих осей.",
+            "front_axle_brake_rotation":"При торможении без ABS повторно падает нормированное вращение передних колёс.",
+            "rear_axle_brake_rotation":"При торможении без ABS повторно падает нормированное вращение задних колёс.",
+        }[code]
+        result.append(EngineeringTrial(parameter,direction,code,(i*50,(i+1)*50),rows[0].phase,
+            rows[0].sector if all(r.sector==rows[0].sector for r in rows) else None,
+            tuple(rows),rule.alternatives,wording,CONTROLS[parameter].tradeoff))
+    return tuple(sorted(result,key=lambda t:(-len(t.observations),t.region_m,t.parameter))[:8])
+
+
+def _braking_guard(a,b):
+    """Independent, matched braking opportunities for front camber. Select
+    the baseline straight brake region before observing the variant."""
+    aa=[{p.bin_index:p for p in l.samples} for l in a]
+    bb=[{p.bin_index:p for p in l.samples} for l in b]
+    for i in sorted(set.intersection(*(set(m) for m in aa))):
+        def read(lap,m):
+            x,y=m.get(i-1),m.get(i)
+            if not _valid(x,lap) or not _valid(y,lap) or not _adjacent(x,y):
+                return None
+            if max(abs(x.steer),abs(y.steer))>.12 or event_state(lap.traffic_bins,i,radius=1)!=CLEAR:
+                return None
+            d,dr=data_for(x,lap);e,er=data_for(y,lap)
+            if not _compatible(d,e):
+                return None
+            metric=_braking_distance(x,y)
+            if metric is None:
+                return None
+            return metric,(x.speed_kph,x.brake,y.brake,x.distance_m,y.distance_m),tuple(sorted(set((*dr.values(),*er.values()))))
+        baseline=[read(l,m) for l,m in zip(a,aa)]
+        if any(v is None for v in baseline):
+            continue
+        variant=[read(l,m) for l,m in zip(b,bb)]
+        if any(v is None for v in variant):
+            return None
+        if not all(all(abs(u-v)<=lim for u,v,lim in zip(x[1],y[1],(10,.15,.15,15,15))) for x,y in zip(baseline,variant)):
+            return None
+        x=[v[0] for v in baseline];y=[v[0] for v in variant]
+        return median(x),median(y),max(max(x)-min(x),max(y)-min(y),abs(median(x))*.05,1e-6)
+    return None
+
+
+def compare_parameter(baseline,variant,parameter,region=()):
+    """One-factor A/B on parameter-relevant, measured metric and guard.
+    Select the baseline opportunity before inspecting variant outcome.
+    Lower score is favourable; require effect larger than observed spreads.
+    """
+    if parameter not in RULES or len(baseline)!=3 or len(variant)!=3:
+        return None
+    from setup_ab_experiment import _trial
+    a0,b0=baseline[0],variant[0]
+    if (a0.source!=b0.source or not _trial(baseline,source=a0.source,local_traffic=True)
+            or not _trial(variant,source=b0.source,local_traffic=True)
+            or (a0.profile_id,a0.recording_id,a0.session_uid,a0.player_index,a0.context,a0.weather,a0.compound,
+                a0.conditions.team_id,a0.conditions.environment[2:],a0.conditions.auxiliary_setup)!=
+               (b0.profile_id,b0.recording_id,b0.session_uid,b0.player_index,b0.context,b0.weather,b0.compound,
+                b0.conditions.team_id,b0.conditions.environment[2:],b0.conditions.auxiliary_setup)
+            or baseline[-1].end_sequence>=variant[0].start_sequence
+            or [k for k,x,y in zip(FIELDS,a0.conditions.setup_values,b0.conditions.setup_values) if x!=y]!=[parameter]):
+        return None
+    for l,r in zip(baseline,variant):
+        if (abs(l.fuel_start_kg-r.fuel_start_kg)>6 or abs(l.tyre_age_start-r.tyre_age_start)>6
+                or any(abs(x-y)>5 for x,y in zip(l.conditions.wear_start,r.conditions.wear_start))
+                or any(max(l.conditions.temperature_range[i+1],r.conditions.temperature_range[i+1])-
+                    min(l.conditions.temperature_range[i],r.conditions.temperature_range[i])>3 for i in (0,2))):
+            return None
+    rule=RULES[parameter]
+    base_maps=[_phase_points(lap) for lap in baseline]
+    var_maps=[_phase_points(lap) for lap in variant]
+    bpoints=[{s.bin_index:s for s in l.samples} for l in baseline]
+    vpoints=[{s.bin_index:s for s in l.samples} for l in variant]
+    indices=sorted(set.intersection(*(set(m) for m in base_maps)))
+    if region:
+        indices=[i for i in indices if region[0]<=i*50<region[1]]
+    for i in indices:
+        aa=tuple(region_observation(l,parameter,i,phases=m,points=p) for l,m,p in zip(baseline,base_maps,bpoints))
+        if any(o is None for o in aa) or not all(comparable_inputs(aa[0],o) for o in aa[1:]):
+            continue
+        # Do not try subsequent regions merely because the variant failed
+        # or produced an unfavourable result in the preselected opportunity.
+        bb=tuple(region_observation(l,parameter,i,phases=m,points=p) for l,m,p in zip(variant,var_maps,vpoints))
+        if any(o is None for o in bb) or not all(comparable_inputs(a,b) for a,b in zip(aa,bb)):
+            return None
+        a,b=[r.primary for r in aa],[r.primary for r in bb]
+        ga,gb=[r.guard for r in aa],[r.guard for r in bb]
+        ap,bp=median(a),median(b);ag,bg=median(ga),median(gb)
+        noise=max(max(a)-min(a),max(b)-min(b),abs(ap)*.05,1e-6)
+        gnoise=max(max(ga)-min(ga),max(gb)-min(gb),abs(ag)*.05,1e-6)
+        if parameter=="front_camber":
+            extra=_braking_guard(baseline,variant)
+            if extra is None:
+                return None
+            ag,bg,gnoise=extra
+        delta,gd=bp-ap,bg-ag
+        status=("mixed" if delta < -noise and gd>gnoise else
+                "better" if delta < -noise else "worse" if delta>noise else
+                "guard_worse" if gd>gnoise else "inconclusive")
+        old=baseline[0].conditions.setup_values[FIELDS.index(parameter)]
+        new=variant[0].conditions.setup_values[FIELDS.index(parameter)]
+        # Observed change, not a guessed universal direction. Undoing a
+        # detrimental trial is meaningful for every one of the 20 controls.
+        followup=("decrease" if new>old else "increase") if status=="worse" and gd>=-gnoise else None
+        return ParameterEffect(parameter,(i*50,(i+1)*50),rule.metric,
+            rule.guard,ap,bp,ag,bg,status,
+            tuple((l.lap,l.start_sequence,l.end_sequence) for l in (*baseline,*variant)),
+            followup,aa,bb)
+    return None
