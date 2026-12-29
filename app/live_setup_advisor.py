@@ -15,7 +15,7 @@ import time
 
 from data_core_replay import project_owned_packet
 from setup_run_evidence import RunEvidenceCollector, RUN_CHANNELS
-from setup_diagnostics import diagnose_run, observe_lap
+from setup_diagnostics import diagnose_run, observe_lap, practice_hypotheses
 from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
@@ -107,6 +107,7 @@ class LiveSetupStatus:
     radio_traffic: str = UNKNOWN
     track_profile: dict | None = None
     garage_laps: tuple = ()
+    experiment_questions: tuple = ()
 
 
 def practice_owner(snapshot,profile_id):
@@ -152,6 +153,8 @@ class LiveSetupCore:
         self.options=()
         self.measured_laps=()
         self.trial_options=()
+        self.experiment_questions=()
+        self.experiment_window=()
         self.analysis_context=None
         self.calibrations=()
         self.last_quality_text=None
@@ -249,6 +252,8 @@ class LiveSetupCore:
         self.options=()
         self.measured_laps=self._measured_laps()
         self.trial_options=()
+        self.experiment_questions=()
+        self.experiment_window=()
         self.analysis_context=None
         self.calibrations=()
         self.last_quality_text=None
@@ -307,6 +312,7 @@ class LiveSetupCore:
                     # A changed split invalidates old location-dependent
                     # advice but must not fabricate a new setup version.
                     self.advice=None; self.options=(); self.trial_options=()
+                    self.experiment_questions=(); self.experiment_window=()
                     self.analysis_context=None; self.driver_check=None
                     self.evaluation=LiveEvaluationTracker(); self.calibrations=()
                 self.context=context
@@ -350,6 +356,8 @@ class LiveSetupCore:
                 self.briefing_sent=False
                 self.measured_laps=()
                 self.trial_options=()
+                self.experiment_questions=()
+                self.experiment_window=()
                 self.analysis_context=None
                 self.program=practice_program(self.context)
                 self.setup_marks.append((self.seq,game,observed,aux))
@@ -407,6 +415,8 @@ class LiveSetupCore:
 
     def _completed_lap(self,now):
         lap=self.collector.laps[-1]
+        self.experiment_questions=()
+        self.experiment_window=()
         # An inlap/garage arrival is the requested next action, not new
         # counterevidence. Preserve the exact outstanding decision until the
         # garage gate can run; a new setup/owner or old evidence still revokes.
@@ -438,6 +448,8 @@ class LiveSetupCore:
             l.setup_id==self.setup_id and not SETUP_UNCERTAIN.intersection(l.exclusions)
             for l in window)
         if complete_window:
+            self.experiment_questions=practice_hypotheses(window)
+            self.experiment_window=tuple((l.setup_id,l.end_sequence) for l in window)
             self.program=practice_program(self.context,window)
             self.trial_options=self._calibrated_options(window,now)
         outcome=self.evaluation.advance(self.collector.laps,now)
@@ -1037,6 +1049,10 @@ class LiveSetupCore:
             practice_completed=max(0,len(self.lap_marks)-1),trial_options=self.trial_options,
             analysis_context=self.analysis_context,briefing=self.briefing,radio_traffic=self.radio_traffic,
             track_profile=track_profile(self.context,self.collector.length),
+            experiment_questions=self.experiment_questions if self.setup_id is not None
+                and not (self.evaluation.effect and self.evaluation.effect.status=="collecting")
+                and self.experiment_window==tuple((l.setup_id,l.end_sequence) for l in self.collector.laps[-3:])
+                and all(l.setup_id==self.setup_id for l in self.collector.laps[-3:]) else (),
             garage_laps=tuple((l.lap,l.lap_time_ms,l.start_sequence,l.end_sequence)
                 for l in self.collector.laps if l.lap_time_ms and not
                 {"partial_start","partial_finish","distance_regression","pit_or_non_flying",

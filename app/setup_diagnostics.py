@@ -11,7 +11,8 @@ from statistics import median
 
 from setup_corner_phases import classify_lap_phases, matched_run, _valid, _adjacent
 from setup_knowledge import CONTROLS
-from setup_run_evidence import LapEvidence, BIN_METRES, DistanceSample, SensorBlock, RUN_CHANNELS, TTL
+from setup_run_evidence import (LapEvidence, BIN_METRES, DistanceSample, SensorBlock, RUN_CHANNELS, TTL,
+    RESOURCE_MIN_COVERAGE, RESOURCE_MAX_GAP_SECONDS)
 from setup_telemetry import FIELDS
 from setup_wheel_rotation import RotationEpisode
 from setup_traffic import event_state, CLEAR, UNKNOWN
@@ -963,3 +964,217 @@ def compare_parameter(baseline,variant,parameter,region=()):
             tuple((l.lap,l.start_sequence,l.end_sequence) for l in (*baseline,*variant)),
             followup,aa,bb)
     return None
+
+
+# Practice Block A — experimental questions, independent of edit/A-B authority.
+PRACTICE_WHEELS=("rear_left","rear_right","front_left","front_right")
+PRACTICE_MIN_WEAR_DELTA=.30  # pp/lap, screening threshold, not a target or physical defect
+PRACTICE_MAX_FUEL_SPREAD=6.
+PRACTICE_MAX_TEMPERATURE_SPREAD=3.
+
+# Observable signals, not a lookup from symptom to a presumed solution.
+# Each requires the parameter's actual phase and primary/guard measurements.
+PRACTICE_SIGNALS={
+    "front_wing":("steering_response",),
+    "rear_wing":("loaded_steering_reversal",),
+    "on_throttle_diff":("rear_rotation_excess_", "exit_throttle_lift"),
+    "off_throttle_diff":("steering_response","loaded_steering_reversal"),
+    "front_camber":("steering_response",),
+    "rear_camber":("loaded_steering_reversal","rear_rotation_excess_"),
+    "front_toe":("steering_response",),
+    "rear_toe":("loaded_steering_reversal",),
+    "front_suspension":("vertical_load_change",),
+    "rear_suspension":("vertical_load_change",),
+    "front_anti_roll_bar":("steering_response",),
+    "rear_anti_roll_bar":("loaded_steering_reversal",),
+    "front_ride_height":("vertical_load_change",),
+    "rear_ride_height":("vertical_load_change",),
+    "brake_pressure":("brake_reapplication","wheel_rotation_drop_"),
+    "front_brake_bias":("brake_reapplication","wheel_rotation_drop_"),
+    **{w+"_pressure":("tyre_surface_"+w,) for w in PRACTICE_WHEELS},
+}
+assert set(PRACTICE_SIGNALS)==set(RULES)==set(CONTROLS)
+
+
+@dataclass(frozen=True)
+class PracticeHypothesis:
+    parameter: str
+    question: str
+    signal: str
+    rationale: str
+    status: str  # needs_controlled_baseline / experimental / directional
+    direction: str | None  # only from existing independent directional evidence
+    region_m: tuple
+    phase: str | None
+    sector: int | None
+    primary_metric: str
+    guard_metric: str
+    baseline: tuple  # actual observations, not implied targets
+    source_ranges: tuple
+    alternatives: tuple
+    tradeoff: str
+    observations: tuple = ()
+    resource_sequences: tuple = ()  # per lap: boundary status/damage packet references
+    # Deliberately no target setting, confidence in causality or edit permission.
+
+
+def _practice_number(x, low, high):
+    return type(x) in (int,float) and math.isfinite(x) and low<=x<=high
+
+
+def _practice_resource_complete(lap):
+    r=lap.resources
+    if not r or r.changes or not _practice_number(r.fuel_used_kg,0,20) or r.wear_delta_pp is None:
+        return False
+    coverage={key:(fraction,gap) for key,fraction,gap in r.coverage}
+    if not all(key in coverage and _practice_number(coverage[key][0],RESOURCE_MIN_COVERAGE,1)
+               and _practice_number(coverage[key][1],0,RESOURCE_MAX_GAP_SECONDS)
+               for key in ("fuel","tyres","wheels","damage")):
+        return False
+    a,b=r.start,r.end
+    for start,end in ((a.status_sequence,b.status_sequence),(a.damage_sequence,b.damage_sequence)):
+        if not (type(start) is int and type(end) is int and 1<=start<end<=lap.end_sequence):
+            return False
+    if (a.compound!=lap.compound or b.compound!=lap.compound or
+            not _practice_number(a.age,0,255) or not _practice_number(b.age,0,255) or not 0<=b.age-a.age<=1
+            or not all(_practice_number(v,0,200) for v in (a.fuel,b.fuel))
+            or abs(a.fuel-b.fuel-r.fuel_used_kg)>.001
+            or a.damage_max!=0 or b.damage_max!=0):
+        return False
+    return (len(r.wear_delta_pp)==4 and a.wear_wheels is not None and b.wear_wheels is not None
+            and len(a.wear_wheels)==len(b.wear_wheels)==4
+            and all(_practice_number(x,0,100) and _practice_number(y,0,100) and _practice_number(d,0,100)
+                    and abs(y-x-d)<.001 for x,y,d in zip(a.wear_wheels,b.wear_wheels,r.wear_delta_pp)))
+
+
+def diagnostic_baseline(laps):
+    """Three consecutive measured laps on the same tyres/set of controls.
+
+    Accept measured natural wear even when it exceeds the tight A/B
+    start-wear spread. Do not call matched_run or use this as A/B authority.
+    """
+    from setup_ab_experiment import _trial
+    laps=tuple(laps)
+    if len(laps)!=3 or len({l.profile_id for l in laps})!=1:
+        return ()
+    if laps[0].source not in ("LIVE_RAW","REPLAY") or not _trial(
+            laps,source=laps[0].source,local_traffic=True):
+        return ()
+    if not all(_practice_resource_complete(l) for l in laps):
+        return ()
+    if max(l.fuel_start_kg for l in laps)-min(l.fuel_start_kg for l in laps)>PRACTICE_MAX_FUEL_SPREAD:
+        return ()
+    for i in (0,1):
+        vals=[v for l in laps for v in l.conditions.temperature_range[2*i:2*i+2]]
+        if max(vals)-min(vals)>PRACTICE_MAX_TEMPERATURE_SPREAD:
+            return ()
+    for a,b in zip(laps,laps[1:]):
+        x,y=a.resources.end,b.resources.start
+        if (abs(x.fuel-y.fuel)>.15 or not 0<=y.age-x.age<=1 or
+                any(abs(v-w)>.15 for v,w in zip(x.wear_wheels,y.wear_wheels))):
+            return ()
+    return laps
+
+
+def _practice_scope(parameter, symptom, row):
+    """Avoid using unrelated speed/phase/axle evidence as a setup question."""
+    speed=symptom.speed_kph
+    if parameter.endswith("_wing") and speed<180:
+        return False
+    if parameter.endswith("_anti_roll_bar") and speed>160:
+        return False
+    if parameter=="off_throttle_diff" and max(row.signature[6:8])>.10:
+        return False
+    if "suspension" in parameter or "ride_height" in parameter:
+        m=dict(row.metrics)
+        if m.get("relative_load_loss",0)<.20 or m.get("relative_travel_change",0)<.15:
+            return False
+        if "ride_height" in parameter and row.primary<.30:
+            return False
+    return True
+
+
+def _practice_regional(laps):
+    groups={}
+    for lap in laps:
+        phases=_phase_points(lap)
+        points={s.bin_index:s for s in lap.samples}
+        cache={i:data_for(s,lap) for i,s in points.items()}
+        for s in observe_lap(lap):
+            if s.traffic_state!=CLEAR:
+                continue
+            for parameter,codes in PRACTICE_SIGNALS.items():
+                if not any(s.code==c or (c.endswith("_") and s.code.startswith(c)) for c in codes):
+                    continue
+                row=region_observation(lap,parameter,s.bin_index,phases=phases,points=points,cache=cache)
+                if row is not None and _practice_scope(parameter,s,row):
+                    groups.setdefault((parameter,s.code,s.bin_index),{})[lap.lap]=(row,s)
+    for (parameter,code,index),by_lap in groups.items():
+        rows=tuple(row for row,_ in by_lap.values())
+        if len(rows)==3 and all(comparable_inputs(a,b) for i,a in enumerate(rows) for b in rows[i+1:]):
+            symptoms=tuple(s for _,s in by_lap.values())
+            yield parameter,code,index,rows,_explain(code,symptoms)[1]
+
+
+def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), region=(), direction=None, wear=()):
+    r=RULES[parameter]
+    guard="rear_yaw" if parameter=="front_camber" else r.guard
+    primary="wear_delta_pp_per_lap" if wear else r.metric
+    if wear:
+        guard="lap_pace_and_other_wheel_wear"
+    baseline=tuple(wear) if wear else tuple((o.lap,o.primary,o.guard) for o in rows)
+    return PracticeHypothesis(parameter,
+        "Проверить чувствительность: "+CONTROLS[parameter].title,signal,
+        rationale,status,direction,region,rows[0].phase if rows else None,
+        rows[0].sector if rows and all(o.sector==rows[0].sector for o in rows) else None,
+        primary,guard,baseline,tuple((l.lap,l.start_sequence,l.end_sequence) for l in laps),
+        r.alternatives,CONTROLS[parameter].tradeoff,tuple(rows),
+        tuple((l.lap,l.resources.start.status_sequence,l.resources.start.damage_sequence,
+               l.resources.end.status_sequence,l.resources.end.damage_sequence) for l in laps) if wear else ())
+
+
+def practice_hypotheses(laps):
+    """Independent question set for the practice controller (Block B).
+
+    A repeated local symptom with matched inputs -> one-variable experimental
+    question. A repeated wear-rate difference -> controlled baseline question
+    (not localization at the straight where cumulative wear was read).
+    Strong, independently qualified trials retain their direction; weaker
+    questions deliberately have none until a bounded trial is planned.
+    """
+    laps=diagnostic_baseline(laps)
+    if not laps:
+        return ()
+    result={}
+    # Preserve the old strict directional gate, including its wear spread.
+    strict=matched_run(laps,local_traffic=True,live_observation=laps[0].source=="LIVE_RAW")
+    if strict:
+        for t in engineering_trials(strict):
+            result.setdefault(t.parameter,_practice_question(t.parameter,"directional",t.rationale,laps,
+                signal=t.code,rows=t.observations,region=t.region_m,direction=t.direction))
+    for p,code,index,rows,meaning in _practice_regional(laps):
+        if p not in result:
+            result[p]=_practice_question(p,"experimental",
+                meaning+" Сравнить один параметр, остальное сохранить.",
+                laps,signal=code,rows=rows,region=(index*50,(index+1)*50))
+    rates=tuple(l.resources.wear_delta_pp for l in laps)
+    for i,w in enumerate(PRACTICE_WHEELS):
+        j=i^1
+        if all(r[i]-r[j]>=PRACTICE_MIN_WEAR_DELTA for r in rates):
+            diff=median(r[i]-r[j] for r in rates)
+            # A clean stable series already constitutes a baseline for a
+            # sensitivity test, not evidence that pressure/camber is wrong.
+            times=[l.lap_time_ms for l in laps]
+            controlled=all(l.eligible for l in laps) and max(times)-min(times)<=.02*median(times)
+            rationale=(f"На трёх кругах износ этой стороны оси выше на {diff:.2f} п.п. за круг (медиана). "
+                "Это может быть нормальной нагрузкой поворотов. "
+                + ("Есть исходная серия для сравнения одного изменения."
+                   if controlled else "Сначала нужна контрольная серия: тот же состав, стартовый возраст шин, топливо и стабильный темп."))
+            evidence=tuple((l.lap,r[i],r[j]) for l,r in zip(laps,rates))
+            # No instant 'change pressure' from accumulated wear or traffic.
+            # These are candidate sensitivities with explicit alternative
+            # explanations, not two simultaneous changes.
+            for p in (w+"_pressure",w.split("_")[0]+"_camber"):
+                result.setdefault(p,_practice_question(p,"experimental" if controlled else "needs_controlled_baseline",rationale,laps,signal="repeated_wear_rate_"+w,wear=evidence))
+    order={"directional":0,"experimental":1,"needs_controlled_baseline":2}
+    return tuple(sorted(result.values(),key=lambda h:(order[h.status],h.parameter)))

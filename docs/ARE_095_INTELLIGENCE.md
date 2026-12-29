@@ -1,5 +1,8 @@
 # ARE 0.9.5 — SETUP LAB Intelligence
 
+**QA Candidate №39: 8/10 PASS, QA-03 и QA-05 FAIL.** [Корректирующий блок A — Practice Engineering](ARE_095_PRACTICE_BLOCK_A.md): отдельный допуск к диагностическим/экспериментальным вопросам, без ослабления A/B и гаражного gate; следующие блоки B–G реализуют полный цикл, Qwen, память, брифинг и приёмку. До единой приёмки релиз заблокирован.
+
+
 Status: development, **not a release**. [Tracking issue #182](https://github.com/OldDubcev/AI-Race-Engineer/issues/182). Current production ARE 0.9.4;
 Launcher 2.0.1 and Ruslan Voice Engine 1.0.0 stay unchanged.
 Scope follows the owner-approved ROADMAP and SETUP_ENGINEERING (SE-3–9).
