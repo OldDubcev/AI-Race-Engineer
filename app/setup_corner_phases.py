@@ -256,3 +256,77 @@ def repeated_phases(laps, *, min_laps=3):
                  tuple(p for _,p in pairs)) for k,pairs in sorted(groups.items())
                  if len(pairs)>=min_laps)
 
+
+
+# D1: conservative version-scoped circuit landmarks, no visual track asset.
+PHASES={"approach_braking":"торможение","turn_entry":"вход в поворот",
+        "cornering":"дуга поворота","turn_exit":"выход из поворота",
+        "exit_acceleration":"разгон на выходе"}
+
+# Hungaroring, F1 25 2026 packet/build 25.1.27, 4378 m timing distance.
+# Number order: FIA 2026 Budapest circuit map, p. 2. Distance windows:
+# repeated observed owned practice laps (rounded conservatively to 25 m).
+# Not transferable to another build, circuit length, direction or sector.
+# 1A/12A and gaps deliberately have no numbered claim.
+HUNGARY_2026=(
+    (1,1,550,700),(2,1,1025,1250),(3,1,1250,1425),
+    (4,2,1750,1900),(5,2,1925,2225),(6,2,2325,2400),
+    (7,2,2400,2475),(8,2,2525,2650),(9,2,2650,2825),
+    (10,2,2850,3000),(11,2,3025,3200),(12,3,3475,3600),
+    (13,3,3700,3925),(14,3,3950,4225),
+)
+
+
+@dataclass(frozen=True)
+class TrackLocation:
+    region: tuple
+    sector: int | None
+    phase: str | None
+    corner: str | None=None
+    direction: str | None=None
+
+    @property
+    def text(self):
+        a,b=self.region
+        parts=[]
+        if self.corner:
+            parts.append(("Связка поворотов " if "–" in self.corner else "Поворот ")+self.corner)
+        elif self.direction:
+            parts.append(self.direction+" поворот")
+        if self.sector:
+            parts.append(f"сектор {self.sector}")
+        parts.append(f"участок {a:g}–{b:g} метров")
+        if self.phase in PHASES:
+            parts.append(PHASES[self.phase])
+        return ", ".join(parts).capitalize()+"."
+
+    @property
+    def topic(self):
+        return ("corner",self.corner,self.phase) if self.corner else ("distance",self.region,self.phase)
+
+
+def locate(context,length,region,phase=None,sector=None,direction=None):
+    if (not isinstance(region,tuple) or len(region)!=2 or
+            any(type(x) not in (int,float) or not math.isfinite(x) for x in region)
+            or not 0<=region[0]<region[1]<=30000):
+        return None
+    sector=sector if sector in (1,2,3) else None
+    corner=None
+    if (context.get("packet_format")==2026 and context.get("circuit_id")==9
+            and context.get("game_build")== (25,1,27) and length==4378 and sector is not None):
+        a,b=region
+        # Whole evidence region must belong to one unambiguous landmark.
+        rows=[n for n,s,lo,hi in HUNGARY_2026 if s==sector and lo<=a and b<=hi]
+        if len(rows)==1:
+            corner=str(rows[0])
+        elif sector==2 and 2325<=a<2400<b<=2475:
+            corner="6–7"
+    return TrackLocation(region,sector,phase,corner,direction if direction in ("левый","правый") else None)
+
+
+def related(region_a,region_b):
+    """Same or neighbouring 50 m observation, not arbitrary sector-wide merge."""
+    if not region_a or not region_b:
+        return region_a==region_b
+    return (region_a[0]<region_b[1]+50 and region_b[0]<region_a[1]+50
+            and max(region_a[1],region_b[1])-min(region_a[0],region_b[0])<=250)

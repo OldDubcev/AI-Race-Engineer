@@ -56,12 +56,10 @@ class DecisionProbe:
         if latency < WAIT_SECONDS:
             hypotheses=self.decision.context.get("analysis_hypotheses",())
             if hypotheses:
-                from local_engineer_ai import EngineeringAssessment
-                h=hypotheses[0]
-                direct=h["directional_allowed"]
-                row=EngineeringAssessment(h["id"],"directional_trial" if direct else "inspect",
-                    tuple(e["id"] for e in h["evidence"]),h["alternatives"][0]["id"],
-                    h["parameter"] if direct else None,h["direction"] if direct else None,h["test_id"])
+                from local_engineer_ai import engineering_reviews
+                rows=engineering_reviews(hypotheses)
+                row=next((v for v in rows.values() if v.status=="directional_trial"),
+                         next(v for v in rows.values() if v.status=="inspect"))
                 return Selection(assisted=True,analysis=row)
             i=min(1,len(self.decision.choices)-1)
             checks=permitted_checks(self.decision.choices[i]["code"])

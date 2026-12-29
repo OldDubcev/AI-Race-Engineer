@@ -62,13 +62,20 @@ def practice_display(state, *, context_stage=None, simulation=False):
         progress += "\n"+state.analysis_summary
     if state.ai_activity:
         progress += "\n"+state.ai_activity
+    from weekend_intelligence import plan_status
+    plan=plan_status(state)
+    if plan:
+        progress += "\n"+plan
     if program and program.focus != program.nominal:
         why = {"long_fuel": "по измеренному расходу и запасу топлива",
                "low_fuel": "по измеренному малому запасу топлива"}.get(program.observed_run)
         if why:
             progress += " Фокус изменён " + why + "."
     if state.previous_notes:
-        progress += " Есть наблюдения из предыдущих практик."
+        effects=sum(bool(n.effect) for n in state.previous_notes)
+        progress += f" Из предыдущих практик: {len(state.previous_notes)} наблюдений."
+        if effects:
+            progress += f" Измеренных эффектов сетапа: {effects}."
     if state.advice:
         advice = state.advice.text
         if "local_ai_selection" in state.advice.evidence:
@@ -82,6 +89,8 @@ def practice_display(state, *, context_stage=None, simulation=False):
         advice="\n".join(x for x in (advice,extra.text) if x)
     if state.effect is not None:
         advice = "\n".join(x for x in (advice, state.effect.summary) if x)
+    if getattr(state,"briefing","") and state.briefing not in advice:
+        advice="\n".join(x for x in (advice,state.briefing) if x)
     return focus, progress, advice
 
 

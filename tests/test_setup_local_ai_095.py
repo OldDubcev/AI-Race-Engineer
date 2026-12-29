@@ -305,9 +305,14 @@ class LocalAI095Tests(unittest.TestCase):
         core.setup_id=laps[-1].setup_id
         core.last_at=90.
         core._completed_lap(90.)
-        self.assertEqual(core.advice.kind,"test")
-        self.assertEqual(core.state().options,())
-        self.assertIsNone(decision_for(core.state()))
+        self.assertEqual(core.advice.kind,"observation")
+        self.assertNotIn("боксы",core.advice.text)
+        d=decision_for(core.state())
+        # A legacy observation/check cannot grant edit permission. Any
+        # directional experiment requires the separate independently
+        # validated candidate and real menu gate.
+        self.assertTrue(d is None or not d.context.get("analysis_hypotheses"))
+        self.assertTrue(d is None or all("боксы" not in c["radio"] for c in d.choices))
 
     def test_worker_shutdown_does_not_wait_for_local_model(self):
         gate=Event()

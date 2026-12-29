@@ -342,7 +342,7 @@ def still_valid(proposal,snapshot,**kwargs):
     return prepare(proposal.candidate,proposal.confirmation,snapshot,**kwargs)==proposal
 
 
-def trial_radio_payload(proposal):
+def trial_radio_payload(proposal,*,location=None):
     """Short Russian test call; retain measured signal and raw-range references."""
     if (not isinstance(proposal,Proposal) or not directional_evidence(proposal.candidate)
             or not all(wire_value(proposal.candidate.parameter,v) for v in (proposal.before,proposal.after))
@@ -356,18 +356,25 @@ def trial_radio_payload(proposal):
     else:
         number=f"{proposal.after:g}"+(" градуса" if c.parameter.endswith(("_camber","_toe")) else
                                       " PSI" if c.parameter.endswith("_pressure") else "")
+    before=f"{proposal.before:g}"
+    where=location.text if location is not None and location.region==c.region_m else f"Участок {c.region_m[0]}–{c.region_m[1]} метров."
+    if c.parameter in ("on_throttle_diff","off_throttle_diff","front_brake_bias","brake_pressure"):
+        before=radio_count(proposal.before,("процент","процента","процентов"))
     if c.target is not None:
-        text=(f"Участок {c.region_m[0]}–{c.region_m[1]} метров. {c.rationale} "
-              f"Если настройка доступна в гараже, попробуй проверенное значение: {CONTROLS[c.parameter].title.lower()} — {number}. "
+        text=(f"{where} {c.rationale} "
+              f"Если настройка доступна в гараже, попробуй проверенное значение: {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
               "Повторим серию в сопоставимых условиях.")
     elif c.parameter=="on_throttle_diff":
-        text=(f"На разгоне, участок {c.region_m[0]}–{c.region_m[1]} метров, повторяются раскрутка заднего колеса и сброс газа. "
-              f"Если настройка доступна в гараже, на следующий выезд попробуй: дифференциал под газом — {number}. "
+        text=(f"{where} На разгоне повторяются раскрутка заднего колеса и сброс газа. "
+              f"Если настройка доступна в гараже, на следующий выезд попробуй: дифференциал под газом — было {before}, попробуй {number}. "
               "Проверим тягу и стабильность.")
     else:
-        text=(f"Участок {c.region_m[0]}–{c.region_m[1]} метров. {c.rationale} "
-              f"Если настройка доступна в гараже, попробуй: {CONTROLS[c.parameter].title.lower()} — {number}. "
+        text=(f"{where} {c.rationale} "
+              f"Если настройка доступна в гараже, попробуй: {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
               "Сравним измерения и темп следующей серии.")
+    if len(text)>400:
+        text=(f"{where} Проверим {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
+              "Три сопоставимых круга; сравним основной показатель и темп.")
     evidence=("setup_hypothesis",c.parameter,proposal.source,
               "recording:"+c.recording_id,f"region:{c.region_m[0]}-{c.region_m[1]}m")+c.evidence_codes+tuple(
                  f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)

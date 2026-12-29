@@ -461,8 +461,15 @@ class LiveScreens090:
                         self._voice.submit(replace(entry,created_at=now),validator=guard_for(active))
                 return state
 
-        advice=next((a for a in (state.advice,state.ai_advice)
-                     if a is not None and a.key not in self._setup_announced),None)
+        choices=tuple(a for a in (state.advice,state.ai_advice)
+                      if a is not None and a.key not in self._setup_announced)
+        # A verified box/garage instruction or measured result is a driver
+        # action, not another ordinary progress report. Preserve an active
+        # transcript, but choose actions ahead of unspoken generic pace.
+        choices=sorted(choices,key=lambda a: (0 if ":garage:" in a.code else
+                     1 if a.kind in ("result","test") else
+                     2 if a.code=="practice_briefing" or a.code.startswith("driver_check:") else 3))
+        advice=next(iter(choices),None)
         if advice is None:
             return state
         candidate=replace(state,advice=advice)
@@ -471,7 +478,12 @@ class LiveScreens090:
         # A factual observation may synthesize before the straight. Actual
         # playback is still checked by voice against fresh driving controls.
         if advice.kind=="test" and not safe_radio_window(candidate,facts,now):
-            return state
+            advice=next((a for a in choices if a.kind!="test"),None)
+            if advice is None:
+                return state
+            candidate=replace(state,advice=advice)
+            if not practice_radio_context(candidate,facts,now):
+                return state
         valid=guard_for(advice)
         entry=self._radio.setup_check(advice,now=now,validator=valid)
         if entry is not None:

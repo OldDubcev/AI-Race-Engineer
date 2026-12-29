@@ -273,8 +273,12 @@ class LiveAdvisorTests(unittest.TestCase):
             core.collector.laps=list(laps)
             core.setup_id=laps[-1].setup_id
             core._completed_lap(90.)
-            self.assertEqual(core.advice.kind,"test" if corroborated else "observation")
-            self.assertEqual("боксы" in core.advice.text,corroborated)
+            # A corroborated mechanical observation is factual; the
+            # independent candidate/AI decision separately authorizes a task.
+            self.assertEqual(core.advice.kind,"observation")
+            self.assertNotIn("боксы",core.advice.text)
+            if corroborated:
+                self.assertIn("раскрутка",core.advice.text)
             core.reset(OWNER[:3]+(2,))
             self.assertIsNone(core.advice)
 

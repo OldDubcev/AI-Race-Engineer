@@ -191,14 +191,18 @@ class EngineerConversation:
     def setup_check(self, advice, *, now, validator):
         """Proactive, bounded non-numerical LIVE practice observation."""
         profile,uid,player,generation=advice.owner
-        supplemental="local_ai_selection" in advice.evidence
-        category="SETUP_AI" if supplemental else "SETUP_PRIMARY"
+        action=(advice.kind in ("test","result") or advice.code=="practice_briefing"
+                or advice.code.startswith("driver_check:"))
+        supplemental=not action and any(x in advice.evidence for x in ("local_ai_selection","local_ai_analysis"))
+        category=(("SETUP_GARAGE" if ":garage:" in advice.code else "SETUP_ACTION") if action
+                  else "SETUP_AI" if supplemental else "SETUP_PRIMARY")
+        cooldown=15 if action else 45
         if (self._owner!=(profile,f"{uid}:{player}")
                 or self._generation!=f"{uid}:{player}:{generation}"
                 or self._previous.get("session_type_id") not in (1,2,3,4)
                 or self._previous.get("result_status") in (3,4,5,6,7)
                 or not callable(validator) or not 1<=len(advice.text)<=400
-                or now-self._last_spoke<8 or now-self._last.get(category,-math.inf)<45
+                or now-self._last_spoke<8 or now-self._last.get(category,-math.inf)<cooldown
                 or supplemental and now-self._last.get("SETUP_PRIMARY",-math.inf)<12):
             return None
         try:

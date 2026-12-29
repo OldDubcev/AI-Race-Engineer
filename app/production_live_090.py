@@ -20,6 +20,7 @@ from live_setup_advisor import (LiveSetupWorker, practice_owner, independent_pra
 from local_engineer_ai import LocalDecisionWorker
 from ai_component import ManagedBackend, runtime_enabled, default_cache, default_enabled
 from setup_telemetry import configuration_id
+from weekend_intelligence import selected_invitation, box_invitation
 from setup_recommendation_gate import (menu_anchor, qualify_menu, qualified_rows,
                                        remember_menu, prepare_catalog, trial_radio_payload)
 
@@ -37,7 +38,9 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
     """Read-only, revalidated on every display and pre-play guard read.
     No numeric recommendation from stale, replay, simulated or AI-made evidence.
     """
-    if scope is None or state.analysis_disposition in ("pending","inspect","insufficient"):
+    if (scope is None or state.analysis_disposition in ("pending","inspect","insufficient")
+            or state.advice is not None and state.advice.kind=="result"
+            or state.effect is not None and state.effect.status=="collecting"):
         return state
     received_at=now if received_at is None else received_at
     # A valid analytical decision may choose a different qualified candidate.
@@ -57,7 +60,7 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
                           source_verified=lambda candidate: a.candidate is candidate)
         if p is None:
             continue
-        payload=trial_radio_payload(p)
+        payload=trial_radio_payload(p,location=a.location)
         if payload is None:
             continue
         # Keep the original factual report. The existing radio delivery guard
@@ -67,6 +70,40 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
                         text=text,evidence=refs+tuple(e for e in a.evidence if e=="local_ai_analysis" or e.startswith("lead:")))
         return replace(state,ai_advice=numeric)
     return state
+
+
+def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
+    """Translate a chosen experiment into an actual driver task. Do not
+    override a model abstention or an older completed comparison."""
+    state=qualified_live_advice(state,snapshot,scope,profile,now,received_at=received_at)
+    if state.ai_advice is not None and ":garage:" in state.ai_advice.code:
+        return state
+    a=selected_invitation(state)
+    if a is None:
+        return replace(state,ai_advice=None) if state.ai_advice and state.ai_advice.kind=="test" else state
+    data=getattr(snapshot,"data",{}) or {}
+    ages=getattr(snapshot,"data_ages",{}) or {}
+    ctx=data.get("weekend",{})
+    view=from_live_weekend(snapshot,profile_id=profile)
+    if (view is None or (view.profile_id,view.session_uid,view.player_index,view.generation)!=state.owner
+            or ctx.get("network_game")!=0 or ctx.get("parc_ferme_rules") not in (0,1)
+            or ctx.get("weather")!=a.candidate.weather or ctx.get("session_link")!=a.candidate.session_link
+            or view.setup is None or configuration_id(view.setup)!=a.setup_id
+            or (ctx.get("steering_assist"),ctx.get("braking_assist"))!=a.candidate.assists
+            or (view.setup_metadata or {}).get("engine_braking_percent")!=a.candidate.auxiliary_setup[0]
+            or (view.setup_metadata or {}).get("ballast")!=a.candidate.auxiliary_setup[1]
+            or not 0<=now-a.created_at<=PLAN_SECONDS or state.lap is None or state.lap>a.lap+PLAN_LAPS+1
+            or any(not 0<=ages.get(k,float("inf"))<=.5 for k in ("speed","driver_status"))):
+        return replace(state,ai_advice=None) if state.ai_advice and state.ai_advice.kind=="test" else state
+    # In the garage the existing numeric gate is authoritative. If no
+    # attested number is available, do not tell a stationary driver to box.
+    if data.get("speed")==0 and data.get("driver_status")==0:
+        if state.ai_advice is not None and state.ai_advice.kind=="test":
+            return replace(state,ai_advice=None)
+        return state
+    if data.get("driver_status") not in (1,4):
+        return replace(state,ai_advice=None) if state.ai_advice and state.ai_advice.kind=="test" else state
+    return replace(state,ai_advice=box_invitation(a))
 
 
 class ProductionLive090:
@@ -308,8 +345,8 @@ class ProductionLive090:
                 extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
                 return replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
-                    analysis_disposition="",selected_trial=None)
-        return qualified_live_advice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
+                    analysis_disposition="",selected_trial=None,briefing="")
+        return directed_practice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
 
     def latest_race_status(self):
         """Read-only measured fuel/ERS/lap status, using the same LIVE owner."""

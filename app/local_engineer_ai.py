@@ -232,7 +232,7 @@ def engineering_prompt_context(context,hypotheses):
     compact=[]
     for h in hypotheses:
         entry={k:h[k] for k in ("id","parameter","direction","directional_allowed","region_m",
-              "phase","sector","observation","primary_metric","guard_metric","tradeoff","proof","ab") if k in h}
+              "phase","sector","corner","observation","primary_metric","guard_metric","tradeoff","proof","ab") if k in h}
         entry["evidence"]=[]
         for i,e in enumerate(h["evidence"]):
             row={k:e[k] for k in ("lap","distance_m","speed_kph","metrics","traffic") if k in e}
