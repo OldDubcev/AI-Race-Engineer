@@ -253,6 +253,8 @@ def box_invitation(a):
 
 
 def plan_status(state):
+    if getattr(state,"practice_review",None) is not None:
+        return "ИИ сравнивает измеренные гипотезы; продолжай текущий выезд без изменений."
     p=getattr(state,"practice_plan",None)
     if p is not None:
         from setup_knowledge import CONTROLS
@@ -261,7 +263,9 @@ def plan_status(state):
                   "box":"Вызов в боксы: один проверочный шаг, затем три зачётных круга.",
                   "trial":"Проверка варианта: собираем сопоставимые зачётные круги.",
                   "result":"Проверка завершена: "+p.result}[p.stage]
-        return f"Эксперимент · {name}. {progress}"
+        origin=("ИИ: выбран проверочный тест. " if "practice_model_v3" in p.review_evidence else
+                "Без ИИ: проверка по измеренным правилам. " if "practice_rule_fallback" in p.review_evidence else "")
+        return f"Эксперимент · {name}. {origin}{progress}"
     if state.effect and state.effect.status=="collecting":
         return "Проверка нового сетапа: три сопоставимых круга."
     if getattr(state,"practice_results",()):

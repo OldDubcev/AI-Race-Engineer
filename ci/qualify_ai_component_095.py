@@ -148,6 +148,68 @@ def analyze_matrix(backend):
     return summary
 
 
+def practice_cases():
+    """v3 production-generated questions, not prewritten candidate radio."""
+    sys.path.insert(0,str(ROOT/"tests"))
+    from test_setup_practice_block_b_095 import drive,OWNER
+    from test_setup_engineering_block_b_095 import collect
+    from live_setup_advisor import LiveSetupCore,decision_for
+    from live_setup_evaluation import PracticeCycleTracker
+    from setup_diagnostics import practice_hypotheses
+    from setup_traffic import TRAFFIC_EXCLUSIONS
+    from local_engineer_ai import practice_question_context
+
+    core=LiveSetupCore();core.defer_practice_reviews=True
+    drive(core)
+    d=decision_for(core.state())
+    yield "repeated_wear_two_controls",d,("sensitivity_trial",)
+    # Withhold whole-lap comparison when traffic is present. The same
+    # measured wear now warrants only a baseline or a refusal.
+    near=tuple(replace(l,exclusions=(next(iter(TRAFFIC_EXCLUSIONS)),))
+               for l in core.practice_cycle.pending.baseline)
+    tracker=PracticeCycleTracker()
+    tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,core.last_at,defer=True)
+    r=tracker.pending
+    yield "confounded_wear",Decision(r.token,practice_question_context(r),()),("controlled_baseline","insufficient")
+
+    # Actual decoded local motion in known reference build, independent
+    # directional suspension questions and exploratory camber compete.
+    core=LiveSetupCore();core.defer_practice_reviews=True
+    def feed(raw,t):
+        b=bytearray(raw)
+        if b[6]==1:b[2]=25
+        core.ingest(bytes(b),t,OWNER)
+    collect(direct="front_suspension",packet_sink=feed)
+    d=decision_for(core.state())
+    yield "local_directional_and_sensitivity",d,("directional_trial","sensitivity_trial")
+
+
+def analyze_practice_matrix(backend):
+    from local_engineer_ai import validate_practice,PracticeAssessment
+    rows=[]
+    for name,d,statuses in practice_cases():
+        start=time.monotonic()
+        result=backend.choose(d,timeout=DECISION_TIMEOUT)
+        if not isinstance(result,PracticeAssessment):
+            raise ValueError("Missing practice v3 assessment")
+        validate_practice(result,d.context["practice_hypotheses"])
+        if result.status not in statuses:
+            raise ValueError("Inadequate practice decision: "+name)
+        counts=dict(backend.last_counts)
+        if not 0<counts.get("вход",0)<ANALYSIS_CONTEXT-128 or not 0<counts.get("выход",0)<=128:
+            raise ValueError("Incomplete practice context or response")
+        row=dict(case=name,status=result.status,parameter=result.parameter,
+                 direction=result.direction,hypothesis=result.hypothesis_id,
+                 ms=round((time.monotonic()-start)*1000),tokens=counts,
+                 runtime_ms=dict(backend.last_timing))
+        rows.append(row)
+        print("ARE_PRACTICE_V3_CASE "+json.dumps(row,ensure_ascii=True),flush=True)
+    if len(rows)!=3:
+        raise RuntimeError("Incomplete practice v3 qualification")
+    print("ARE_PRACTICE_V3_MATRIX_PASS",flush=True)
+    return rows
+
+
 def main():
     # Preserve the original qualification exception on legacy Windows consoles.
     sys.stdout.reconfigure(errors="backslashreplace")
@@ -199,6 +261,7 @@ def main():
             print("ARE_STRUCTURED_PRACTICE_ASSESSMENT_PASS",flush=True)
             analyze_matrix(backend)
             print("ARE_ENGINEERING_ASSESSMENT_PASS",flush=True)
+            analyze_practice_matrix(backend)
             print("ARE_MANAGED_AI_COMPONENT_PASS",flush=True)
         except BaseException:
             output.flush()

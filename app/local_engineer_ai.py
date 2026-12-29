@@ -318,6 +318,231 @@ ANALYSIS_SYSTEM=(
 )
 
 
+
+# Practice-analysis v3: pinned LIVE evidence and atomic experiment decisions.
+PRACTICE_SYSTEM=(
+    "You are the F1 practice engineer. Compare the competing measured questions, "
+    "current setup, session objective, lap conditions, local traffic and previous test outcomes. "
+    "Choose the most useful next controlled experiment. A qualified directional question permits "
+    "only its given direction; an experimental sensitivity question has no proven direction. "
+    "Choose one allowed adjacent direction to test the mechanism, not a prediction of improvement. "
+    "Prefer a probe if repeated independent evidence and a legal direction exist and the control "
+    "metric is useful; do not mistake normal tyre loading, traffic or driver input for a defect. "
+    "If another explanation needs a new comparable series, choose baseline; if no useful experiment "
+    "or baseline is supported, choose insufficient. For needs_controlled_baseline only baseline or "
+    "insufficient is allowed. Never use conditions from one question as proof of another. "
+    "Choose a competing explanation ID from the selected question to rule out, and lead as the "
+    "zero-based slot of its strongest measured lap. Primary and guard metrics are fixed by evidence; "
+    "relative proxies are not physical units. Do not invent numerical targets, facts, edit permission "
+    "or speech. Choose a single review code from the selected question; it binds hypothesis, action, direction and alternative. Output ONLY {review,lead}. "
+    "Review codes baseline and insufficient never edit the setup."
+)
+
+
+@dataclass(frozen=True)
+class PracticeAssessment:
+    hypothesis_id: str
+    status: str
+    parameter: str | None
+    direction: str | None
+    alternative_id: str
+    evidence_ids: tuple
+    primary_metric: str
+    guard_metric: str
+
+
+def _validate_questions(questions):
+    if not isinstance(questions,(tuple,list)) or not 1<=len(questions)<=4:
+        raise ValueError("Bounded practice questions required")
+    for i,h in enumerate(questions):
+        ident=f"P{i}"
+        if (h.get("id")!=ident or h.get("parameter") not in FIELDS
+                or h.get("status") not in ("experimental","directional","needs_controlled_baseline")
+                or not isinstance(h.get("primary_metric"),str) or not h["primary_metric"]
+                or not isinstance(h.get("guard_metric"),str) or not h["guard_metric"]):
+            raise ValueError("Invalid measured question")
+        evidence=h.get("evidence",())
+        alternatives=h.get("alternatives",())
+        directions=h.get("directions",())
+        actions=h.get("actions",())
+        if (len(evidence)!=3 or len({e["lap"] for e in evidence})!=3
+                or tuple(e["id"] for e in evidence)!=tuple(f"{ident}E{j}" for j in range(3))
+                or not 1<=len(alternatives)<=3
+                or tuple(a["id"] for a in alternatives)!=tuple(f"{ident}A{j}" for j in range(len(alternatives)))
+                or len(set(directions))!=len(directions) or any(d not in ("increase","decrease") for d in directions)
+                or not actions or "insufficient" not in actions
+                or len(set(actions))!=len(actions) or not set(actions)<= {"probe","baseline","insufficient"}
+                or ("probe" in actions)!=bool(directions)
+                or (h["status"]=="needs_controlled_baseline" and directions)
+                or (h["status"]=="directional" and any(d!=h.get("qualified_direction") for d in directions))
+                or ("probe" in actions and any(e.get("traffic")!="clear" for e in evidence))
+                or any(not isinstance(e.get("metrics"),dict) or not e["metrics"] or any(
+                    type(v) not in (int,float) or not math.isfinite(v) for v in e["metrics"].values())
+                    for e in evidence)):
+            raise ValueError("Unqualified practice evidence or action")
+    return questions
+
+
+def practice_reviews(questions):
+    """Atomic decisions, as in v2: the grammar cannot combine an allowed
+    action from one question with a direction or alternative from another."""
+    reviews={}
+    for h in _validate_questions(questions):
+        for action in h["actions"]:
+            directions=h["directions"] if action=="probe" else ("none",)
+            for direction in directions:
+                for i,a in enumerate(h["alternatives"]):
+                    code=f'{h["id"]}_{direction if action=="probe" else action}_A{i}'
+                    reviews[code]=_assessment(h,action,direction,a["id"],0)
+    return reviews
+
+
+def practice_schema(questions):
+    return {"type":"object","properties":{
+        "review":{"type":"string","enum":list(practice_reviews(questions))},
+        "lead":{"type":"integer","enum":[0,1,2]}},
+        "required":["review","lead"],"additionalProperties":False}
+
+
+def _assessment(h,action,direction,alternative,lead):
+    if (action not in h["actions"] or alternative not in {a["id"] for a in h["alternatives"]}
+            or type(lead) is not int or not 0<=lead<3):
+        raise ValueError("Cross-hypothesis or unavailable decision")
+    if action=="probe":
+        if direction not in h["directions"] or h["status"]=="needs_controlled_baseline":
+            raise ValueError("Direction has no independently admitted step")
+        status="directional_trial" if h["status"]=="directional" else "sensitivity_trial"
+        parameter=h["parameter"]
+    else:
+        if direction!="none":
+            raise ValueError("Non-editing review cannot give a direction")
+        status="controlled_baseline" if action=="baseline" else "insufficient"
+        parameter=direction=None
+    ids=tuple(e["id"] for e in h["evidence"])
+    ids=(ids[lead],)+ids[:lead]+ids[lead+1:]
+    return PracticeAssessment(h["id"],status,parameter,direction,alternative,ids,
+                              h["primary_metric"],h["guard_metric"])
+
+
+def parse_practice(content,questions):
+    if not isinstance(content,str) or len(content)>512:
+        raise ValueError("Invalid practice response")
+    row=_unique_json(content)
+    if (not isinstance(row,dict) or set(row)!={"review","lead"}
+            or type(row["review"]) is not str or type(row["lead"]) is not int
+            or not 0<=row["lead"]<3):
+        raise ValueError("Invalid practice response schema")
+    selected=practice_reviews(questions).get(row["review"])
+    if selected is None:
+        raise ValueError("Unknown or unavailable practice review")
+    from dataclasses import replace
+    ids=selected.evidence_ids
+    lead=row["lead"]
+    return validate_practice(replace(selected,evidence_ids=(ids[lead],)+ids[:lead]+ids[lead+1:]),questions)
+
+
+def validate_practice(row,questions):
+    if not isinstance(row,PracticeAssessment):
+        raise ValueError("Practice assessment required")
+    hs=_validate_questions(questions)
+    h=next((h for h in hs if h["id"]==row.hypothesis_id),None)
+    action={"sensitivity_trial":"probe","directional_trial":"probe",
+            "controlled_baseline":"baseline","insufficient":"insufficient"}.get(row.status)
+    if (h is None or action is None or not isinstance(row.evidence_ids,tuple)
+            or len(row.evidence_ids)!=3):
+        raise ValueError("Invalid practice assessment")
+    ids=tuple(e["id"] for e in h["evidence"])
+    if row.evidence_ids[0] not in ids:
+        raise ValueError("Invented evidence")
+    expected=_assessment(h,action,row.direction if row.direction is not None else "none",
+                         row.alternative_id,ids.index(row.evidence_ids[0]))
+    if expected!=row:
+        raise ValueError("Practice assessment does not match the admitted evidence")
+    return row
+
+
+def _rounded(x):
+    return round(x,4) if type(x) in (float,int) and math.isfinite(x) else None
+
+
+def practice_question_context(review):
+    """Fixed bounded payload built only from the three retained measured laps.
+    No packet bytes, filename, owner ID, configuration hash or raw sequences."""
+    from setup_corner_phases import locate_laps
+    from setup_diagnostics import PRACTICE_WHEELS
+    first=review.baseline[0]
+    hypotheses=[]
+    for i,option in enumerate(review.options):
+        h=option.hypothesis; ident=f"P{i}"
+        evidence=[]
+        for j,lap in enumerate(review.baseline):
+            row=dict(id=f"{ident}E{j}",lap=lap.lap)
+            if h.primary_metric=="wear_delta_pp_per_lap":
+                n,a,b=h.baseline[j]
+                if n!=lap.lap:
+                    raise ValueError("Wear evidence is not pinned to lap")
+                row.update(metrics={"affected_wheel_wear_pp":_rounded(a),"other_on_axle_wear_pp":_rounded(b)},
+                           traffic="clear" if lap.eligible else "lap_not_clean")
+            else:
+                o=h.observations[j]
+                if o.lap!=lap.lap:
+                    raise ValueError("Local evidence is not pinned to lap")
+                # Preserve actual primary, guard, speed, and relevant local
+                # controls. The source-pinned local admission verified traffic.
+                row.update(metrics={h.primary_metric:_rounded(o.primary),
+                                    h.guard_metric:_rounded(o.guard)},
+                           distance_m=_rounded(o.distance_m),traffic="clear")
+                measured=dict(o.metrics)
+                for k in ("speed_kph","steer_before","steer_after","lateral_g_before","lateral_g_after"):
+                    if k in measured and _rounded(measured[k]) is not None:
+                        row["metrics"][k]=_rounded(measured[k])
+            evidence.append(row)
+        e=dict(id=ident,parameter=h.parameter,status=h.status,signal=h.signal,
+               primary_metric=h.primary_metric,guard_metric=h.guard_metric,qualified_direction=h.direction,
+               observation=h.rationale[:220],tradeoff=h.tradeoff[:160],
+               alternatives=tuple(dict(id=f"{ident}A{k}",text=a[:140])
+                                  for k,a in enumerate(h.alternatives[:3])),
+               directions=tuple(p.candidate.direction for p in option.probes),
+               actions=option.actions,evidence=tuple(evidence),region_m=h.region_m,
+               phase=h.phase,sector=h.sector)
+        if h.region_m:
+            loc=locate_laps(review.context,first.conditions.track_length_m,h.region_m,
+                            h.phase,h.sector,review.baseline)
+            if loc and loc.corner:
+                e.update(corner=loc.corner,sector=loc.sector,phase=loc.phase)
+        if h.primary_metric=="wear_delta_pp_per_lap":
+            e["wheel"]=h.signal.removeprefix("repeated_wear_rate_")
+        hypotheses.append(e)
+    context=dict(schema="practice-analysis-v3",stage=review.context.get("session_type"),
+        focus=review.focus,build=review.context.get("game_build"),circuit=review.context.get("circuit_id"),
+        weather=first.weather,assist=first.conditions.environment[2:],
+        temperature_c=first.conditions.temperature_range,setup=dict(zip(FIELDS,map(_rounded,first.conditions.setup_values))),
+        tyre_order=PRACTICE_WHEELS,menu_verified=False,
+        measured_laps=tuple(dict(lap=l.lap,lap_time_ms=l.lap_time_ms,
+             compound=l.compound,tyre_age=l.tyre_age_start,fuel_start_kg=_rounded(l.fuel_start_kg),
+             fuel_used_kg=_rounded(l.resources.fuel_used_kg),
+             wear_delta_pp=tuple(_rounded(v) for v in l.resources.wear_delta_pp),
+             exclusions=l.exclusions) for l in review.baseline),
+        previous_tests=tuple(dict(parameter=r.parameter,signal=r.signal,before=r.before,after=r.after,
+            outcome=r.outcome) for r in review.previous_results[-3:]),
+        practice_hypotheses=tuple(hypotheses))
+    _validate_questions(context["practice_hypotheses"])
+    return context
+
+
+def practice_prompt_context(context):
+    """Project only the bounded engineering payload, excluding owner metadata."""
+    keys=("schema","stage","focus","build","circuit","weather","assist","temperature_c",
+          "setup","tyre_order","menu_verified","measured_laps","previous_tests","practice_hypotheses")
+    programme={k:context[k] for k in keys if k in context}
+    reviews=practice_reviews(context["practice_hypotheses"])
+    programme["practice_hypotheses"]=tuple(dict(h,reviews=tuple(
+        code for code,row in reviews.items() if row.hypothesis_id==h["id"]))
+        for h in context["practice_hypotheses"])
+    return programme
+
+
+
 class OllamaBackend:
     """Only a selected loopback port; production always uses its owned server."""
     def __init__(self,*,port=PORT,digest=MODEL_DIGEST,warmup_timeout=8.):
@@ -376,22 +601,23 @@ class OllamaBackend:
     def choose(self,decision,*,timeout=DECISION_TIMEOUT):
         self.last_timing=()
         self.last_counts=()
+        practice=decision.context.get("practice_hypotheses",())
         deep=decision.context.get("analysis_hypotheses",())
         structured="measured_laps" in decision.context
-        schema=engineering_schema(deep) if deep else assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
+        schema=practice_schema(practice) if practice else engineering_schema(deep) if deep else assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
         choices=tuple(dict({k:v for k,v in c.items() if k!="radio"},
                            reviews=[f"O{i}_{check}" for check in permitted_checks(c["code"])])
                       for i,c in enumerate(decision.choices)) if structured else decision.choices
         # Only a fixed set of trusted, bounded domain fields is supplied;
         # token/profile/session identifiers are never included.
         # Deep reasoning receives facts/hypotheses, not ready radio phrases.
-        payload={"programme":engineering_prompt_context(decision.context,deep)} if deep else {"programme":decision.context,"choices":choices,
+        payload={"programme":practice_prompt_context(decision.context)} if practice else {"programme":engineering_prompt_context(decision.context,deep)} if deep else {"programme":decision.context,"choices":choices,
                            "response_schema":schema}
         prompt=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(",",":"))
-        body={"model":MODEL,"messages":[{"role":"system","content":ENGINEERING_SYSTEM if deep else ANALYSIS_SYSTEM if structured else SYSTEM},
+        body={"model":MODEL,"messages":[{"role":"system","content":PRACTICE_SYSTEM if practice else ENGINEERING_SYSTEM if deep else ANALYSIS_SYSTEM if structured else SYSTEM},
                                       {"role":"user","content":prompt}],
               "stream":False,"think":False,"format":schema,
-              "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":96 if deep else 64 if structured else 24,"temperature":0},
+              "options":{"num_ctx":ANALYSIS_CONTEXT if structured or practice else CONTEXT,"num_predict":128 if practice else 96 if deep else 64 if structured else 24,"temperature":0},
               "keep_alive":KEEP_ALIVE}
         result=self._request("/api/chat",body,timeout=timeout)
         # Optional runtime-reported data, not synthetic timing or GPU proof.
@@ -409,6 +635,13 @@ class OllamaBackend:
         message=result.get("message")
         if not isinstance(message,dict) or message.get("role")!="assistant" or message.get("tool_calls"):
             raise ValueError("Unexpected model message")
+        if practice:
+            # Runtime token counts are required for new analytical input: a
+            # silently truncated prompt cannot authorize a practice plan.
+            counts=dict(self.last_counts)
+            if not 0<counts.get("вход",0)<ANALYSIS_CONTEXT-128 or not 0<counts.get("выход",0)<=128:
+                raise ValueError("Incomplete practice context or token count")
+            return parse_practice(message.get("content"),practice)
         if deep:
             return parse_engineering(message.get("content"),deep)
         return (parse_assessment(message.get("content"),decision.choices) if structured
@@ -421,7 +654,7 @@ class Selection:
     assisted: bool=False
     pending: bool=False
     check: str="none"
-    analysis: EngineeringAssessment | None=None
+    analysis: EngineeringAssessment | PracticeAssessment | None=None
 
 
 class LocalDecisionWorker:
@@ -503,7 +736,8 @@ class LocalDecisionWorker:
             if self._last_outcome:
                 text+=" Последний итог: "+self._last_outcome+"."
             if self._outcomes:
-                names={"directional_trial":"пробы","inspect":"проверки","insufficient":"данных недостаточно","observation":"наблюдения"}
+                names={"directional_trial":"направленные пробы","sensitivity_trial":"эксперименты","controlled_baseline":"контрольные серии",
+                       "inspect":"проверки","insufficient":"данных недостаточно","observation":"наблюдения"}
                 text+=" Принятые решения: "+", ".join(f"{names[k]} {v}" for k,v in sorted(self._outcomes.items()))+"."
             if len(self._accepted_latencies)>=3:
                 v=sorted(self._accepted_latencies)
@@ -584,7 +818,7 @@ class LocalDecisionWorker:
             now=self._clock()
             if (not self._enabled or self._owner is None or self._status!="ready"
                     or (not self._busy and now-self._last_request<self._cooldown)
-                    or not (decision.choices or decision.context.get("analysis_hypotheses"))):
+                    or not (decision.choices or decision.context.get("analysis_hypotheses") or decision.context.get("practice_hypotheses"))):
                 return False
             self._token=decision.token
             self._deadline=float("inf")  # queue time is NOT inference time
@@ -685,13 +919,17 @@ class LocalDecisionWorker:
                         self._last_request=self._clock()
                         self._phase="running"
                         sent=True
-                        self._last_topic=("инженерный анализ" if decision.context.get("analysis_hypotheses") else
+                        self._last_topic=("выбор эксперимента" if decision.context.get("practice_hypotheses") else
+                            "инженерный анализ" if decision.context.get("analysis_hypotheses") else
                             {"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
                             decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение"))
                 if sent:
                     result=self.backend.choose(decision,timeout=min(DECISION_TIMEOUT,remaining))
+                    practice=decision.context.get("practice_hypotheses",())
                     deep=decision.context.get("analysis_hypotheses",())
-                    if deep:
+                    if practice:
+                        analysis=validate_practice(result,practice)
+                    elif deep:
                         analysis=validate_engineering(result,deep)
                     else:
                         index=result.index if isinstance(result,Assessment) else result
@@ -724,6 +962,7 @@ class LocalDecisionWorker:
                     kind=analysis.status if analysis is not None else "observation"
                     self._outcomes[kind]=self._outcomes.get(kind,0)+1
                     self._last_outcome={"directional_trial":"направленная проба",
+                        "sensitivity_trial":"выбран проверочный эксперимент","controlled_baseline":"выбрана контрольная серия",
                         "inspect":"проверка гипотезы","insufficient":"недостаточно данных",
                         "observation":"наблюдение"}[kind]
                 else:

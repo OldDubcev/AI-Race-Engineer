@@ -20,8 +20,9 @@ from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
 from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
-from live_setup_evaluation import LiveEvaluationTracker, LiveEffect, PracticeCycleTracker
+from live_setup_evaluation import LiveEvaluationTracker, LiveEffect, PracticeCycleTracker, practice_review_current
 from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECONDS, validate_engineering
+from local_engineer_ai import practice_question_context
 from setup_knowledge import CONTROLS
 from setup_corner_phases import TrackLocation, locate, related, locate_laps, track_profile
 from weekend_intelligence import start_exit_check, check_exit, local_pace_gap
@@ -110,6 +111,7 @@ class LiveSetupStatus:
     experiment_questions: tuple = ()
     practice_plan: object = None
     practice_results: tuple = ()
+    practice_review: object = None
 
 
 def practice_owner(snapshot,profile_id):
@@ -129,6 +131,7 @@ def practice_owner(snapshot,profile_id):
 
 class LiveSetupCore:
     def __init__(self):
+        self.defer_practice_reviews=False
         self.memory=WeekendMemory()
         self.reset(None)
 
@@ -346,6 +349,7 @@ class LiveSetupCore:
                 self.options=()
                 self.trial_options=()
             if observed!=self.setup_id or aux!=self.setup_aux:
+                self.practice_cycle.cancel_review()
                 if observed!=self.setup_id and aux==self.setup_aux:
                     hint=self.advice
                     previous_values=self.collector.setup_values
@@ -408,10 +412,18 @@ class LiveSetupCore:
             self.lap_marks.append((lap.end_sequence,game,counted))
             del self.lap_marks[:-MAX_LAP_MARKS]
             self._completed_lap(now)
+            # For production C, direct and exploratory questions compete in
+            # one review. Keep independently calibrated legacy A/B targets
+            # and existing result reporting on their verified path.
+            defer=self.defer_practice_reviews and not any(
+                a.candidate is not None and a.candidate.target is not None for a in self.trial_options)
             self.practice_cycle.completed_lap(self.collector.laps,self.experiment_questions,
                 self.owner,self.context,now,allow_open=not (
                     self.evaluation.effect and self.evaluation.effect.status=="collecting")
-                and not self.trial_options and not (self.advice and self.advice.kind in ("test","result")))
+                and (defer or not self.trial_options)
+                and not (self.advice and (self.advice.kind=="result" or
+                    self.advice.kind=="test" and not defer)),
+                defer=defer,focus=self.program.focus if self.program else "combined")
             del self.collector.laps[:-KEEP_LAPS]
         self.evaluation.expire(now)
         self.practice_cycle.expire(now)
@@ -420,6 +432,23 @@ class LiveSetupCore:
             self.advice=None
             self.options=()
             self.trial_options=()
+
+    def current_practice_review(self,now):
+        review=self.practice_cycle.pending
+        if review is None:
+            return None
+        # Both the modelling source and the actual current configuration
+        # must be fresh. Do not recover a revoked answer after a later return.
+        if (self.collector is None or self.last_game is None
+                or any(k not in self.collector.cache or not 0<=self.last_game-self.collector.cache[k][0]<=1.
+                       for k in (1,5))
+                or not self.collector.roster
+                or not 0<=self.last_game-self.collector.roster[0]<=15.
+                or not practice_review_current(review,self.owner,self.setup_id,self.setup_aux,
+                            self.context,self.collector.environment,self.collector.team_id,self.lap,now)):
+            self.practice_cycle.cancel_review()
+            return None
+        return review
 
     def _calibrated_options(self,window,now):
         qualified=[]
@@ -1077,6 +1106,7 @@ class LiveSetupCore:
             analysis_context=self.analysis_context,briefing=self.briefing,radio_traffic=self.radio_traffic,
             track_profile=track_profile(self.context,self.collector.length),
             practice_plan=self.practice_cycle.plan,practice_results=self.practice_cycle.results,
+            practice_review=self.practice_cycle.pending,
             experiment_questions=self.experiment_questions if self.setup_id is not None
                 and not (self.evaluation.effect and self.evaluation.effect.status=="collecting")
                 and self.experiment_window==tuple((l.setup_id,l.end_sequence) for l in self.collector.laps[-3:])
@@ -1174,7 +1204,12 @@ def _analysis_options(state):
 
 
 def decision_for(state):
-    if state is None or state.program is None or state.advice is None:
+    if state is None or state.program is None:
+        return None
+    if state.practice_review is not None:
+        review=state.practice_review
+        return Decision(review.token,practice_question_context(review),())
+    if state.advice is None:
         return None
     deep=_analysis_options(state)
     if not deep and (not 1<=len(state.options)<=6 or state.options[0]!=state.advice or state.advice.kind=="test"):
@@ -1292,6 +1327,7 @@ class LiveSetupWorker:
         self._owner=None
         self._latest=None
         self._decision=None
+        self._practice_committed=self._practice_fallback=0
         self.error=None
         self._thread=Thread(target=self._loop,name="ARE-setup-live",daemon=True)
         self._thread.start()
@@ -1305,6 +1341,7 @@ class LiveSetupWorker:
                 self._epoch+=1
                 self._latest=None
                 self._decision=None
+                self._practice_committed=self._practice_fallback=0
                 if self.ai is not None:
                     self.ai.prepare(None)
             epoch=self._epoch
@@ -1332,7 +1369,16 @@ class LiveSetupWorker:
                 return None
             if self.ai is None:
                 return _fallback_trial(state)
-            state=replace(state,ai_activity=self.ai.activity)
+            activity=self.ai.activity
+            committed=getattr(self,"_practice_committed",0)
+            fallback=getattr(self,"_practice_fallback",0)
+            if committed or fallback:
+                activity+=(f" Эксперименты: решений ИИ {committed}, резервных {fallback}.")
+            state=replace(state,ai_activity=activity)
+            if state.practice_review is not None:
+                return replace(state,analysis_disposition="pending",selected_trial=None,ai_advice=None)
+            if state.practice_plan is not None:
+                return state
             decision=self._decision if hasattr(self,"_decision") else decision_for(state)
             if decision is None:
                 return _fallback_trial(state)
@@ -1388,6 +1434,8 @@ class LiveSetupWorker:
         previous_advice=None
         previous_trials=None
         previous_context=None
+        previous_review=None
+        previous_plan=None
         while not self._stop.is_set():
             try:
                 token,packet,now,owner,rewind_count,timeline_epoch,rewinds,confirmed_setup_change=self._queue.get(timeout=.1)
@@ -1425,9 +1473,29 @@ class LiveSetupWorker:
                 previous_advice=None
                 previous_trials=None
                 previous_context=None
+                previous_review=None
+                previous_plan=None
                 last_ai_check=-float("inf")
+            applied=fallback=False
             try:
+                # Qwen is optional. Do not wait for installation/warm-up to
+                # dispatch deterministic evidence-grounded tasks.
+                ai_ready=(self.ai is not None and self.ai.status[:2]==(True,"ready"))
+                core.defer_practice_reviews=ai_ready
                 core.ingest(packet,now,owner,confirmed_setup_change=confirmed_setup_change)
+                review=core.current_practice_review(now)
+                if review is not None and self.ai is not None:
+                    # Only the packet worker can commit a plan. The read/UI
+                    # path cannot select or replace the active experiment.
+                    selection=self.ai.resolve(review.token)
+                    phase=self.ai.decision_phase(review.token)
+                    if selection.assisted:
+                        applied=core.practice_cycle.resolve_review(review,selection.analysis,now)
+                        if not applied:
+                            fallback=core.practice_cycle.resolve_review(review,None,now,fallback=True)
+                    elif not ai_ready or (previous_decision==review.token and
+                            phase in ("rejected","runtime_error","timeout","expired")):
+                        fallback=core.practice_cycle.resolve_review(review,None,now,fallback=True)
                 state=core.state()
                 if core.context.get("session_link") is not None:
                     last_link=core.context["session_link"]
@@ -1449,10 +1517,26 @@ class LiveSetupWorker:
                             last_ai_check=now
                         trials=state.trial_options if state is not None else ()
                         context=state.analysis_context if state is not None else None
-                        changed=(self._latest is None or advice is not previous_advice or trials!=previous_trials
-                                 or context is not previous_context)
+                        review=state.practice_review if state is not None else None
+                        plan=state.practice_plan if state is not None else None
+                        # Pending review stays pinned across rolling lap
+                        # reports. Active experiment needs no unrelated AI
+                        # phrase selection. Rebuild only when ownership changes.
+                        changed=(review is not previous_review or (plan is None)!=(previous_plan is None)
+                                 or (review is None and plan is None and
+                                     (self._latest is None or advice is not previous_advice
+                                      or trials!=previous_trials or context is not previous_context)))
                         if changed:
-                            self._decision=decision_for(state)
+                            try:
+                                self._decision=None if plan is not None else decision_for(state)
+                            except (ValueError,TypeError,KeyError,IndexError):
+                                # A malformed analytical projection must not
+                                # kill the packet worker or block a valid rule.
+                                self._decision=None
+                                if review is not None and core.current_practice_review(now) is review:
+                                    fallback=core.practice_cycle.resolve_review(review,None,now,fallback=True)
+                                    state=core.state()
+                                    review,plan=state.practice_review,state.practice_plan
                         phase_fn=getattr(self.ai,"decision_phase",None)
                         if (poll_ai and previous_decision is not None and callable(phase_fn)
                                 and phase_fn(previous_decision)=="not_offered"):
@@ -1469,6 +1553,10 @@ class LiveSetupWorker:
                             previous_advice=advice
                             previous_trials=trials
                             previous_context=context
+                            previous_review=review
+                            previous_plan=plan
+                    self._practice_committed+=int(applied)
+                    self._practice_fallback+=int(fallback)
                     self._latest=state
 
     def close(self):

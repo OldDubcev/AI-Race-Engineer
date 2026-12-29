@@ -176,15 +176,19 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
             h.region_m,h.phase,h.sector,p.baseline)
     where=(location.text+" ") if location and location.corner else ""
     refs=("practice_experiment",h.parameter,h.signal,p.stage)+tuple(
-        f"lap:{n}@{a}-{b}" for n,a,b in p.source_ranges)
+        f"lap:{n}@{a}-{b}" for n,a,b in p.source_ranges)+p.review_evidence
     phase=p.stage; kind="test"
+    alternative=(" Возможная другая причина: "+p.review_alternative.lower()+".") if p.review_alternative else ""
     if p.stage=="result":
         text=p.result
         kind="result"
     elif p.stage=="baseline":
         if state.setup_id!=old.setup_id or not (garage or on_track):
             return replace(state,advice=None,ai_advice=None)
-        text=(f"{where}{wear_signal} Причину ещё проверяем. Сетап не меняй. "
+        from live_setup_evaluation import metric_label
+        finding=(wear_signal if h.primary_metric=="wear_delta_pp_per_lap" else
+            f"Повторяется отклонение: {metric_label(h.primary_metric)}.")
+        text=(f"{where}{finding}{alternative} Сетап не меняй. "
               "Проедь три зачётных круга на одном комплекте в стабильном темпе. "
               "Круги с трафиком не используем для строгого сравнения.")
     else:
@@ -232,7 +236,7 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                         }.get(h.signal,"Повторяется признак: "+h.rationale.split(". ")[0].rstrip(".")+"."))
                 if len(signal)>145:
                     signal="Повторяется отклонение: "+metric_label(h.primary_metric)+"."
-                text=(f"{where}{signal} В конце круга вернись в боксы. "
+                text=(f"{where}{signal}{alternative} В конце круга вернись в боксы. "
                       f"Проверим один шаг настройки «{title}», затем три зачётных круга.")
         else:
             return replace(state,advice=None,ai_advice=None)
@@ -242,7 +246,10 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     if phase=="garage":
         code+=f":garage:{h.parameter}:{p.probe.after:g}"
     if len(text)>400:
-        # Remove location qualifier first, never truncate the driver's action.
+        # Keep the actual task even when localization/alternative is verbose.
+        if alternative and alternative in text:
+            text=text.replace(alternative,"",1)
+        # Remove location qualifier next, never truncate the driver's action.
         if where and text.startswith(where):
             text=text[len(where):]
         if len(text)>400:
@@ -259,6 +266,12 @@ def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
     """Translate a chosen experiment into an actual driver task. Do not
     override a model abstention or an older completed comparison."""
     received_at=now if received_at is None else received_at
+    if state.practice_review is not None:
+        # Keep immediate measured observations available, but an older AI
+        # selection/directional hint cannot race the pending pinned review.
+        factual=state.advice if state.advice and state.advice.kind=="observation" else None
+        return replace(state,advice=factual,ai_advice=None,trial_options=(),selected_trial=None,
+                       analysis_disposition="pending")
     cycle=_practice_cycle_advice(state,snapshot,scope,profile,now,received_at)
     if cycle is not None:
         return cycle
@@ -538,7 +551,7 @@ class ProductionLive090:
                 extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
                 state=replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
-                    analysis_disposition="",selected_trial=None,briefing="",practice_plan=None)
+                    analysis_disposition="",selected_trial=None,briefing="",practice_plan=None,practice_review=None)
                 return _garage_debrief(state,snapshot,profile,time.monotonic(),received_at)
         return directed_practice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
 

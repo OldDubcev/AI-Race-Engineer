@@ -831,48 +831,62 @@ class PracticeProbe:
     after: float
 
 
-def build_practice_probe(laps,h,owner,context):
-    """Pin a candidate to Block A measurements and a known reference grid.
-
-    The direction of a sensitivity experiment is a reproducible test choice,
-    not a prediction. Prefer one increasing step, use decreasing at the
-    upper bound. Actual editability is never inferred from the reference.
-    """
+def build_practice_probes(laps,questions,owner,context,*,allow_directional=False):
+    """Independently recompute measured questions once; derive adjacent
+    reversible candidates for each requested question. A sensitivity
+    direction is NOT a prediction. A directional question only permits its
+    previously qualified direction. No inference can create a third value."""
     from setup_diagnostics import diagnostic_baseline, PracticeHypothesis, practice_hypotheses
     from types import SimpleNamespace
-    if (not isinstance(h,PracticeHypothesis) or h.status!="experimental"
-            or h.direction is not None or h.parameter not in FIELDS
-            or not diagnostic_baseline(laps) or laps[0].source!="LIVE_RAW"
-            or tuple((l.lap,l.start_sequence,l.end_sequence) for l in laps)!=h.source_ranges
+    if (not diagnostic_baseline(laps) or laps[0].source!="LIVE_RAW"
             or len(owner)!=4 or (laps[0].profile_id,laps[0].session_uid,laps[0].player_index)!=owner[:3]
             or context.get("packet_format")!=2026 or context.get("game_build")!=REFERENCE_BUILD
             or context.get("formula")!=13 or context.get("network_game")!=0
             or context.get("parc_ferme_rules") not in (0,1)):
-        return None
-    # An arbitrary/model-authored question with matching lap IDs is not evidence.
-    if h not in practice_hypotheses(laps):
-        return None
+        return ()
+    verified=practice_hypotheses(laps)
     first=laps[0]; ctx=first.context; c=first.conditions
     temps=tuple(v for i in (0,2) for v in (
         min(l.conditions.temperature_range[i] for l in laps),
         max(l.conditions.temperature_range[i+1] for l in laps)))
     if temps[1]-temps[0]>2 or temps[3]-temps[2]>2:
-        return None
-    grid=REFERENCE_TRIAL_GRIDS[h.parameter]
-    value=c.setup_values[FIELDS.index(h.parameter)]
-    if not _valid_grid(grid,h.parameter,value):
-        return None
-    g=SimpleNamespace(minimum=grid[0],maximum=grid[1],step=grid[2])
-    for direction in ("increase","decrease"):
-        pair=_step(value,g,direction)
-        if pair is not None and all(wire_value(h.parameter,v) for v in pair):
-            key=(first.profile_id,c.team_id)+tuple(ctx[i] for i in (0,1,2,3,4,5,6,7,10))
-            candidate=Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)),
-                first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
-                h.parameter,direction,h.rationale,h.tradeoff,("practice-probe",h.signal),
-                h.region_m,owner,ctx[8])
-            return PracticeProbe(candidate,*pair)
-    return None
+        return ()
+    refs=tuple((l.lap,l.start_sequence,l.end_sequence) for l in laps)
+    key=(first.profile_id,c.team_id)+tuple(ctx[i] for i in (0,1,2,3,4,5,6,7,10))
+    result=[]
+    for h in questions:
+        if (not isinstance(h,PracticeHypothesis) or h.parameter not in FIELDS
+                or h.source_ranges!=refs or h not in verified):
+            continue
+        if h.status=="experimental" and h.direction is None:
+            directions=("increase","decrease")
+        elif allow_directional and h.status=="directional" and h.direction in ("increase","decrease"):
+            directions=(h.direction,)
+        else:
+            continue
+        grid=REFERENCE_TRIAL_GRIDS[h.parameter]
+        value=c.setup_values[FIELDS.index(h.parameter)]
+        if not _valid_grid(grid,h.parameter,value):
+            continue
+        g=SimpleNamespace(minimum=grid[0],maximum=grid[1],step=grid[2])
+        probes=[]
+        for direction in directions:
+            pair=_step(value,g,direction)
+            if pair is not None and all(wire_value(h.parameter,v) for v in pair):
+                candidate=Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)),
+                    first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
+                    h.parameter,direction,h.rationale,h.tradeoff,("practice-probe",h.signal),
+                    h.region_m,owner,ctx[8])
+                probes.append(PracticeProbe(candidate,*pair))
+        if probes:
+            result.append((h,tuple(probes)))
+    return tuple(result)
+
+
+def build_practice_probe(laps,h,owner,context):
+    """Existing independent fallback: increase first, decrease at the bound."""
+    options=build_practice_probes(laps,(h,),owner,context)
+    return options[0][1][0] if options else None
 
 
 def revalidate_practice_probe(probe,snapshot,*,profile_id,received_at,now,simulation,

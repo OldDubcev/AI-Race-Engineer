@@ -4,6 +4,7 @@ No setup writes, permissions, causal optimization, inter-session comparison
 or invented data. Finite windows and no opportunistic fastest-lap selection.
 """
 from dataclasses import dataclass, replace
+import math
 from setup_ab_experiment import _trial, _measured, observed_pace, observed_wear, _fuel
 from setup_corner_phases import _valid, _adjacent, classify_lap_phases, matched_run
 from setup_diagnostics import observe_lap
@@ -353,6 +354,8 @@ PRACTICE_BASELINE_WAIT=6
 PRACTICE_TRIAL_WAIT=8
 PRACTICE_PLAN_SECONDS=900.
 PRACTICE_BOX_SECONDS=360.
+PRACTICE_REVIEW_SECONDS=360.
+PRACTICE_REVIEW_LAPS=3
 
 
 @dataclass(frozen=True)
@@ -372,6 +375,8 @@ class PracticeCycle:
     outcome: str=""
     source_ranges: tuple=()
     last_examined: int=0
+    review_evidence: tuple=()
+    review_alternative: str=""
 
     @property
     def key(self):
@@ -478,15 +483,144 @@ class PracticeCycleResult:
     outcome: str
     text: str
     source_ranges: tuple
+    review_evidence: tuple = ()
+    review_alternative: str = ""
+
+
+@dataclass(frozen=True)
+class PracticeReviewOption:
+    hypothesis: object
+    probes: tuple
+    actions: tuple
+
+
+@dataclass(frozen=True)
+class PracticeReview:
+    owner: tuple
+    baseline: tuple
+    options: tuple
+    context: dict
+    focus: str
+    created_at: float
+    previous_results: tuple
+
+    @property
+    def token(self):
+        return ("practice-v3",self.owner,self.baseline[0].setup_id,
+                self.context.get("session_link"),self.baseline[-1].end_sequence)
+
+
+# A rolling result can complete during later laps, but not after conditions
+# relevant to the question have changed. The chosen source stays pinned.
+_REVIEW_CONTEXT=("packet_format","game_build","formula","game_mode","rule_set","equal_car",
+    "season_link","weekend_link","session_link","session_type","circuit_id","track_length_m",
+    "sector_starts_m","weather","steering_assist","braking_assist","spectating","network_game",
+    "parc_ferme_rules")
+
+
+def practice_review_current(review,owner,setup_id,aux,context,environment,team,lap,now):
+    if review is None:
+        return False
+    old=review.baseline[0]
+    c=old.conditions
+    if (owner!=review.owner or setup_id!=old.setup_id or aux!=c.auxiliary_setup
+            or team!=c.team_id or not 0<=now-review.created_at<=PRACTICE_REVIEW_SECONDS
+            or any(context.get(k)!=review.context.get(k) for k in _REVIEW_CONTEXT)
+            or lap is None or not review.baseline[-1].lap<=lap<=review.baseline[-1].lap+PRACTICE_REVIEW_LAPS+1
+            or environment is None or len(environment)!=4 or tuple(environment[2:])!=c.environment[2:]):
+        return False
+    temperatures=tuple((min(l.conditions.temperature_range[i] for l in review.baseline),
+        max(l.conditions.temperature_range[i+1] for l in review.baseline)) for i in (0,2))
+    return all(type(t) in (float,int) and math.isfinite(t) and max(hi,t)-min(lo,t)<=2
+               for t,(lo,hi) in zip(environment[:2],temperatures))
+
 
 
 class PracticeCycleTracker:
     def __init__(self):
         self.plan=None
+        self.pending=None
         self.attempted=set()
         self.baseline_attempted=set()
         self.results=()
         self._garage_first=None
+
+    def _start_review(self,window,candidates,owner,context,now,focus):
+        """One bounded batch, pinned independently of rolling observations.
+        Check all proposed physical steps once; the model sees directions,
+        never requested numeric targets. Baseline-only options remain valid."""
+        from setup_recommendation_gate import build_practice_probes
+        from setup_diagnostics import practice_hypotheses
+        actual=practice_hypotheses(window)
+        candidates=tuple(h for h in candidates if h in actual)
+        ready=build_practice_probes(window,candidates,owner,context,allow_directional=True)
+        options=[]
+        for h in candidates:
+            probes=next((p for q,p in ready if q==h),())
+            baseline_allowed=(window[0].setup_id,h.signal) not in self.baseline_attempted
+            actions=(("probe",) if probes else ())+(("baseline",) if baseline_allowed else ())+("insufficient",)
+            if len(actions)>1:
+                options.append(PracticeReviewOption(h,probes,actions))
+            if len(options)>=4:
+                break
+        if not options:
+            return False
+        self.pending=PracticeReview(owner,tuple(window),tuple(options),dict(context),focus,
+                                    now,self.results[-3:])
+        self.plan=None
+        return True
+
+    def cancel_review(self):
+        self.pending=None
+
+    def resolve_review(self,review,assessment,now,*,fallback=False):
+        """Commit a validated decision ON the analysis thread. A response
+        cannot mutate an active plan, change menu bounds or choose a new value.
+        Caller has already checked current LIVE owner/conditions and freshness."""
+        if self.pending is not review or self.plan is not None:
+            return False
+        if fallback:
+            option=next((o for o in review.options if o.probes),None)
+            if option is None:
+                option=next((o for o in review.options if "baseline" in o.actions),None)
+            if option is None:
+                self.pending=None
+                return False
+            probe=option.probes[0] if option.probes else None
+            outcome="probe" if probe else "baseline"
+            evidence=("practice_rule_fallback",)
+            alternative=""
+        else:
+            from local_engineer_ai import practice_question_context,validate_practice
+            try:
+                context=practice_question_context(review)
+                assessment=validate_practice(assessment,context["practice_hypotheses"])
+                index=int(assessment.hypothesis_id[1:])
+                option=review.options[index]
+                h=context["practice_hypotheses"][index]
+                alternative=next(a["text"] for a in h["alternatives"]
+                                 if a["id"]==assessment.alternative_id)
+                outcome={"sensitivity_trial":"probe","directional_trial":"probe",
+                         "controlled_baseline":"baseline","insufficient":"insufficient"}[assessment.status]
+                probe=next((p for p in option.probes if p.candidate.direction==assessment.direction),None)
+                if outcome=="probe" and probe is None:
+                    return False
+                evidence=("local_ai_analysis","practice_model_v3",assessment.hypothesis_id,
+                          assessment.status,assessment.alternative_id,
+                          "lead:"+assessment.evidence_ids[0],*assessment.evidence_ids)
+            except (ValueError,TypeError,KeyError,IndexError,StopIteration):
+                return False
+        h=option.hypothesis
+        self.pending=None
+        self.plan=PracticeCycle(review.owner,h,review.baseline,"box" if probe else "baseline",
+            now,now,review.baseline[-1].end_sequence,probe=probe,source_ranges=h.source_ranges,
+            review_evidence=evidence,review_alternative=alternative)
+        if outcome=="insufficient":
+            from setup_knowledge import CONTROLS
+            self._finish(now,f"По настройке «{CONTROLS[h.parameter].title.lower()}» "
+                f"пока нет обоснованного теста. Возможная альтернатива: {alternative.lower()}. "
+                "Сетап не меняем.","not_tested")
+        return True
 
     def _finish(self,now,text,outcome="inconclusive",refs=()):
         p=self.plan
@@ -501,7 +635,7 @@ class PracticeCycleTracker:
                           source_ranges=tuple(dict.fromkeys(p.source_ranges+tuple(refs))))
         self.results=self.results[-15:]+(PracticeCycleResult(p.owner,p.key[0],p.variant_id,
             p.hypothesis.parameter,p.hypothesis.signal,p.probe.before if p.probe else None,
-            p.probe.after if p.probe else None,outcome,text,self.plan.source_ranges),)
+            p.probe.after if p.probe else None,outcome,text,self.plan.source_ranges,p.review_evidence,p.review_alternative),)
         self._garage_first=None
 
     def retain_results(self,older,retained=None):
@@ -545,6 +679,8 @@ class PracticeCycleTracker:
                               stage="trial",stage_at=now,completed=0)
 
     def expire(self,now):
+        if self.pending is not None and now-self.pending.created_at>PRACTICE_REVIEW_SECONDS:
+            self.pending=None
         p=self.plan
         if p is None:
             return
@@ -555,13 +691,19 @@ class PracticeCycleTracker:
         if now-p.stage_at>(PRACTICE_BOX_SECONDS if p.stage=="box" else PRACTICE_PLAN_SECONDS):
             self._finish(now,"Проверка не завершена вовремя. Эффект изменения не установлен.")
 
-    def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True):
+    def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True,defer=False,focus="combined"):
         from setup_recommendation_gate import build_practice_probe,probe_values_match
         from setup_diagnostics import diagnostic_baseline
         self.expire(now)
         if not laps:
             return
         p=self.plan; last=laps[-1]; window=tuple(laps[-3:])
+        if self.pending is not None:
+            if (self.pending.owner!=owner or last.setup_id not in (None,self.pending.baseline[0].setup_id)
+                    or last.lap>self.pending.baseline[-1].lap+PRACTICE_REVIEW_LAPS):
+                self.pending=None
+            else:
+                return
         if p is not None:
             if p.stage=="result" or last.end_sequence<=p.opening_sequence:
                 return
@@ -585,12 +727,19 @@ class PracticeCycleTracker:
                     # supersede a *pending baseline request*, not an active
                     # garage/trial instruction. Traffic outside that region
                     # must not block it. The three source laps remain pinned.
-                    ready=sorted((h for h in questions if h.status=="experimental"
+                    ready=sorted((h for h in questions if (h.status=="experimental" or defer and h.status=="directional")
                         and (last.setup_id,h.parameter,h.signal) not in self.attempted
                         and (fresh or (h.region_m and h.signal!=p.hypothesis.signal))),
                         key=lambda h:(h.parameter!=p.hypothesis.parameter,
                             h.primary_metric!="wear_delta_pp_per_lap",
                             not h.parameter.endswith("_pressure"),h.parameter))
+                    if defer and ready:
+                        # Old instructions were baseline-only; no active edit
+                        # can be superseded. Ask the model on the newly measured
+                        # evidence, not the original confounded three laps.
+                        self.baseline_attempted.add((p.key[0],p.hypothesis.signal))
+                        if self._start_review(window,ready,owner,context,now,focus):
+                            return
                     for h in ready:
                         probe=build_practice_probe(window,h,owner,context)
                         if probe:
@@ -640,11 +789,16 @@ class PracticeCycleTracker:
         # Retain the proven existing directional/AI path; B adds the missing
         # sensitivity path. Prefer a measured resource question to an isolated
         # thermal proxy when both are ready.
+        candidates=sorted(questions,key=lambda h:(h.status=="needs_controlled_baseline",
+            h.status!="directional",h.primary_metric!="wear_delta_pp_per_lap",
+            not h.parameter.endswith("_pressure"),h.parameter))
+        if defer:
+            eligible=tuple(h for h in candidates if (last.setup_id,h.parameter,h.signal) not in self.attempted
+                and (h.status!="needs_controlled_baseline" or (last.setup_id,h.signal) not in self.baseline_attempted))
+            if self._start_review(window,eligible,owner,context,now,focus):
+                return
         if any(h.status=="directional" for h in questions):
             return
-        candidates=sorted(questions,key=lambda h:(h.status!="experimental",
-            h.primary_metric!="wear_delta_pp_per_lap",
-            not h.parameter.endswith("_pressure"),h.parameter))
         for h in candidates:
             key=(last.setup_id,h.parameter,h.signal)
             if key in self.attempted or (h.status=="needs_controlled_baseline"
