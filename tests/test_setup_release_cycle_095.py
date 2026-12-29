@@ -7,6 +7,9 @@ Qwen/voice/garage gates are separate and cannot be certified by this test.
 import struct
 import unittest
 from dataclasses import replace
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 
 from engineer_conversation import EngineerConversation
 from live_protocol_090 import LiveAccumulator090
@@ -36,6 +39,9 @@ class ReleaseCycle095(unittest.TestCase):
                 observed_at=t,now=t)
 
         def feed(raw,t):
+            raw=bytearray(raw)
+            raw[2:5]=bytes((25,1,27))
+            raw=bytes(raw)
             last[raw[6]]=raw
             accepted=accumulator.ingest(raw,t)
             snap=accumulator.snapshot(t)
@@ -107,7 +113,10 @@ class ReleaseCycle095(unittest.TestCase):
         for i in range(21):
             garage(31+i*.5,37)
         now=41.
-        self.assertIsNone(directed(now,None).ai_advice)
+        automatic=directed(now,None).ai_advice
+        self.assertIn(":garage:front_suspension:36",automatic.code)
+        self.assertIn("reference_trial_grid",automatic.evidence)
+        self.assertIn("Если настройка доступна",automatic.text)
         snap=accumulator.snapshot(now)
         kw=dict(profile_id="p",received_at=now,now=now)
         anchor=menu_anchor(snap,**kw)
@@ -121,7 +130,7 @@ class ReleaseCycle095(unittest.TestCase):
         self.assertIn(":garage:front_suspension:36",numeric.code)
         self.assertIn("было 37",numeric.text)
         self.assertIn("36",numeric.text)
-        emit(numeric,now,lambda:directed(now,scope).ai_advice==numeric)
+        emit(automatic,now,lambda:directed(now,None).ai_advice==automatic)
         # A stale snapshot must not generate another numerical instruction.
         self.assertIsNone(directed_practice(
             _deep_advice(core.state(),selection,decision_for(core.state())),

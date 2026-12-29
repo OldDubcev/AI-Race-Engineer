@@ -238,7 +238,7 @@ def box_invitation(a):
     title=CONTROLS[a.parameter].title.lower()
     verb="увеличение" if a.direction=="increase" else "уменьшение"
     location=getattr(a,"location",None)
-    where=location.text if location else f"Участок {a.region_m[0]}–{a.region_m[1]} метров."
+    where=location.text if location else "Точное место не подтверждено."
     rationale=(a.detail or a.candidate.rationale).strip()
     if len(rationale)>160:
         rationale=a.candidate.rationale[:155].rstrip()+"."

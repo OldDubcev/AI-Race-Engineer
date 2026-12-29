@@ -57,7 +57,8 @@ class RaceEngineerD(unittest.TestCase):
                              (ctx,4378,1,(700,800)),(ctx,4378,None,(600,650))):
             loc=locate(c,l,region,"turn_exit",s)
             self.assertIsNone(loc.corner)
-            self.assertIn("метров",loc.text)
+            self.assertNotIn("метров",loc.text)
+            self.assertEqual(loc.region,region)
         self.assertTrue(related((600,650),(650,700)))
         self.assertFalse(related((600,650),(800,850)))
 
@@ -84,7 +85,8 @@ class RaceEngineerD(unittest.TestCase):
         self.assertIsNone(directed_practice(state,snap,scope,OWNER[0],now+200).ai_advice)
         snap.data.update(speed=0,driver_status=0)
         unknown=directed_practice(state,snap,None,OWNER[0],now)
-        self.assertIsNone(unknown.ai_advice)
+        self.assertIn(":garage:debrief:",unknown.ai_advice.code)
+        self.assertIn("не подтверждён",unknown.ai_advice.text)
         numeric=directed_practice(state,snap,scope,OWNER[0],now)
         self.assertIn(":garage:"+param+":",numeric.ai_advice.code)
         self.assertIn("было",numeric.ai_advice.text)

@@ -68,7 +68,9 @@ class LiveSetupAdvice:
         # One proactive call per configuration/symptom in this live generation.
         topic=self.code
         region=self.region_m
-        if self.location and self.location.corner and self.kind in ("observation","test"):
+        if self.code.startswith("tyre_wear_"):
+            region=()
+        elif self.location and (self.location.corner or self.location.segment) and self.kind in ("observation","test"):
             region=self.location.topic
         if topic.startswith("progress:") and ":driving_" in topic:
             topic=topic.rsplit(":",1)[-1]
@@ -104,6 +106,7 @@ class LiveSetupStatus:
     briefing: str = ""
     radio_traffic: str = UNKNOWN
     track_profile: dict | None = None
+    garage_laps: tuple = ()
 
 
 def practice_owner(snapshot,profile_id):
@@ -244,11 +247,16 @@ class LiveSetupCore:
         self.evaluation=LiveEvaluationTracker()
         self.advice=None
         self.options=()
-        self.measured_laps=()
+        self.measured_laps=self._measured_laps()
         self.trial_options=()
         self.analysis_context=None
         self.calibrations=()
         self.last_quality_text=None
+
+    def resume_gap(self):
+        evaluation,calibrations=self.evaluation,self.calibrations
+        self._resume(self.collector.laps)
+        self.evaluation,self.calibrations=evaluation,calibrations
 
     def ingest(self,packet,now,owner):
         if owner!=self.owner:
@@ -274,9 +282,7 @@ class LiveSetupCore:
             elif game-self.last_game>1 or now-self.last_at>FRESH_SECONDS:
                 # Forward-only interruption proves no new complete lap, but
                 # does not erase already measured laps in the same session.
-                evaluation,calibrations=self.evaluation,self.calibrations
-                self._resume(self.collector.laps)
-                self.evaluation,self.calibrations=evaluation,calibrations
+                self.resume_gap()
         if frame and self.last_frame is not None and frame<self.last_frame:
             return
         self.last_game,self.last_at=game,now
@@ -461,7 +467,7 @@ class LiveSetupCore:
                 m=outcome.parameter_effect
                 location=self._location(m.region_m)
                 if location:
-                    text=location.text+" "+text.split(" метров ",1)[-1]
+                    text=location.text+" "+text
                 self.advice=replace(self.advice,region_m=m.region_m,parameter=m.parameter,
                     text=text,location=location,
                     detail=f"{m.metric}: {m.status}; guard {m.guard_metric}.",
@@ -555,8 +561,13 @@ class LiveSetupCore:
                 choices.append(advice)
         novel=[]
         for a in choices:
-            key=(a.setup_id,self.setup_aux,a.code,a.region_m)
-            signature=(a.kind,a.direction,a.phase,tuple(sorted({e[-1] for e in a.measured_events})))
+            cumulative=a.code.startswith("tyre_wear_")
+            key=(a.setup_id,self.setup_aux,a.code,() if cumulative else a.region_m)
+            signature=(a.kind,a.direction,None if cumulative else a.phase,
+                       () if cumulative else tuple(sorted({e[-1] for e in a.measured_events})))
+            if cumulative:
+                deltas=[abs(v) for e in a.measured_events for k,v in e[3] if k=="wear_delta_pp"]
+                signature+=(round(median(deltas)/2) if deltas else None,)
             if not self._already_seen(key,signature):
                 novel.append((a,key,signature))
         if not novel:
@@ -979,7 +990,7 @@ class LiveSetupCore:
                 else:
                     unit=("процентный пункт","процентных пункта","процентных пунктов")[form]
                     text=(f"{side_word} {axle_word} шина изношена сильнее "
-                          f"{opposite} примерно на {delta} {unit}. Проверим состояние в гараже.")
+                          f"{opposite} примерно на {delta} {unit}. Сохрани стабильный темп, сравним износ за следующую серию.")
             elif d.code.startswith("wheel_rotation_drop_"):
                 text="Повторяется падение скорости вращения колеса при торможении. Проверим торможение."
             elif d.code.startswith("rear_rotation_excess_"):
@@ -994,7 +1005,8 @@ class LiveSetupCore:
         sectors={e.sector for e in d.evidence if e.sector}
         phase=next(iter(phases)) if len(phases)==1 else None
         sector=next(iter(sectors)) if len(sectors)==1 else None
-        text=self._where(region,phase,sector)+" "+text
+        if not d.code.startswith("tyre_wear_"):
+            text=self._where(region,phase,sector)+" "+text
         refs=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
             f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
         if d.corroboration:
@@ -1024,7 +1036,11 @@ class LiveSetupCore:
             self._quality_summary(), measured_laps=self.measured_laps,
             practice_completed=max(0,len(self.lap_marks)-1),trial_options=self.trial_options,
             analysis_context=self.analysis_context,briefing=self.briefing,radio_traffic=self.radio_traffic,
-            track_profile=track_profile(self.context,self.collector.length))
+            track_profile=track_profile(self.context,self.collector.length),
+            garage_laps=tuple((l.lap,l.lap_time_ms,l.start_sequence,l.end_sequence)
+                for l in self.collector.laps if l.lap_time_ms and not
+                {"partial_start","partial_finish","distance_regression","pit_or_non_flying",
+                 "invalid_or_unknown","lap_time","caution","caution_or_unknown"}.intersection(l.exclusions))[-3:])
 
 
 def independent_practice_advice(advice):
@@ -1205,13 +1221,15 @@ def _deep_advice(state,selection,decision):
     # for this current decision, not the independently observed facts.
     action=CHECK_TEXT.get(result.test_id) or CHECK_TEXT["repeat_conditions"]
     loc=selected.location or locate({},None,selected.region_m,selected.phase,selected.sector)
-    where=loc.text+" " if loc else ""
+    where=loc.text+" " if loc and "tyre_wear_" not in selected.code else ""
     reason=(f"Причина пока не подтверждена. Проверим: {alternative}. " if result.status=="insufficient"
-            else f"Исключим альтернативную причину: {alternative}. ")
+            else f"Возможная причина — {alternative.lower()}. ")
     if selected.code==state.advice.code and (action in state.advice.text or result.test_id=="compare_pace"
             or (selected.code.endswith(":local_pace") and result.test_id=="repeat_conditions")):
         return state  # preserve the AI judgement without repeating the factual driving check
     text=where+reason+action
+    if selected.code==state.advice.code and selected.kind=="observation" and result.test_id in ("observe_wear","observe_temperature","observe_fuel"):
+        return state  # factual report already states the next measurement
     if selected.code!=state.advice.code and selected.kind not in ("test","result") and len(selected.text)+len(reason)+len(action)<=400:
         text=selected.text+" "+reason+action
     extra=replace(selected,kind="observation",direction=None,candidate=None,
@@ -1343,6 +1361,9 @@ class LiveSetupWorker:
                             for i,(ordinal,target) in enumerate(pending,1)))
                 if native_rollback:
                     core.rewind(owner,min(target for _,target in pending))
+                elif (owner==last_owner and timeline_epoch is not None and timeline_epoch==last_timeline
+                      and rewind_count==last_rewind and core.collector is not None):
+                    core.resume_gap()
                 else:
                     # Missing/unknown target, new profile/stage or overflow:
                     # do not carry potentially abandoned completed evidence.

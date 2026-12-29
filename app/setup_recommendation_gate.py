@@ -339,7 +339,17 @@ def still_valid(proposal,snapshot,**kwargs):
     """No queue/dispatch yet. D3 must call before delivery, not just generation."""
     if not isinstance(proposal,Proposal):
         return False
-    return prepare(proposal.candidate,proposal.confirmation,snapshot,**kwargs)==proposal
+    if proposal.source=="reference_trial_grid":
+        checked=prepare_reference(proposal.candidate,snapshot,**kwargs)
+        return (checked is not None and kwargs["now"]<proposal.expires_at
+                and (checked.before,checked.after)==(proposal.before,proposal.after))
+    checked=prepare(proposal.candidate,proposal.confirmation,snapshot,**kwargs)
+    if checked is None:
+        return False
+    if proposal.source=="qualified_menu_catalog":
+        from dataclasses import replace
+        checked=replace(checked,source=proposal.source)
+    return checked==proposal
 
 
 def trial_radio_payload(proposal,*,location=None):
@@ -357,7 +367,7 @@ def trial_radio_payload(proposal,*,location=None):
         number=f"{proposal.after:g}"+(" градуса" if c.parameter.endswith(("_camber","_toe")) else
                                       " PSI" if c.parameter.endswith("_pressure") else "")
     before=f"{proposal.before:g}"
-    where=location.text if location is not None and location.region==c.region_m else f"Участок {c.region_m[0]}–{c.region_m[1]} метров."
+    where=location.text if location is not None and location.region==c.region_m else "Точное место не подтверждено."
     if c.parameter in ("on_throttle_diff","off_throttle_diff","front_brake_bias","brake_pressure"):
         before=radio_count(proposal.before,("процент","процента","процентов"))
     if c.target is not None:
@@ -373,7 +383,7 @@ def trial_radio_payload(proposal,*,location=None):
               f"Если настройка доступна в гараже, попробуй: {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
               "Сравним измерения и темп следующей серии.")
     if len(text)>400:
-        text=(f"{where} Проверим {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
+        text=(f"{where} Если настройка доступна в гараже, проверь: {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
               "Три сопоставимых круга; сравним основной показатель и темп.")
     evidence=("setup_hypothesis",c.parameter,proposal.source,
               "recording:"+c.recording_id,f"region:{c.region_m[0]}-{c.region_m[1]}m")+c.evidence_codes+tuple(
@@ -385,12 +395,66 @@ def _finite_percent(value):
     return type(value) in (int,float) and math.isfinite(value) and 0<=value<=100 and value==int(value)
 
 
-# Versioned, evidence-backed menu data. This branch deliberately ships no
-# unverified range, editability, sign convention or car revision. One garage
-# qualification populates these entries; no per-lap driver confirmation.
+# Verified menu catalog is distinct from a conditional community reference.
+# Optional garage qualification populates attested entries; neither UDP nor
+# the community reference proves editability or car revision.
 MENU_CATALOG_SCHEMA=1
 MENU_CONTEXT=("packet_format","game_build","formula","game_mode","rule_set",
               "equal_car","session_type","parc_ferme_rules","network_game")
+
+
+# Conservative intersection of community references for the observed 2026
+# edition. NOT actual editability, car revision or an official menu catalogue.
+# A reference trial is always conditional on the pilot seeing the value.
+REFERENCE_BUILD=(25,1,27)
+REFERENCE_TRIAL_GRIDS=dict(zip(FIELDS,(
+    ("1","50","1"),("0","50","1"),("10","100","5"),("10","100","5"),
+    ("-3.5","-2.5","0.1"),("-2","-1","0.1"),("0","0.20","0.01"),("0.10","0.25","0.01"),
+    ("1","41","1"),("1","41","1"),("1","21","1"),("1","21","1"),
+    ("15","35","1"),("40","60","1"),("80","100","1"),("50","70","1"),
+    ("20.5","26.5","0.1"),("20.5","26.5","0.1"),("22.5","29.5","0.1"),("22.5","29.5","0.1"),
+)))
+
+
+def reference_grid(view,parameter):
+    if (view is None or view.setup is None or view.context.get("packet_format")!=2026
+            or view.context.get("game_build")!=REFERENCE_BUILD or view.context.get("formula")!=13):
+        return None
+    grid=REFERENCE_TRIAL_GRIDS.get(parameter)
+    return grid if grid and _valid_grid(grid,parameter,view.setup.get(parameter)) else None
+
+
+def reference_target_possible(candidate,view):
+    """Preflight only: do not call the pilot in for an impossible step.
+    The actual fresh garage gate still owns permission and source checks.
+    """
+    from types import SimpleNamespace
+    grid=reference_grid(view,candidate.parameter)
+    return bool(grid and _target_pair(view.setup.get(candidate.parameter),
+        SimpleNamespace(minimum=grid[0],maximum=grid[1],step=grid[2]),candidate))
+
+
+def prepare_reference(candidate,snapshot,*,profile_id,received_at,now,simulation,source_verified):
+    """One conditional click in the supported build, never fake attestation."""
+    if not directional_evidence(candidate) or not candidate.live_owner:
+        return None
+    view=_current(candidate,snapshot,profile_id,received_at,now,simulation)
+    grid=reference_grid(view,candidate.parameter)
+    if grid is None:
+        return None
+    value=view.setup.get(candidate.parameter)
+    try:
+        if source_verified(candidate) is not True:
+            return None
+    except Exception:
+        return None
+    # Grid object carries no statement of physical editability or car revision.
+    confirmation=GarageConfirmation(profile_id,view.session_uid,view.player_index,
+        view.generation,candidate.setup_id,candidate.parameter,*grid,"",False,True,now)
+    pair=_target_pair(value,confirmation,candidate)
+    if pair is None or not all(wire_value(candidate.parameter,v) for v in pair):
+        return None
+    return Proposal(candidate,confirmation,*pair,now+TTL_SECONDS,"reference_trial_grid")
 
 
 @dataclass(frozen=True)

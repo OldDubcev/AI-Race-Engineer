@@ -2,6 +2,7 @@
 from collections import deque
 from dataclasses import dataclass
 import math
+import re
 
 from live_engineer_feed import LiveEngineerFeed
 from verified_facts import VerifiedFact
@@ -74,6 +75,114 @@ def radio_seconds(value, *, accusative=False):
     if whole == 0:
         return fraction + " секунды"
     return radio_count(whole, forms, feminine=True, accusative=accusative) + " и " + fraction
+
+
+# Speech-only rendering. Journal, UI and evidence remain numeric.
+
+_NUM=r"[−-]?\d+(?:[.,]\d+)?"
+_UNITS={
+    "секунда":(("секунда","секунды","секунд"),True),
+    "минута":(("минута","минуты","минут"),True),
+    "процент":(("процент","процента","процентов"),False),
+    "процентный пункт":(("процентный пункт","процентных пункта","процентных пунктов"),False),
+    "градус":(("градус","градуса","градусов"),False),
+    "килограмм":(("килограмм","килограмма","килограммов"),False),
+    "грамм":(("грамм","грамма","граммов"),False),
+    "метр":(("метр","метра","метров"),False),
+    "фунт на квадратный дюйм":(("фунт на квадратный дюйм","фунта на квадратный дюйм","фунтов на квадратный дюйм"),False),
+}
+_ALIASES={
+    r"процентн(?:ый|ых|ого) пункт(?:а|ов)?":"процентный пункт",
+    r"%|процент(?:а|ов)?":"процент",
+    r"сек\.|секунд(?:а|ы|у)?":"секунда",
+    r"мин\.|минут(?:а|ы|у)?":"минута",
+    r"кг|килограмм(?:а|ов)?":"килограмм",
+    r"градус(?:а|ов)?|°":"градус",
+    r"psi":"фунт на квадратный дюйм",
+    r"м(?!\w)|метр(?:а|ов)?":"метр",
+}
+_DENOM=(("десятая","десятых"),("сотая","сотых"),("тысячная","тысячных"))
+_ORD=("нулевой","первый","второй","третий","четвёртый","пятый","шестой","седьмой","восьмой","девятый","десятый","одиннадцатый","двенадцатый","тринадцатый","четырнадцатый","пятнадцатый","шестнадцатый","семнадцатый","восемнадцатый","девятнадцатый","двадцатый","двадцать первый","двадцать второй","двадцать третий","двадцать четвёртый","двадцать пятый","двадцать шестой","двадцать седьмой")
+
+def _words(n,*,feminine=False):
+    if n<=999:
+        return _cardinal(n,feminine=feminine)
+    if n<1000000:
+        k,rest=divmod(n,1000)
+        return radio_count(k,("тысяча","тысячи","тысяч"),feminine=True)+(" "+_cardinal(rest,feminine=feminine) if rest else "")
+    return " ".join(_cardinal(int(d)) for d in str(n))
+
+def _decimal(raw,unit=None,*,accusative=False):
+    raw=raw.replace(",",".").replace("−","-")
+    sign="минус " if raw.startswith("-") else ""
+    whole,_,fraction=raw.lstrip("-").partition(".")
+    n=int(whole)
+    fraction=fraction.rstrip("0")
+    forms,feminine=_UNITS.get(unit,((),False))
+    if not fraction:
+        if feminine and accusative:
+            forms=("секунду" if unit=="секунда" else "минуту",*forms[1:])
+        return sign+(radio_count(n,forms,feminine=feminine,accusative=accusative) if forms and n<=999 else _words(n,feminine=feminine))
+    if unit=="килограмм" and len(fraction)<=3:
+        grams=int(fraction.ljust(3,"0"))
+        return sign+(radio_count(n,forms)+" " if n else "")+radio_count(grams,_UNITS["грамм"][0])
+    if len(fraction)>3:
+        return sign+_words(n)+" запятая "+" ".join(_cardinal(int(d)) for d in fraction)+(" "+forms[1] if forms else "")
+    f=int(fraction)
+    den=_DENOM[len(fraction)-1]
+    # Explicit decimal fractions prevent misplaced stress and clipped digits.
+    singular=f%10==1 and f%100!=11
+    frac_words=_cardinal(f,feminine=True,accusative=accusative)
+    ending=(den[0][:-2]+"ую" if accusative else den[0]) if singular else den[1]
+    frac=frac_words+" "+ending
+    text=(_words(n,feminine=True)+(" целая " if n%10==1 and n%100!=11 else " целых ") if n else "")+frac
+    return sign+text+(" "+forms[1] if forms else "")
+
+def _ordinal(n,case):
+    if n>=len(_ORD):
+        return _words(n)
+    word=_ORD[n]
+    if case=="gen":
+        if word.endswith("третий"): return word[:-6]+"третьего"
+        return word[:-2]+("его" if word.endswith("ий") else "ого")
+    if case=="prep":
+        if word.endswith("третий"): return word[:-6]+"третьем"
+        return word[:-2]+("ем" if word.endswith("ий") else "ом")
+    return word
+
+def normalize_radio_speech(text):
+    """Expand game-specific numerals, units, timing and corner labels."""
+    if not isinstance(text,str):
+        return text
+    # Ordinal corner labels, including ranges, preserve the displayed numbers.
+    def turns(m):
+        label,a,b=m.group(1),int(m.group(2)),m.group(3)
+        low=label.lower()
+        case="gen" if low.endswith(("поворота","поворотов")) else "nom"
+        if b:
+            return label+" "+_ordinal(a,case)+" и "+_ordinal(int(b),case)
+        return label+" "+_ordinal(a,case)
+    # "поворот 1" reads more naturally as "поворот первый", not "поворот один".
+    text=re.sub(r"\b((?:район |связка )?поворот(?:а|ов)?|сектор)\s+(\d+)(?:[–-](\d+))?\b",turns,text,flags=re.I)
+    text=re.sub(r"\b(между поворотами)\s+(\d+)\s+и\s+(\d+)\b",
+        lambda m:"между поворотами номер "+_words(int(m[2]))+" и "+_words(int(m[3])),text,flags=re.I)
+    text=re.sub(r"\b(перед поворотом)\s+(\d+)\b",lambda m:m[1]+" номер "+_words(int(m[2])),text,flags=re.I)
+    # Lap time: "одна минута, двадцать одна секунда и пятьдесят четыре
+    # сотых" is easier to hear than a long decimal in the cockpit.
+    def lap_time(m):
+        minutes=int(m[1]); sec,_,frac=m[2].replace(",",".").partition(".")
+        seconds=int(sec)
+        spoken=radio_count(minutes,_UNITS["минута"][0],feminine=True)+", "+radio_count(seconds,_UNITS["секунда"][0],feminine=True)
+        if frac and int(frac):
+            fraction=_decimal("0."+frac)
+            spoken+=" и "+fraction
+        return spoken+"."
+    text=re.sub(r"\b(\d+)\s*мин\.\s*(\d+(?:[.,]\d+)?)\s*сек\.",lap_time,text,flags=re.I)
+    for pattern,unit in _ALIASES.items():
+        text=re.sub(r"(?<!\w)(?:(на|в)\s+)?("+_NUM+r")\s*(?:"+pattern+r")(?!\w)",
+            lambda m:(m[1]+" " if m[1] else "")+_decimal(m[2],unit,accusative=bool(m[1])),text,flags=re.I)
+    text=re.sub(r"(?<!\w)("+_NUM+r")",lambda m:_decimal(m[1]),text)
+    return text
 
 
 def ers_tactic_valid(code, v, *, active=False):
@@ -192,7 +301,7 @@ class EngineerConversation:
         """Proactive, bounded non-numerical LIVE practice observation."""
         profile,uid,player,generation=advice.owner
         action=(advice.kind in ("test","result") or advice.code=="practice_briefing"
-                or advice.code.startswith("driver_check:"))
+                or advice.code.startswith("driver_check:") or ":garage:" in advice.code)
         supplemental=not action and any(x in advice.evidence for x in ("local_ai_selection","local_ai_analysis"))
         category=(("SETUP_GARAGE" if ":garage:" in advice.code else "SETUP_ACTION") if action
                   else "SETUP_AI" if supplemental else "SETUP_PRIMARY")

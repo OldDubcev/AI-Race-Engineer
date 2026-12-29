@@ -498,6 +498,8 @@ class LocalRadioVoice:
         self._backend="Windows · резерв"
 
     def _speak(self, text):
+        from engineer_conversation import normalize_radio_speech
+        text=normalize_radio_speech(text)
         cancel = self._active_cancel
         if cancel is None or cancel.is_set():
             return

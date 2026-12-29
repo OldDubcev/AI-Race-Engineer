@@ -517,10 +517,10 @@ def _to_live(x,p,bounds):
     return bounds[i]+(x-reference[i])/(reference[i+1]-reference[i])*(bounds[i+1]-bounds[i])
 
 
-def _observed_sector(region,bounds,sector):
+def _observed_sector(region,bounds,sector,margin=1.):
     # A broad window which crosses a timing split cannot claim a single
     # sector merely because the selected samples belong to one side.
-    return sector in (1,2,3) and bounds[sector-1]-1<=region[0] and region[1]<=bounds[sector]+1
+    return sector in (1,2,3) and bounds[sector-1]-margin<=region[0] and region[1]<=bounds[sector]+margin
 
 
 def _game_corners(p,bounds,region,sector):
@@ -556,9 +556,25 @@ def _game_corners(p,bounds,region,sector):
     covered=0.; last=a
     for x,y in sorted(spans):
         covered+=max(0.,y-max(x,last));last=max(last,y)
-    if covered<.5*(b-a):
+    if covered<.5*(b-a) and (len(numbers)!=1 or covered<.45*(b-a)):
         return (),False
     return tuple(numbers),True
+
+
+def _game_segment(p,bounds,region):
+    """Name a verified inter-corner interval, including the timing line."""
+    a,b=region
+    spans=sorted((_to_live(start,p,bounds),_to_live(end,p,bounds),n)
+                 for n,start,end,_ in p[6] if start<=end)
+    if len(spans)!=len(p[6]):
+        return None
+    if b<=spans[0][0] or a>=spans[-1][1]:
+        return (f"Прямая старт-финиш, перед поворотом {spans[0][2]}" if p[0]=="hungaroring"
+                else f"У линии старт-финиш, перед поворотом {spans[0][2]}")
+    for (_,end,n),(start,_,following) in zip(spans,spans[1:]):
+        if end<=a<b<=start:
+            return f"Между поворотами {n} и {following}"
+    return None
 
 
 def _reference_corners(p,bounds,region,sector,observations):
@@ -645,27 +661,28 @@ class TrackLocation:
     confidence: str="distance_only"
     vicinity: bool=False
     measured: tuple=()
+    segment: str | None=None
 
     @property
     def text(self):
-        a,b=self.region
         parts=[]
         if self.corner:
             label=("Район поворотов " if "–" in self.corner else "Район поворота ") if self.vicinity else (
                 "Связка поворотов " if "–" in self.corner else "Поворот ")
             parts.append(label+self.corner+(f" ({self.name})" if self.name else ""))
+        elif self.segment:
+            parts.append(self.segment)
         elif self.direction:
             parts.append(self.direction+" поворот")
         if self.sector:
             parts.append(f"сектор {self.sector}")
-        parts.append(f"участок {a:g}–{b:g} метров")
-        if self.phase in PHASES:
+        if self.phase in PHASES and not self.segment:
             parts.append(PHASES[self.phase])
-        return ", ".join(parts).capitalize()+"."
+        return ", ".join(parts).capitalize()+"." if parts else "Точное место не подтверждено."
 
     @property
     def topic(self):
-        return ("corner",self.corner,self.phase) if self.corner else ("distance",self.region,self.phase)
+        return ("corner",self.corner,self.phase) if self.corner else ("segment",self.segment) if self.segment else ("distance",self.region,self.phase)
 
 
 def locate(context,length,region,phase=None,sector=None,direction=None,*,observations=()):
@@ -674,13 +691,17 @@ def locate(context,length,region,phase=None,sector=None,direction=None,*,observa
             or not 0<=region[0]<region[1]<=30000):
         return None
     sector=sector if sector in (1,2,3) else None
-    corner=None;name=None;confidence="distance_only";vicinity=False
+    corner=None;name=None;confidence="distance_only";vicinity=False;segment=None
     layout=_layout(context,length)
     if layout:
         p,bounds=layout
-        if _observed_sector(region,bounds,sector):
+        # Last 50 m bin may extend a few metres beyond the timing line.
+        clipped=(region[0],min(region[1],bounds[-1]))
+        if clipped[0]<clipped[1] and region[1]<=bounds[-1]+50 and _observed_sector(clipped,bounds,sector,8. if p[5]=="game" else 1.):
             if p[5]=="game":
-                numbers,vicinity=_game_corners(p,bounds,region,sector)
+                numbers,vicinity=_game_corners(p,bounds,clipped,sector)
+                if not numbers:
+                    segment=_game_segment(p,bounds,clipped)
                 confidence="game_aligned" if numbers else confidence
             else:
                 numbers=_reference_corners(p,bounds,region,sector,observations)
@@ -703,7 +724,7 @@ def locate(context,length,region,phase=None,sector=None,direction=None,*,observa
         if corner:
             confidence="local_recording"
     return TrackLocation(region,sector,phase,corner,direction if direction in ("левый","правый") else None,
-        name,confidence,vicinity,_local_metrics(observations,region,sector))
+        name,confidence,vicinity,_local_metrics(observations,region,sector),segment)
 
 
 def locate_laps(context,length,region,phase,sector,laps):
@@ -711,7 +732,7 @@ def locate_laps(context,length,region,phase,sector,laps):
     if not region:
         return None
     from setup_diagnostics import data_for
-    sectors=set(); observations=[]; bend=[]
+    sectors=set(); observations=[]; bend=[]; sector_counts={}
     laps=tuple(laps)[-8:]
     if len({(l.profile_id,l.recording_id,l.session_uid,l.player_index,l.context) for l in laps})>1:
         return locate({},length,region,phase,sector)
@@ -737,6 +758,7 @@ def locate_laps(context,length,region,phase,sector,laps):
             inside=region[0]<=sample.distance_m<region[1]
             if inside:
                 sectors.add(actual)
+                sector_counts[actual]=sector_counts.get(actual,0)+1
                 if _turn(sample):
                     signs.add(1 if sample.steer>0 else -1)
             observations.append(TrackObservation(lap.lap,sample.distance_m,sample.speed_kph,
@@ -747,6 +769,15 @@ def locate_laps(context,length,region,phase,sector,laps):
         sector=next(iter(sectors)) if len(sectors)==1 else None
     elif sectors and sectors!={sector}:
         sector=None
+    # A bin can overhang the measured split by a few metres. Only recover
+    # the majority sector if the game-aligned geometry agrees with it.
+    if sector is None and len(sectors)==2 and sector_counts:
+        candidate=max(sector_counts,key=sector_counts.get)
+        layout=_layout(context,length)
+        if (layout and layout[0][5]=="game"
+                and sector_counts[candidate]>=.9*sum(sector_counts.values())
+                and _observed_sector((region[0],min(region[1],length)),layout[1],candidate,8.)):
+            sector=candidate
     direction=("правый" if bend[0]>0 else "левый") if len(bend)>=2 and len(set(bend))==1 else None
     return locate(context,length,region,phase,sector,direction,observations=tuple(observations))
 

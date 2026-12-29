@@ -561,7 +561,7 @@ class SetupLabScreen(tk.Frame):
         source=self.host.menu_source()
         view=source.menu_qualification_view() if source is not None else None
         dialog=tk.Toplevel(self)
-        dialog.title("Калибровка меню SETUP LAB")
+        dialog.title("Дополнительная проверка меню SETUP LAB")
         dialog.configure(bg=BG,padx=14,pady=10)
         if view is None:
             label(dialog,"Останови машину в гараже практики с активным LIVE UDP.",
@@ -570,7 +570,7 @@ class SetupLabScreen(tk.Frame):
             return
         anchor,values=view
         label(dialog,"Ревизия машины и сетки фактического меню",bold=True,size=12).pack(fill="x")
-        label(dialog,"Один раз для контекста: впиши минимум, максимум и шаг только доступных регулировок. "
+        label(dialog,"Необязательно: для неподдерживаемой версии или уточнения справочного диапазона впиши минимум, максимум и шаг только доступных регулировок. "
               "Неизвестные оставь пустыми. Последующие сессии могут загрузить сохранённые сетки.",
               color=MUTED,wraplength=680).pack(fill="x",pady=4)
         revision=ttk.Entry(dialog)
@@ -626,7 +626,7 @@ class SetupLabScreen(tk.Frame):
         def revoke():
             if same_source():
                 source.clear_setup_menu()
-                status.configure(text="Подтверждение снято. Числовые советы не выдаются.")
+                status.configure(text="Ручное подтверждение снято. В поддерживаемой версии доступны условные справочные шаги.")
         actions=tk.Frame(dialog,bg=BG)
         actions.pack(fill="x",pady=4)
         button(actions,"Загрузить сетки",load).pack(side="left",padx=(0,4))
@@ -637,7 +637,7 @@ class SetupLabScreen(tk.Frame):
 
     def _build_current(self):
         self._build_live_card()
-        button(self.body,"Калибровка меню настроек",self._menu_dialog).pack(fill="x",pady=(0,6))
+        button(self.body,"Дополнительно: уточнить диапазоны меню",self._menu_dialog).pack(fill="x",pady=(0,6))
         self.current_title=label(self.body,"20 параметров · только просмотр",size=12,bold=True)
         self.current_title.pack(fill="x",pady=(0,8))
         self.cards=tk.Frame(self.body,bg=BG)

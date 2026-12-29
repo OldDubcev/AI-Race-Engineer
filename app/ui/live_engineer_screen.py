@@ -220,13 +220,6 @@ class LiveEngineerScreen(tk.Frame):
             tk.Label(item, text=entry.text, fg=FG, bg=SURFACE, anchor="w",
                      justify="left", wraplength=650,
                      font=("Segoe UI", 11)).pack(fill="x", padx=14, pady=(0, 8))
-            if entry.evidence:
-                evidence=[("локальный ИИ: проверка по измеренным данным" if v=="local_ai_selection" else v)
-                          for v in entry.evidence]
-                tk.Label(item, text="Данные: " + ", ".join(evidence),
-                         fg=MUTED, bg=SURFACE, anchor="w", wraplength=650,
-                         justify="left", font=("Segoe UI", 9)).pack(
-                             fill="x", padx=14, pady=(0, 9))
         self.canvas.update_idletasks()
         self.canvas.yview_moveto(0)
 

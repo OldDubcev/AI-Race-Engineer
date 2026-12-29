@@ -90,7 +90,7 @@ class LiveEffect:
             from setup_knowledge import CONTROLS
             m=self.parameter_effect
             name=CONTROLS[m.parameter].title.lower()
-            where=f"На участке {m.region_m[0]}–{m.region_m[1]} метров "
+            where=""
             primary=metric_label(m.metric)
             guard=metric_label(m.guard_metric,"сопутствующий показатель")
             message={"better":f"{primary} — улучшение",
