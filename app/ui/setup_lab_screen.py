@@ -336,6 +336,14 @@ class SetupLabHost:
             raise ValueError("Experiment unavailable")
         return self.experiments.delete(self.profile,key)
 
+    def menu_source(self):
+        if self.closed or not callable(self.live_provider):
+            return None
+        live=self.live_provider()
+        if live is None or live[3]:
+            return None
+        return live[0] if callable(getattr(live[0],"menu_qualification_view",None)) else None
+
     def live_setup_status(self):
         if self.closed or not callable(self.live_provider):
             return None
@@ -549,8 +557,87 @@ class SetupLabScreen(tk.Frame):
         for w in (self.live_focus,self.live_progress,self.live_advice):
             w.configure(wraplength=max(180,width-36))
 
+    def _menu_dialog(self):
+        source=self.host.menu_source()
+        view=source.menu_qualification_view() if source is not None else None
+        dialog=tk.Toplevel(self)
+        dialog.title("Калибровка меню SETUP LAB")
+        dialog.configure(bg=BG,padx=14,pady=10)
+        if view is None:
+            label(dialog,"Останови машину в гараже практики с активным LIVE UDP.",
+                  wraplength=520).pack(fill="x",pady=8)
+            button(dialog,"Закрыть",dialog.destroy).pack(fill="x")
+            return
+        anchor,values=view
+        label(dialog,"Ревизия машины и сетки фактического меню",bold=True,size=12).pack(fill="x")
+        label(dialog,"Один раз для контекста: впиши минимум, максимум и шаг только доступных регулировок. "
+              "Неизвестные оставь пустыми. Последующие сессии могут загрузить сохранённые сетки.",
+              color=MUTED,wraplength=680).pack(fill="x",pady=4)
+        revision=ttk.Entry(dialog)
+        revision.pack(fill="x",pady=(0,6))
+        grid=tk.Frame(dialog,bg=BG)
+        grid.pack(fill="x")
+        for col,title in enumerate(("Параметр","UDP","Мин.","Макс.","Шаг")):
+            label(grid,title,bold=True).grid(row=0,column=col,sticky="w",padx=3)
+        entries={}
+        for row,(k,value) in enumerate(values.items(),1):
+            if k not in PARAMETERS:
+                continue
+            label(grid,PARAMETERS[k][0],size=10).grid(row=row,column=0,sticky="w",padx=3)
+            label(grid,format_value(k,value),size=10).grid(row=row,column=1,sticky="w",padx=3)
+            cells=[]
+            for col in (2,3,4):
+                cell=ttk.Entry(grid,width=9)
+                cell.grid(row=row,column=col,padx=3,pady=1,sticky="ew")
+                cells.append(cell)
+            entries[k]=tuple(cells)
+        confirmed=tk.BooleanVar(dialog,value=False)
+        tk.Checkbutton(dialog,text="Подтверждаю ревизию, доступность, шаги и соответствие значений UDP (включая знак).",
+                       variable=confirmed,bg=BG,fg=TEXT,selectcolor=SURFACE,activebackground=BG,
+                       wraplength=680,justify="left").pack(fill="x",pady=4)
+        status=label(dialog,"",color=MUTED,wraplength=680)
+        def same_source():
+            return self.host.menu_source() is source
+        def load():
+            if not same_source(): return
+            rows=source.saved_menu_rows(anchor,revision.get())
+            for k,cells in entries.items():
+                for cell,value in zip(cells,rows.get(k,("","",""))):
+                    cell.delete(0,"end")
+                    cell.insert(0,value)
+            confirmed.set(False)
+            status.configure(text=f"Загружено {len(rows)}/20 сеток. Проверь актуальность меню.")
+        def submit():
+            if not same_source():
+                status.configure(text="LIVE-сервис изменился. Открой калибровку снова.")
+                return
+            rows={}
+            for k,cells in entries.items():
+                row=tuple(c.get().strip().replace(",",".") for c in cells)
+                if not any(row): continue
+                if not all(row):
+                    status.configure(text=f"Заполни все три значения: {PARAMETERS[k][0]}.")
+                    return
+                rows[k]=row
+            ok,message=source.qualify_setup_menu(anchor,revision.get(),rows,confirmed.get())
+            status.configure(text=message)
+            if ok:
+                confirmed.set(False)
+        def revoke():
+            if same_source():
+                source.clear_setup_menu()
+                status.configure(text="Подтверждение снято. Числовые советы не выдаются.")
+        actions=tk.Frame(dialog,bg=BG)
+        actions.pack(fill="x",pady=4)
+        button(actions,"Загрузить сетки",load).pack(side="left",padx=(0,4))
+        button(actions,"Подтвердить",submit).pack(side="left",padx=(0,4))
+        button(actions,"Отозвать",revoke).pack(side="left",padx=(0,4))
+        button(actions,"Закрыть",dialog.destroy).pack(side="right")
+        status.pack(fill="x",pady=4)
+
     def _build_current(self):
         self._build_live_card()
+        button(self.body,"Калибровка меню настроек",self._menu_dialog).pack(fill="x",pady=(0,6))
         self.current_title=label(self.body,"20 параметров · только просмотр",size=12,bold=True)
         self.current_title.pack(fill="x",pady=(0,8))
         self.cards=tk.Frame(self.body,bg=BG)

@@ -455,11 +455,15 @@ class LiveAdvisorTests(unittest.TestCase):
             state=None
             while time.monotonic()<deadline:
                 state=live.latest_setup_status()
-                if state and state.advice:
+                # The first advisory can be published while final packets
+                # are still in the asynchronous worker queue. Flash back only
+                # after the fixture's complete prefix (outlap + 3 timed laps).
+                if state and state.advice and state.completed==4:
                     break
                 time.sleep(.01)
             self.assertIsNotNone(state)
             self.assertIsNotNone(state.advice)
+            self.assertEqual(state.completed,4)
             self.assertGreater(recorder.accept.call_count,100)
             count=state.completed
             event=bytearray(flbk(32.,30.75))

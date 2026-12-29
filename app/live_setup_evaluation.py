@@ -16,6 +16,20 @@ MAX_WAIT_SECONDS=15*60
 BASELINE_MAX_AGE_LAPS=3
 
 
+def metric_label(metric,default="основной показатель"):
+    labels={"steering_demand":"реакция машины на руль","rear_yaw":"стабильность кузова",
+        "rear_rotation":"согласованность вращения колёс","braking_distance":"замедление при торможении",
+        "brake_imbalance":"баланс вращения осей","front_contact":"показатель боковой нагрузки передней оси",
+        "rear_contact":"показатель боковой нагрузки задней оси",
+        "front_travel":"стабильность хода передней подвески","rear_travel":"стабильность хода задней подвески",
+        "front_height_loss":"стабильность передней высоты","rear_height_loss":"стабильность задней высоты",
+        "front_load_loss":"стабильность нагрузки передней оси","rear_load_loss":"стабильность нагрузки задней оси"}
+    for w,label in zip(("rl","rr","fl","fr"),("задней левой","задней правой","передней левой","передней правой")):
+        labels["contact_"+w]="показатель боковой нагрузки "+label+" шины"
+        labels["thermal_"+w]="стабильность температуры "+label+" шины"
+    return labels.get(metric,default)
+
+
 @dataclass(frozen=True)
 class LiveEffect:
     setup_id: str
@@ -77,18 +91,8 @@ class LiveEffect:
             m=self.parameter_effect
             name=CONTROLS[m.parameter].title.lower()
             where=f"На участке {m.region_m[0]}–{m.region_m[1]} метров "
-            labels={"steering_demand":"реакция машины на руль","rear_yaw":"стабильность кузова",
-                "rear_rotation":"согласованность вращения колёс","braking_distance":"замедление при торможении",
-                "brake_imbalance":"баланс вращения осей","front_contact":"показатель боковой нагрузки передней оси",
-                "rear_contact":"показатель боковой нагрузки задней оси",
-                "front_travel":"стабильность хода передней подвески","rear_travel":"стабильность хода задней подвески",
-                "front_height_loss":"стабильность передней высоты","rear_height_loss":"стабильность задней высоты",
-                "front_load_loss":"стабильность нагрузки передней оси","rear_load_loss":"стабильность нагрузки задней оси"}
-            for w,label in zip(("rl","rr","fl","fr"),("задней левой","задней правой","передней левой","передней правой")):
-                labels["contact_"+w]="показатель боковой нагрузки "+label+" шины"
-                labels["thermal_"+w]="стабильность температуры "+label+" шины"
-            primary=labels.get(m.metric,"основной показатель")
-            guard=labels.get(m.guard_metric,"сопутствующий показатель")
+            primary=metric_label(m.metric)
+            guard=metric_label(m.guard_metric,"сопутствующий показатель")
             message={"better":f"{primary} — улучшение",
                 "worse":f"{primary} — ухудшение",
                 "mixed":f"{primary} — улучшение, но {guard} — ухудшение",

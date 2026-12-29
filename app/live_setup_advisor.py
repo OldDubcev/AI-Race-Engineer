@@ -1,8 +1,8 @@
 """Proactive practice analysis on the sole owned UDP feed.
 
 The worker has no socket, DB, Tk, voice, or game writes. A bounded queue
-never blocks the recorder. Evidence from LIVE_RAW cannot authorize archive
-A/B or an exact garage setting. A new generation invalidates old advice.
+never blocks the recorder. LIVE_RAW cannot authorize archive A/B; exact garage settings require a
+fresh independent menu gate. A new generation invalidates old advice.
 """
 from dataclasses import dataclass, replace
 import math
@@ -24,6 +24,8 @@ from live_setup_evaluation import LiveEvaluationTracker, LiveEffect
 from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECONDS, validate_engineering
 from setup_knowledge import CONTROLS
 from setup_diagnostics import RULES
+from setup_recommendation_gate import (candidate_from_diagnosis, calibration_from_result,
+                                       calibrated_candidate)
 
 PACKETS=frozenset((0,1,2,4,5,6,7,10,13,16))
 MAX_PENDING=4096
@@ -56,6 +58,7 @@ class LiveSetupAdvice:
     phase: str | None = None
     sector: int | None = None
     proof: tuple = ()
+    candidate: object = None
 
     @property
     def key(self):
@@ -132,6 +135,7 @@ class LiveSetupCore:
         self.measured_laps=()
         self.trial_options=()
         self.analysis_context=None
+        self.calibrations=()
         self.last_quality_text=None
         self.progress_seen={}
         self.lap=None
@@ -206,6 +210,7 @@ class LiveSetupCore:
         self.measured_laps=()
         self.trial_options=()
         self.analysis_context=None
+        self.calibrations=()
         self.last_quality_text=None
 
     def ingest(self,packet,now,owner):
@@ -264,6 +269,7 @@ class LiveSetupCore:
             if aux!=self.setup_aux and self.setup_id is not None:
                 # Hidden setup changes invalidate the current comparison.
                 self.evaluation=LiveEvaluationTracker()
+                self.calibrations=()
                 self.advice=None
                 self.options=()
                 self.trial_options=()
@@ -319,6 +325,25 @@ class LiveSetupCore:
             self.options=()
             self.trial_options=()
 
+    def _calibrated_options(self,window,now):
+        qualified=[]
+        for calibration in reversed(self.calibrations):
+            current=calibrated_candidate(calibration,window,self.owner)
+            if current is None:
+                continue
+            c,rows=current
+            text=(self._where(c.region_m,rows[0].phase,rows[0].sector)+" "+c.rationale+" Если разрешено, в гараже повторим прежний вариант.")
+            refs=("live_raw_setup","calibrated_ab")+tuple(
+                f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)
+            measured=tuple((r.lap,round(r.distance_m,1),round(dict(r.metrics).get("speed_kph",0),1),
+                      tuple((k,round(v,5)) for k,v in r.metrics),CLEAR) for r in rows)
+            rule=RULES[c.parameter]
+            qualified.append(LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,
+                "test","calibrated:"+c.parameter,c.region_m,tuple(l.lap for l in window),text,refs,
+                c.tradeoff,measured,c.parameter,c.direction,(),rows[0].phase,rows[0].sector,
+                ("calibrated-ab",rule.metric,rule.guard),c))
+        return tuple(qualified[:4])
+
     def _completed_lap(self,now):
         lap=self.collector.laps[-1]
         self.measured_laps=self._measured_laps()
@@ -342,7 +367,19 @@ class LiveSetupCore:
             for l in window)
         if complete_window:
             self.program=practice_program(self.context,window)
+            self.trial_options=self._calibrated_options(window,now)
         outcome=self.evaluation.advance(self.collector.laps,now)
+        if outcome is not None and outcome.status=="observed" and len(outcome.changes)==1:
+            # Even a new inconclusive result supersedes a previous claim for
+            # this exact pair. Do not cherry-pick the earlier favourable one.
+            pair={self.evaluation.baseline[0].setup_id,window[-1].setup_id}
+            parameter=outcome.changes[0][0]
+            self.calibrations=tuple(c for c in self.calibrations if not (
+                c.parameter==parameter and {c.worse_id,c.preferred_id}==pair))
+            calibration=calibration_from_result(self.owner,self.evaluation.baseline,window,outcome)
+            if calibration is not None:
+                self.calibrations=self.calibrations[-7:]+(calibration,)
+            self.trial_options=self._calibrated_options(window,now)
         if outcome and outcome.radio_text:
             text=outcome.radio_text
             self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,"result",
@@ -369,6 +406,7 @@ class LiveSetupCore:
                 return
             self.advice=None
         if self.evaluation.effect and self.evaluation.effect.status=="collecting":
+            self.trial_options=()
             # A factual progress report does not request another setup change.
             self._progress_report(now)
             return
@@ -384,8 +422,8 @@ class LiveSetupCore:
             if not any(d.code==self.advice.code and d.corroboration for d in report.diagnoses):
                 self.advice=None
         ordered=sorted(report.diagnoses,key=self.program.diagnosis_order)
-        self.trial_options=tuple(a for d in ordered if d.engineering_trial
-            if (a:=self._engineering_advice(d,window,now,trial=True)) is not None)[:4]
+        self.trial_options=(self.trial_options+tuple(a for d in ordered if d.engineering_trial
+            if (a:=self._engineering_advice(d,window,now,trial=True)) is not None))[:4]
         strong=next((d for d in ordered if d.corroboration),None)
         if strong is not None:
             # Never ask a language model to decide whether an intervention is justified.
@@ -397,7 +435,8 @@ class LiveSetupCore:
                 h=strong.possible_tests[0]
                 enriched=replace(self.advice,parameter=h.parameter,direction=h.direction,
                     alternatives=strong.alternatives,phase="turn_exit",
-                    proof=("rear_rotation_and_lift",))
+                    proof=("rear_rotation_and_lift",),
+                    candidate=candidate_from_diagnosis(window,strong,h.parameter,owner=self.owner))
                 self.trial_options=(enriched,)+self.trial_options[:3]
             return
 
@@ -714,7 +753,8 @@ class LiveSetupCore:
                         tuple((k,round(v,5)) for k,v in o.metrics),CLEAR) for o in t.observations)
         return LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,
             "test" if trial else "observation",d.code,t.region_m,support,text,refs,t.rationale,
-            measured,t.parameter,t.direction if trial else None,t.alternatives,t.phase,t.sector,(t.code,rule.metric,rule.guard))
+            measured,t.parameter,t.direction if trial else None,t.alternatives,t.phase,t.sector,(t.code,rule.metric,rule.guard),
+            candidate_from_diagnosis(window,d,t.parameter,owner=self.owner) if trial else None)
 
     def _diagnostic_advice(self,d,window,now,*,strong=False):
         if strong:
@@ -895,7 +935,7 @@ def decision_for(state):
 
 
 def _fallback_trial(state):
-    if not state.trial_options or state.advice.kind in ("result","test"):
+    if not state.trial_options or state.advice is None or state.advice.kind in ("result","test"):
         return state
     selected=state.trial_options[0]
     if selected.owner!=state.owner or selected.setup_id!=state.setup_id:
@@ -934,7 +974,7 @@ def _deep_advice(state,selection,decision):
         text=where+action
         if selected.code!=state.advice.code and selected.kind!="test" and len(selected.text)+len(action)<=400:
             text=selected.text+" "+action
-        extra=replace(selected,kind="observation",direction=None,
+        extra=replace(selected,kind="observation",direction=None,candidate=None,
             code="ai:"+selected.code.rsplit(":",1)[-1]+":"+result.test_id,text=text)
     return replace(state,ai_advice=replace(extra,evidence=extra.evidence+(
         "local_ai_analysis",result.hypothesis_id,result.status,result.alternative_id,result.test_id)+result.evidence_ids))

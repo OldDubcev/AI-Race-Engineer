@@ -6,6 +6,7 @@ session and MUST stop it before switching profiles or closing Archive.
 The isolated preview constructs LiveTelemetryService090 without this sink.
 """
 import math
+from dataclasses import replace
 import time
 
 from live_service_090 import LiveTelemetryService090
@@ -14,10 +15,13 @@ from weekend_engineering import from_live_weekend
 from measured_race_status import measured_race_status
 from recording_sink_090 import RecordingSink090
 from replay import Archive
-from live_setup_advisor import LiveSetupWorker, practice_owner, independent_practice_advice
+from live_setup_advisor import (LiveSetupWorker, practice_owner, independent_practice_advice,
+                                PLAN_SECONDS, PLAN_LAPS)
 from local_engineer_ai import LocalDecisionWorker
 from ai_component import ManagedBackend, runtime_enabled, default_cache, default_enabled
 from setup_telemetry import configuration_id
+from setup_recommendation_gate import (menu_anchor, qualify_menu, qualified_rows,
+                                       remember_menu, prepare_catalog, trial_radio_payload)
 
 
 def _managed_ai_worker():
@@ -27,6 +31,38 @@ def _managed_ai_worker():
         return None
     cache=default_cache()
     return LocalDecisionWorker(backend=ManagedBackend(cache),enabled=default_enabled(cache))
+
+
+def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
+    """Read-only, revalidated on every display and pre-play guard read.
+    No numeric recommendation from stale, replay, simulated or AI-made evidence.
+    """
+    if scope is None:
+        return state
+    received_at=now if received_at is None else received_at
+    for a in (*state.trial_options,state.advice,state.ai_advice):
+        if (a is None or a.kind!="test" or a.owner!=state.owner or a.setup_id!=state.setup_id
+                or not 0<=now-a.created_at<=PLAN_SECONDS or state.lap is None
+                or state.lap>a.lap+PLAN_LAPS+1):
+            continue
+        c=a.candidate
+        if c is None or c.live_owner!=state.owner:
+            continue
+        p=prepare_catalog(c,snapshot,car_revision=scope.revision,profile_id=profile,
+                          received_at=received_at,now=now,simulation=False,scope=scope,
+                          source_verified=lambda candidate: a.candidate is candidate)
+        if p is None:
+            continue
+        payload=trial_radio_payload(p)
+        if payload is None:
+            continue
+        # Keep the original factual report. The existing radio delivery guard
+        # independently requests this status again immediately before playing.
+        text,refs=payload
+        numeric=replace(a,code=a.code+":garage:"+c.parameter+f":{p.after:g}",
+                        text=text,evidence=refs)
+        return replace(state,ai_advice=numeric)
+    return state
 
 
 class ProductionLive090:
@@ -51,6 +87,7 @@ class ProductionLive090:
         self.sink=None
         self.setup_worker=None
         self._closed=False
+        self._menu_scope=None
         self._started=False
 
     def start(self):
@@ -184,6 +221,42 @@ class ProductionLive090:
         ai.set_enabled(bool(enabled))
         return True
 
+    def menu_qualification_view(self):
+        if self._closed or self.receiver is None or self.error is not None:
+            return None
+        profile=self.context.identity.profile_id
+        active=self.context.store.active()
+        if active is None or active.profile_id!=profile:
+            return None
+        snapshot=self.receiver.latest()
+        now=time.monotonic()
+        anchor=menu_anchor(snapshot,profile_id=profile,received_at=now,now=now)
+        return (anchor,dict(snapshot.data["setup"])) if anchor is not None else None
+
+    def saved_menu_rows(self,anchor,revision):
+        view=self.menu_qualification_view()
+        if view is None or view[0]!=anchor:
+            return {}
+        return qualified_rows(self.context.store,self.context.identity.profile_id,anchor,revision)
+
+    def qualify_setup_menu(self,anchor,revision,rows,confirmed):
+        if self.menu_qualification_view() is None:
+            return False,"Требуется свежий LIVE-сетап в остановленном гараже."
+        profile=self.context.identity.profile_id
+        snapshot=self.receiver.latest()
+        now=time.monotonic()
+        scope=qualify_menu(snapshot,anchor=anchor,revision=revision,rows=rows,
+                           confirmed=confirmed,profile_id=profile,received_at=now,now=now)
+        if scope is None:
+            return False,"Контекст изменился или сетка меню не совпадает с текущими значениями."
+        self._menu_scope=scope
+        saved=remember_menu(self.context.store,profile,scope)
+        return True,f"Подтверждено {len(scope.catalog)}/20 параметров для этой сессии. "+(
+            "Сетки сохранены в профиле." if saved else "Сетки действуют только в этой сессии; сохранить не удалось.")
+
+    def clear_setup_menu(self):
+        self._menu_scope=None
+
     def latest_setup_status(self, *, check_profile=True):
         """Fresh practice advice from the bounded side worker, not Replay.
         
@@ -199,6 +272,7 @@ class ProductionLive090:
             active=self.context.store.active()
             if active is None or active.profile_id!=profile:
                 return None
+        received_at=time.monotonic()
         snapshot=self.receiver.latest()
         owner=practice_owner(snapshot,profile)
         state=self.setup_worker.latest(time.monotonic(),owner)
@@ -224,14 +298,13 @@ class ProductionLive090:
             if not same:
                 # Keep owned, measured practice facts, never a stale setup
                 # recommendation, A/B result or setup-specific AI advice.
-                from dataclasses import replace
                 options=tuple(a for a in state.options if independent_practice_advice(a))
                 factual=(state.advice if independent_practice_advice(state.advice)
                          else options[0] if options else None)
                 extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
                 return replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.")
-        return state
+        return qualified_live_advice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
 
     def latest_race_status(self):
         """Read-only measured fuel/ERS/lap status, using the same LIVE owner."""

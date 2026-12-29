@@ -1,11 +1,11 @@
-"""Conservative preparation of one-step garage hypotheses; no writes or radio.
+"""Conservative preparation of garage hypotheses; no game writes.
 
 UDP cannot establish actual menu editability, slider limits, or revision.
 A human confirmation binds to one live generation and expires rapidly.
 Callers must revalidate immediately before displaying or dispatching advice.
 """
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 import math
 
 from setup_ab_experiment import _measured, reference
@@ -38,6 +38,11 @@ class Candidate:
     tradeoff: str
     evidence_codes: tuple[str,...] = ()
     region_m: tuple[int,int] = ()
+    # LIVE candidates are confined to the exact timeline/owner. Archive
+    # candidates still require the verified cross-session weekend key.
+    live_owner: tuple = ()
+    session_link: int | None = None
+    target: float | None = None  # only an independently measured A/B value
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,7 @@ class Proposal:
     before: float
     after: float
     expires_at: float
+    source: str = "driver_confirmed_menu"
 
 
 def candidate_from_stint(stint, diagnosis_index, parameter):
@@ -71,47 +77,16 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
     if type(diagnosis_index) is not int or not 0<=diagnosis_index<len(stint.report.diagnoses):
         return None
     d=stint.report.diagnoses[diagnosis_index]
-    match=[h for h in d.possible_tests if h.parameter==parameter and h.direction in ("increase","decrease")]
-    if len(match)!=1:
-        return None
-    evidence={e.lap for e in d.evidence}
-    if any(e.excluded_reasons for e in d.evidence):
-        return None
-    laps=tuple(l for l in stint.laps if l.lap in evidence)
-    if len(laps)<3 or len(evidence)!=len(laps) or not all(_measured(l) for l in laps):
-        return None
-    # Recompute the retained measurements rather than trusting a display
-    # report, language-model response, or arbitrary parameter/direction.
-    if d.engineering_trial is None and (parameter!="on_throttle_diff" or match[0].direction!="decrease"):
-        return None
-    try:
-        if not matched_run(laps):
-            return None
-    except (ValueError,TypeError):
-        return None
-    if d.engineering_trial is not None:
-        verified=next((r for r in diagnose_run(laps).diagnoses if r==d),None)
-        if verified is None:
-            return None
-        corroboration=()
-        region=d.engineering_trial.region_m
-        codes=("engineering-v1",d.engineering_trial.code)
-    else:
-        groups=defaultdict(list)
-        for lap in laps:
-            for event in observe_lap(lap):
-                groups[(event.code,event.bin_index)].append(event)
-        if any(e not in groups.get((e.code,e.bin_index),()) for e in d.evidence):
-            return None
-        corroboration=traction_corroboration(d.evidence,groups)
-        if not corroboration or corroboration!=d.corroboration:
-            return None
-        codes=tuple(sorted({e.code for e in d.evidence+corroboration}))
-        region=(50*d.first_bin,50*(max(d.last_bin,*(e.bin_index for e in corroboration))+1))
+    return candidate_from_diagnosis(stint.laps,d,parameter)
+
+
+def _candidate(laps,parameter,direction,rationale,tradeoff,codes,region,*,owner=(),target=None,refs=None):
     first=laps[0]
     c=first.conditions
     ctx=first.context
-    if not all(ctx[i] for i in (6,7,8)):
+    if not owner and not all(ctx[i] for i in (6,7,8)):
+        return None
+    if owner and (len(owner)!=4 or (first.profile_id,first.session_uid,first.player_index)!=owner[:3]):
         return None
     if any((l.profile_id,l.recording_id,l.setup_id,l.context,l.weather,l.conditions.team_id,
             l.conditions.environment[2:],l.conditions.auxiliary_setup)!=
@@ -125,11 +100,67 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
            max(l.conditions.temperature_range[3] for l in laps))
     if temps[1]-temps[0]>2 or temps[3]-temps[2]>2:
         return None
-    h=match[0]
-    return Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)),
+    result=Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)) if refs is None else refs,
                      first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
-                     parameter,h.direction,h.rationale,h.tradeoff,
-                     codes,region)
+                     parameter,direction,rationale,tradeoff,codes,region,owner,ctx[8],target)
+    return result if directional_evidence(result) else None
+
+
+def candidate_from_diagnosis(laps, d, parameter, *, owner=()):
+    """Recompute retained RAW/Replay evidence independent of the radio/AI.
+    Same-session LIVE does not need cross-session identifiers or car revision.
+    """
+    match=[h for h in d.possible_tests if h.parameter==parameter and h.direction in ("increase","decrease")]
+    if len(match)!=1:
+        return None
+    evidence={e.lap for e in d.evidence}
+    if any(e.excluded_reasons for e in d.evidence) and not owner:
+        return None
+    laps=tuple(l for l in laps if l.lap in evidence)
+    source="LIVE_RAW" if owner else "REPLAY"
+    if len(laps)<3 or len(evidence)!=len(laps) or not all(_measured(l,source=source,local_traffic=bool(owner)) for l in laps):
+        return None
+    if d.engineering_trial is None and (parameter!="on_throttle_diff" or match[0].direction!="decrease"):
+        return None
+    try:
+        if not matched_run(laps,live_observation=bool(owner),local_traffic=bool(owner)):
+            return None
+    except (ValueError,TypeError):
+        return None
+    if d.engineering_trial is not None:
+        from setup_diagnostics import engineering_trials
+        # Recompute the exact detector, not ordering/slicing of display report.
+        if d.engineering_trial not in engineering_trials(laps):
+            return None
+        region=d.engineering_trial.region_m
+        codes=("engineering-v1",d.engineering_trial.code)
+    else:
+        groups=defaultdict(list)
+        for lap in laps:
+            for event in observe_lap(lap):
+                if not owner or event.traffic_state=="clear":
+                    groups[(event.code,event.bin_index)].append(event)
+        if any(e not in groups.get((e.code,e.bin_index),()) for e in d.evidence):
+            return None
+        corroboration=traction_corroboration(d.evidence,groups)
+        if not corroboration or corroboration!=d.corroboration:
+            return None
+        codes=tuple(sorted({e.code for e in d.evidence+corroboration}))
+        region=(50*d.first_bin,50*(max(d.last_bin,*(e.bin_index for e in corroboration))+1))
+    h=match[0]
+    return _candidate(laps,parameter,h.direction,h.rationale,h.tradeoff,codes,region,owner=owner)
+
+
+def session_context_key(view, team):
+    """Known same-session facts; nullable cross-session links don't veto LIVE."""
+    if view is None or type(team) is not int or not 0<=team<65535:
+        return None
+    names=("packet_format","game_build","formula","game_mode","rule_set","equal_car",
+           "season_link","weekend_link","circuit_id")
+    values=tuple(view.context.get(k) for k in names)
+    if any(values[i] is None for i in (0,1,2,3,4,5,8)):
+        return None
+    return (view.profile_id,team)+values
 
 
 def _fresh(snapshot,name,elapsed,limit=1.):
@@ -151,7 +182,14 @@ def _current(candidate,snapshot,profile_id,received_at,now,simulation):
         return None
     elapsed=now-received_at
     view=from_live_weekend(snapshot,profile_id=profile_id)
-    if view is None or view.setup is None or view.key!=candidate.weekend_key:
+    if view is None or view.setup is None:
+        return None
+    if candidate.live_owner:
+        if ((profile_id,view.session_uid,view.player_index,view.generation)!=candidate.live_owner
+                or view.context.get("session_link")!=candidate.session_link
+                or session_context_key(view,_fresh(snapshot,"player_team",elapsed,15.))!=candidate.weekend_key):
+            return None
+    elif view.key!=candidate.weekend_key:
         return None
     ctx=view.context
     if (ctx.get("session_type") not in PRACTICE or ctx.get("network_game")!=0
@@ -199,7 +237,7 @@ def _step(value,confirmation,direction):
         if not lo<=target<=hi:
             return None
         return float(canonical),float(target)
-    except (InvalidOperation,TypeError,ValueError,OverflowError):
+    except (DecimalException,TypeError,ValueError,OverflowError):
         return None
 
 
@@ -214,6 +252,10 @@ def directional_evidence(candidate):
             or not 0<=candidate.region_m[0]<candidate.region_m[1]<=30000
             or not isinstance(candidate.source_refs,tuple) or len(candidate.source_refs)<3):
         return False
+    if candidate.target is not None:
+        return (bool(candidate.live_owner) and wire_value(candidate.parameter,candidate.target)
+                and candidate.evidence_codes==("engineering-v1","calibrated-ab")
+                and len(candidate.source_refs)>=6)
     if candidate.parameter=="on_throttle_diff" and candidate.direction=="decrease" and "exit_throttle_lift" in candidate.evidence_codes:
         return any(code in ("rear_rotation_excess_rl","rear_rotation_excess_rr") for code in candidate.evidence_codes)
     from setup_diagnostics import RULES
@@ -233,6 +275,23 @@ def directional_evidence(candidate):
     code=expected.get(candidate.parameter,{}).get(candidate.direction)
     return (candidate.direction in RULES[candidate.parameter].direct and code is not None
             and set(candidate.evidence_codes)=={"engineering-v1",code})
+
+
+def _target_pair(value,confirmation,candidate):
+    if candidate.target is None:
+        return _step(value,confirmation,candidate.direction)
+    # Reuse an actually tested value, never extrapolate to an untested number.
+    # Validate both exact grid points (including the UDP rounding tolerance).
+    def canonical(v):
+        for direction in ("increase","decrease"):
+            pair=_step(v,confirmation,direction)
+            if pair is not None:
+                return pair[0]
+        return None
+    old,new=canonical(value),canonical(candidate.target)
+    if old is None or new is None or old==new or (new>old)!=(candidate.direction=="increase"):
+        return None
+    return old,new
 
 
 def wire_value(parameter,v):
@@ -269,7 +328,7 @@ def prepare(candidate,confirmation,snapshot,*,profile_id,received_at,now,simulat
             return None
     except Exception:
         return None
-    pair=_step(view.setup.get(candidate.parameter),confirmation,candidate.direction)
+    pair=_target_pair(view.setup.get(candidate.parameter),confirmation,candidate)
     if pair is None or not all(wire_value(candidate.parameter,v) for v in pair):
         return None
     return Proposal(candidate,confirmation,*pair,confirmation.confirmed_at+TTL_SECONDS)
@@ -296,15 +355,19 @@ def trial_radio_payload(proposal):
     else:
         number=f"{proposal.after:g}"+(" градуса" if c.parameter.endswith(("_camber","_toe")) else
                                       " PSI" if c.parameter.endswith("_pressure") else "")
-    if c.parameter=="on_throttle_diff":
-        text=("На разгоне повторяются раскрутка заднего колеса и сброс газа. "
-              f"На следующий выезд попробуй: дифференциал под газом — {number}. "
+    if c.target is not None:
+        text=(f"Участок {c.region_m[0]}–{c.region_m[1]} метров. {c.rationale} "
+              f"Если настройка доступна в гараже, попробуй проверенное значение: {CONTROLS[c.parameter].title.lower()} — {number}. "
+              "Повторим серию в сопоставимых условиях.")
+    elif c.parameter=="on_throttle_diff":
+        text=(f"На разгоне, участок {c.region_m[0]}–{c.region_m[1]} метров, повторяются раскрутка заднего колеса и сброс газа. "
+              f"Если настройка доступна в гараже, на следующий выезд попробуй: дифференциал под газом — {number}. "
               "Проверим тягу и стабильность.")
     else:
         text=(f"Участок {c.region_m[0]}–{c.region_m[1]} метров. {c.rationale} "
-              f"В гараже попробуй: {CONTROLS[c.parameter].title.lower()} — {number}. "
+              f"Если настройка доступна в гараже, попробуй: {CONTROLS[c.parameter].title.lower()} — {number}. "
               "Сравним измерения и темп следующей серии.")
-    evidence=("setup_hypothesis",c.parameter,"driver_confirmed_menu",
+    evidence=("setup_hypothesis",c.parameter,proposal.source,
               "recording:"+c.recording_id,f"region:{c.region_m[0]}-{c.region_m[1]}m")+c.evidence_codes+tuple(
                  f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)
     return text,evidence
@@ -343,15 +406,17 @@ class MenuCapability:
 VERIFIED_MENU_CATALOG=()
 
 
-def capability_for(view,parameter,car_revision,*,catalog=VERIFIED_MENU_CATALOG):
-    if (view is None or view.key is None or parameter not in FIELDS
+def capability_for(view,parameter,car_revision,*,catalog=VERIFIED_MENU_CATALOG,scope=None):
+    if (view is None or (view.key is None and scope is None) or parameter not in FIELDS
             or not isinstance(car_revision,str) or not car_revision.strip()):
         return None
     context=tuple(view.context.get(k) for k in MENU_CONTEXT)
-    if any(v is None for v in context) or context[-2:]!=(0,0) or context[6] not in PRACTICE:
+    if (any(v is None for v in context) or context[-1]!=0 or context[6] not in PRACTICE
+            or context[-2] not in (0,1) or (context[-2]==1 and scope is None)):
         return None
+    team=scope.anchor[1][1] if scope is not None else view.key[1]
     matches=[e for e in catalog if isinstance(e,MenuCapability) and e.schema==MENU_CATALOG_SCHEMA
-            and e.context==context and e.team_id==view.key[1] and e.parameter==parameter
+            and e.context==context and e.team_id==team and e.parameter==parameter
             and e.car_revision==car_revision and e.wire_mapping_verified is True and e.garage_editable is True
             and e.source_kind in ("official_documentation","owner_garage_qa")
             and isinstance(e.source_ref,str) and bool(e.source_ref.strip())
@@ -360,7 +425,7 @@ def capability_for(view,parameter,car_revision,*,catalog=VERIFIED_MENU_CATALOG):
 
 
 def prepare_catalog(candidate,snapshot,*,car_revision,profile_id,received_at,now,simulation,
-                    source_verified,catalog=VERIFIED_MENU_CATALOG):
+                    source_verified,catalog=VERIFIED_MENU_CATALOG,scope=None):
     """Same fail-closed current-state/proposal gate with an exact qualified
     context instead of independent manual confirmations. The observed game
     state must still be a fresh stopped garage and restricted modes are off.
@@ -368,11 +433,313 @@ def prepare_catalog(candidate,snapshot,*,car_revision,profile_id,received_at,now
     if not directional_evidence(candidate):
         return None
     view=_current(candidate,snapshot,profile_id,received_at,now,simulation)
-    entry=capability_for(view,candidate.parameter,car_revision,catalog=catalog)
+    if scope is not None:
+        if not isinstance(scope,MenuScope) or scope.revision!=car_revision:
+            return None
+        anchor=menu_anchor(snapshot,profile_id=profile_id,received_at=received_at,now=now,simulation=simulation)
+        if anchor is None or anchor[:-1]!=scope.anchor:
+            return None
+        catalog=scope.catalog
+    entry=capability_for(view,candidate.parameter,car_revision,catalog=catalog,scope=scope)
     if entry is None:
         return None
     confirmation=GarageConfirmation(profile_id,view.session_uid,view.player_index,
         view.generation,candidate.setup_id,candidate.parameter,entry.minimum,
         entry.maximum,entry.step,entry.car_revision,True,True,now)
-    return prepare(candidate,confirmation,snapshot,profile_id=profile_id,received_at=received_at,
+    proposal=prepare(candidate,confirmation,snapshot,profile_id=profile_id,received_at=received_at,
                    now=now,simulation=simulation,source_verified=source_verified)
+    if proposal is None:
+        return None
+    from dataclasses import replace
+    return replace(proposal,source="qualified_menu_catalog")
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """Compact, same-session outcome of a real one-control experiment.
+    Not a universal direction, a physics coefficient or a cross-session model.
+    """
+    owner: tuple
+    key: tuple
+    parameter: str
+    region: tuple
+    worse_id: str
+    preferred_id: str
+    worse_value: float
+    preferred_value: float
+    worse_rows: tuple
+    worse_conditions: tuple
+    source_refs: tuple
+    source_end: int
+
+
+def _calibration_key(lap):
+    c=lap.conditions
+    return (lap.profile_id,lap.recording_id,lap.session_uid,lap.player_index,lap.context,
+            lap.weather,lap.compound,c.team_id,c.track_length_m,c.environment[2:],c.auxiliary_setup)
+
+
+def _condition_row(lap):
+    return (lap.fuel_start_kg,lap.tyre_age_start,lap.conditions.wear_start,lap.conditions.temperature_range)
+
+
+def _comparable_condition(a,b):
+    return (abs(a[0]-b[0])<=6 and abs(a[1]-b[1])<=6
+            and all(abs(x-y)<=5 for x,y in zip(a[2],b[2]))
+            and all(max(a[3][i+1],b[3][i+1])-min(a[3][i],b[3][i])<=3 for i in (0,2)))
+
+
+def calibration_from_result(owner,baseline,variant,result):
+    """Recompute qualification from owned retained raw evidence, not a
+    displayed result, synthetic coefficients or an arbitrary LLM direction.
+    """
+    from live_setup_evaluation import evaluate_live, _within_trial, _same_owner
+    from setup_ab_experiment import observed_wear
+    a,b=tuple(baseline),tuple(variant)
+    if (not _within_trial(a) or not _within_trial(b) or not _same_owner(a,b)
+            or (a[0].profile_id,a[0].session_uid,a[0].player_index)!=owner[:3]
+            or result is None or result.status!="observed" or len(result.changes)!=1):
+        return None
+    parameter,old,new=result.changes[0]
+    m=result.parameter_effect
+    if m is None or m.parameter!=parameter or m.status not in ("better","worse"):
+        return None
+    # Recompute the exact region from the retained sequence ranges. An
+    # observed same-session setup change never proves an optimum.
+    checked=evaluate_live(a,b,setup_id=b[0].setup_id,change_sequence=result.change_sequence,
+                          region=m.region_m)
+    if checked!=result:
+        checked=evaluate_live(a,b,setup_id=b[0].setup_id,change_sequence=result.change_sequence)
+        if checked!=result:
+            return None
+    _,_,wear=observed_wear(a,b)
+    # Missing wheel wear, contradictory global pace/wear, or an explicitly
+    # favourable guard accompanying a primary loss are not a direction.
+    if wear is None:
+        return None
+    if m.status=="better":
+        if wear in ("worse","mixed") or result.pace_status=="observed_slower":
+            return None
+        worse,preferred,rows,x,y=a,b,m.baseline_inputs,old,new
+    else:
+        if m.followup_direction is None or wear in ("better","mixed") or result.pace_status=="observed_faster":
+            return None
+        worse,preferred,rows,x,y=b,a,m.variant_inputs,new,old
+    if not all(wire_value(parameter,v) for v in (x,y)) or x==y:
+        return None
+    return Calibration(owner,_calibration_key(worse[0]),parameter,m.region_m,worse[0].setup_id,
+        preferred[0].setup_id,x,y,rows,tuple(map(_condition_row,worse)),
+        tuple(map(reference,a+b)),b[-1].end_sequence)
+
+
+def calibrated_candidate(calibration,laps,owner):
+    """Re-use the *tested* better value only if the worse configuration and
+    response recur in a fresh comparable window. No extrapolation."""
+    from setup_ab_experiment import _trial
+    from setup_diagnostics import region_observation,comparable_inputs,RULES
+    from live_setup_evaluation import metric_label
+    from statistics import median
+    c=calibration
+    laps=tuple(laps)
+    if (not isinstance(c,Calibration) or owner!=c.owner or len(laps)!=3
+            or not _trial(laps,source="LIVE_RAW",local_traffic=True)
+            or any(l.setup_id!=c.worse_id or _calibration_key(l)!=c.key for l in laps)
+            or not all(_comparable_condition(x,_condition_row(y)) for x,y in zip(c.worse_conditions,laps))):
+        return None
+    # The same observed slower/poorer series may justify immediate reversal.
+    # Subsequent windows must have been completed after the prior experiment;
+    # a mixed/overlapping partial history cannot authorize another test.
+    nowrefs=tuple(map(reference,laps))
+    original=all(r in c.source_refs for r in nowrefs)
+    if not original and laps[0].start_sequence<c.source_end:
+        return None
+    index=c.region[0]//50
+    rows=tuple(region_observation(l,c.parameter,index) for l in laps)
+    if any(r is None for r in rows) or not all(comparable_inputs(a,b) for a,b in zip(c.worse_rows,rows)):
+        return None
+    pri=tuple(r.primary for r in c.worse_rows)
+    guards=tuple(r.guard for r in c.worse_rows)
+    p,g=median(pri),median(guards)
+    # Require recurrence of the measured operating point and comparable
+    # response; do not apply old direction if the response already changed.
+    if (any(abs(r.primary-p)>max(abs(p)*.20,max(pri)-min(pri),1e-6) for r in rows)
+            or any(abs(r.guard-g)>max(abs(g)*.20,max(guards)-min(guards),1e-6) for r in rows)):
+        return None
+    if laps[0].conditions.setup_values[FIELDS.index(c.parameter)]!=c.worse_value:
+        return None
+    values=dict(zip(FIELDS,laps[0].conditions.setup_values))
+    values[c.parameter]=c.preferred_value
+    if configuration_id(values)!=c.preferred_id:
+        return None
+    refs=tuple(dict.fromkeys((*c.source_refs,*nowrefs)))
+    direction="increase" if c.preferred_value>c.worse_value else "decrease"
+    candidate=_candidate(laps,c.parameter,direction,
+        f"В прошлом однофакторном сравнении {metric_label(RULES[c.parameter].metric)} — улучшение без выявленного ухудшения контрольного показателя.",
+        CONTROLS[c.parameter].tradeoff,("engineering-v1","calibrated-ab"),c.region,
+        owner=owner,target=c.preferred_value,refs=refs)
+    return (candidate,rows) if candidate is not None else None
+
+
+@dataclass(frozen=True)
+class MenuScope:
+    """Per-session owner attestation, never persisted as permission."""
+    anchor: tuple
+    revision: str
+    catalog: tuple
+
+
+def menu_anchor(snapshot,*,profile_id,received_at,now,simulation=False):
+    if (simulation or type(received_at) not in (int,float) or type(now) not in (int,float)
+            or not math.isfinite(now) or not math.isfinite(received_at)
+            or not 0<=now-received_at<=MAX_SNAPSHOT_AGE):
+        return None
+    elapsed=now-received_at
+    view=from_live_weekend(snapshot,profile_id=profile_id)
+    if view is None or view.setup is None:
+        return None
+    ctx=view.context
+    context=tuple(ctx.get(k) for k in MENU_CONTEXT)
+    key=session_context_key(view,_fresh(snapshot,"player_team",elapsed,15.))
+    if (key is None or any(v is None for v in context) or context[6] not in PRACTICE
+            or context[-1]!=0 or context[-2] not in (0,1)
+            or _fresh(snapshot,"weekend",elapsed) is None
+            or _fresh(snapshot,"setup",elapsed) is None or _fresh(snapshot,"setup_metadata",elapsed) is None
+            or _fresh(snapshot,"speed",elapsed,.5)!=0 or _fresh(snapshot,"driver_status",elapsed,.5)!=0):
+        return None
+    try:
+        return ((profile_id,view.session_uid,view.player_index,view.generation),key,context,
+                ctx.get("session_link"),configuration_id(view.setup))
+    except (ValueError,TypeError):
+        return None
+
+
+def _valid_grid(row,parameter,current=None):
+    if (not isinstance(row,(tuple,list)) or len(row)!=3
+            or not all(isinstance(x,str) and 1<=len(x)<=16 for x in row)):
+        return False
+    try:
+        lo,hi,step=map(Decimal,row)
+        if (not all(x.is_finite() for x in (lo,hi,step))
+                or not -1000<=lo<hi<=1000 or not Decimal(".0001")<=step<=hi-lo
+                or (hi-lo)%step!=0
+                or not all(wire_value(parameter,float(v)) for v in (lo,hi))):
+            return False
+        if parameter not in ("front_camber","rear_camber","front_toe","rear_toe",*FIELDS[16:]) and step!=int(step):
+            return False
+        if current is not None:
+            x=Decimal(str(current))
+            tick=((x-lo)/step).to_integral_value(rounding=ROUND_HALF_UP)
+            value=lo+tick*step
+            if not lo<=value<=hi or abs(value-x)>Decimal(".00002"):
+                return False
+        return True
+    except (DecimalException,ValueError,OverflowError,TypeError):
+        return False
+
+
+def qualify_menu(snapshot,*,anchor,revision,rows,confirmed,profile_id,received_at,now,simulation=False):
+    """One batch of attested actual grids. Identical fresh garage anchor is
+    required on submission; partial menus are allowed, unknown rows omitted.
+    Attestation is a driver's explicit action, no positive inference from UDP.
+    """
+    from datetime import date
+    current=menu_anchor(snapshot,profile_id=profile_id,received_at=received_at,now=now,simulation=simulation)
+    if (confirmed is not True or current is None or anchor!=current
+            or not isinstance(revision,str) or not 1<=len(revision.strip())<=80
+            or any(ord(ch)<32 for ch in revision)
+            or not isinstance(rows,dict) or not 1<=len(rows)<=len(FIELDS)
+            or not set(rows)<=set(FIELDS)):
+        return None
+    revision=revision.strip()
+    values=snapshot.data["setup"]
+    entries=[]
+    for parameter,grid in rows.items():
+        if not _valid_grid(grid,parameter,values.get(parameter)):
+            return None
+        lo,hi,step=grid
+        entries.append(MenuCapability(current[2],current[1][1],revision,parameter,lo,hi,step,
+            "owner_garage_qa","profile-owned garage attestation",date.today().isoformat(),True,True))
+    return MenuScope(current[:-1],revision,tuple(entries))
+
+
+def qualified_rows(store,profile_id,anchor,revision):
+    """Read only previously entered grid values, not a grant of permission.
+    The driver must affirm the present garage/revision before activation.
+    """
+    import json
+    from pathlib import Path
+    if anchor is None or not isinstance(revision,str):
+        return {}
+    try:
+        path=Path(store.recording_dir(profile_id)).parent/"setup_menu_catalog_v1.json"
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>65536:
+            return {}
+        payload=json.loads(path.read_text("utf-8"))
+        if payload.get("schema")!=MENU_CATALOG_SCHEMA or payload.get("profile")!=profile_id:
+            return {}
+        context=list(anchor[2])
+        context[1]=list(context[1])
+        result={}
+        for record in payload.get("entries",[]):
+            if (record["context"]!=context or record["team"]!=anchor[1][1]
+                    or record["revision"]!=revision.strip()):
+                continue
+            for k,grid in record["rows"].items():
+                if k in FIELDS and _valid_grid(grid,k):
+                    result[k]=tuple(grid)
+        return result
+    except (OSError,RuntimeError,ValueError,TypeError,KeyError,AttributeError):
+        return {}
+
+
+def remember_menu(store,profile_id,scope):
+    """Atomic profile-local catalogue of grid data only, not LIVE permissions.
+    Never writes recordings, registry schema or an external public catalogue.
+    """
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+    if not isinstance(scope,MenuScope) or scope.anchor[0][0]!=profile_id:
+        return False
+    pending=None
+    try:
+        path=Path(store.recording_dir(profile_id,create=True)).parent/"setup_menu_catalog_v1.json"
+        if path.is_symlink():
+            return False
+        entries=[]
+        if path.exists():
+            if path.stat().st_size>65536:
+                return False
+            payload=json.loads(path.read_text("utf-8"))
+            if payload.get("schema")!=MENU_CATALOG_SCHEMA or payload.get("profile")!=profile_id:
+                return False
+            entries=payload.get("entries")
+            if not isinstance(entries,list):
+                return False
+        ctx=list(scope.anchor[2]);ctx[1]=list(ctx[1])
+        team=scope.anchor[1][1]
+        prior={}
+        preserved=[]
+        for e in entries:
+            if (e["context"],e["team"],e["revision"])==(ctx,team,scope.revision):
+                prior.update({k:v for k,v in e["rows"].items() if k in FIELDS and _valid_grid(v,k)})
+            else:
+                preserved.append(e)
+        prior.update({e.parameter:[e.minimum,e.maximum,e.step] for e in scope.catalog})
+        preserved.append(dict(context=ctx,team=team,revision=scope.revision,rows=prior))
+        data=json.dumps(dict(schema=MENU_CATALOG_SCHEMA,profile=profile_id,entries=preserved[-32:]),
+                        ensure_ascii=False,separators=(",",":"))
+        if len(data.encode("utf-8"))>65536:
+            return False
+        with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=path.parent,delete=False) as f:
+            pending=f.name
+            f.write(data); f.flush(); os.fsync(f.fileno())
+        os.replace(pending,path)
+        return True
+    except (OSError,RuntimeError,ValueError,TypeError,KeyError,AttributeError):
+        return False
+    finally:
+        if pending is not None and os.path.exists(pending):
+            try: os.unlink(pending)
+            except OSError: pass

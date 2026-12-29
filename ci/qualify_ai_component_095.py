@@ -13,6 +13,8 @@ from local_engineer_ai import Decision, Assessment, EngineeringAssessment, valid
 
 
 def main():
+    # Preserve the original qualification exception on legacy Windows consoles.
+    sys.stdout.reconfigure(errors="backslashreplace")
     parser=argparse.ArgumentParser()
     parser.add_argument("--cache",required=True,type=Path)
     args=parser.parse_args()
