@@ -1,6 +1,10 @@
 """Qualify the actual independently downloaded AI component; no publishing."""
 import argparse
-import os
+from dataclasses import replace
+import json
+import math
+from statistics import median
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +13,139 @@ from threading import Event
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"app"))
 from ai_component import ManagedBackend, provision, MODEL_SHA, RUNTIME_SHA
-from local_engineer_ai import Decision, Assessment, EngineeringAssessment, validate_engineering, permitted_checks
+from local_engineer_ai import (Decision, Assessment, EngineeringAssessment,
+    validate_engineering, permitted_checks, ANALYSIS_CONTEXT, DECISION_TIMEOUT)
+
+
+def engineering_cases():
+    """Real production-decoded synthetic evidence; no owner recordings.
+    Every control receives a clear qualified A/B case; negative cases test
+    uncertainty, traffic, insufficient repetitions and competing hypotheses.
+    """
+    sys.path.insert(0,str(ROOT/"tests"))
+    from test_setup_engineering_block_b_095 import collect, REGION
+    from test_setup_live_advisor_095 import OWNER
+    from live_setup_advisor import decision_for
+    from live_setup_evaluation import evaluate_live
+    from setup_recommendation_gate import calibration_from_result
+
+    baseline=collect()[0][-3:]
+    first=None
+    for parameter,i in REGION.items():
+        laps,core=collect(parameter)
+        window=laps[-3:]
+        result=evaluate_live(baseline,window,setup_id=window[0].setup_id,
+            change_sequence=baseline[-1].end_sequence+1,region=(i*50,(i+1)*50))
+        calibration=calibration_from_result(OWNER,baseline,window,result)
+        if calibration is None:
+            raise RuntimeError("Unqualified fixture: "+parameter)
+        core.calibrations=(calibration,)
+        options=core._calibrated_options(window,core.last_at)
+        if len(options)!=1:
+            raise RuntimeError("Missing production candidate: "+parameter)
+        state=replace(core.state(),advice=options[0],trial_options=options,options=(),
+                      effect=result,analysis_context=core._analysis_context())
+        decision=decision_for(state)
+        if decision is None:
+            raise RuntimeError("Missing production analysis: "+parameter)
+        h=decision.context["analysis_hypotheses"][0]
+        if h["parameter"]!=parameter or not h["directional_allowed"] or not h.get("ab"):
+            raise RuntimeError("Missing qualified A/B facts: "+parameter)
+        if first is None:
+            first=decision
+        yield parameter,decision,(parameter,h["direction"]),("directional_trial",)
+
+    # Negative cases deliberately REMOVE permission, not falsify positive
+    # game claims. Their inputs are synthetic, never recorded player data.
+    initial=first.context["analysis_hypotheses"][0]
+    for case,reason in (
+        ("traffic","Nearby car may explain signal; no clean repeat."),
+        ("mixed_guard","Primary metric improved but the guard worsened."),
+        ("unknown_sensor","Required motion or tyre measurements missing."),
+        ("two_laps","Only two independent laps; no qualified experiment."),
+    ):
+        h=dict(initial,directional_allowed=False,direction=None,
+               observation=reason,proof=("inspection_only",))
+        h.pop("ab",None)
+        if case=="traffic":
+            h["evidence"]=tuple(dict(e,traffic="near") for e in h["evidence"])
+        if case=="two_laps":
+            h["evidence"]=h["evidence"][:2]
+        ctx=dict(first.context,analysis_hypotheses=(h,))
+        # Prior A/B in this opposed synthetic scenario must not grant permission.
+        ctx.pop("previous_effect",None);ctx["prior_effect"]=None
+        yield case,Decision(("negative",case),ctx,()),None,("inspect","insufficient")
+
+    # Multiple real mechanisms: model must compare them, not always pick H0.
+    _,core=collect(direct="front_suspension")
+    d=decision_for(core.state())
+    hs=d.context.get("analysis_hypotheses",()) if d else ()
+    if len(hs)<2:
+        raise RuntimeError("Missing competing engineering hypotheses")
+    yield "competing",d,None,("directional_trial","inspect","insufficient")
+
+    # Make one of two hypotheses explicitly inadequate, keeping real qualified
+    # A/B on H1. A clear, comparable experiment must outrank the noisy H0.
+    qualified=initial
+    weak=dict(initial,directional_allowed=False,direction=None,
+              observation="Traffic/confounding: no qualified current setup test.",
+              proof=("inspection_only",))
+    weak.pop("ab",None)
+    weak["evidence"]=tuple(dict(e,traffic="near") for e in weak["evidence"])
+    h1=dict(qualified,id="H1",test_id="H1T",
+            test_ids=tuple("H1T" if t==qualified["test_id"] else t for t in qualified["test_ids"]),
+            evidence=tuple(dict(e,id="H1E"+str(i)) for i,e in enumerate(qualified["evidence"])),
+            alternatives=tuple(dict(a,id="H1A"+str(i)) for i,a in enumerate(qualified["alternatives"])))
+    yield "qualified_vs_traffic",Decision(("compare",),dict(first.context,
+        analysis_hypotheses=(weak,h1)),()),(h1["parameter"],h1["direction"]),("directional_trial",)
+
+
+def analyze_matrix(backend):
+    outcomes=[];failures=[];latencies=[]
+    started=time.monotonic()
+    for name,decision,expected,statuses in engineering_cases():
+        if time.monotonic()-started>24*60:
+            failures.append("matrix deadline before "+name)
+            break
+        begin=time.monotonic()
+        result=None;error=None
+        try:
+            result=backend.choose(decision,timeout=DECISION_TIMEOUT)
+            if not isinstance(result,EngineeringAssessment):
+                raise ValueError("Missing analytical result")
+            validate_engineering(result,decision.context["analysis_hypotheses"])
+            if result.status not in statuses:
+                raise ValueError("Analytical disposition not adequate")
+            if expected is not None and (result.parameter,result.direction)!=expected:
+                raise ValueError("Qualified experiment not selected")
+            if name=="qualified_vs_traffic" and result.hypothesis_id!="H1":
+                raise ValueError("Confounded hypothesis outranked measured experiment")
+            counts=dict(backend.last_counts)
+            if not 0<counts.get("вход",0)<ANALYSIS_CONTEXT-96:
+                raise ValueError("Missing or truncated model input count")
+            if not 0<counts.get("выход",0)<=96:
+                raise ValueError("Missing or excessive model output count")
+        except (OSError,ValueError,TypeError,RuntimeError) as exc:
+            error=type(exc).__name__+": "+str(exc)
+            failures.append(name+": "+error)
+        elapsed=round((time.monotonic()-begin)*1000)
+        latencies.append(elapsed)
+        row=dict(case=name,ok=error is None,ms=elapsed,error=error,
+                 status=getattr(result,"status",None),hypothesis=getattr(result,"hypothesis_id",None),
+                 parameter=getattr(result,"parameter",None),direction=getattr(result,"direction",None),
+                 tokens=dict(backend.last_counts),runtime_ms=dict(backend.last_timing))
+        outcomes.append(row)
+        print("ARE_ENGINEERING_CASE "+json.dumps(row,ensure_ascii=True),flush=True)
+    values=sorted(latencies)
+    summary=dict(cases=len(outcomes),passed=sum(r["ok"] for r in outcomes),
+                 failed=len(failures),p50_ms=round(median(values)) if values else None,
+                 p95_ms=values[math.ceil(.95*len(values))-1] if values else None,
+                 platform="hosted Windows CPU (not target GPU)",errors=failures)
+    print("ARE_ENGINEERING_MATRIX "+json.dumps(summary,ensure_ascii=True),flush=True)
+    if failures or len(outcomes)!=26:
+        raise RuntimeError("Engineering matrix qualification failed")
+    print("ARE_ENGINEERING_MATRIX_PASS",flush=True)
+    return summary
 
 
 def main():
@@ -46,7 +182,9 @@ def main():
             status=backend.model_status()
             if status!="installed":
                 raise RuntimeError("Managed runtime did not recognize pinned model: "+status)
+            warmup_begin=time.monotonic()
             backend.warmup()
+            print("ARE_MODEL_WARMUP_MS",round((time.monotonic()-warmup_begin)*1000),flush=True)
             # Hosted CPU smoke verifies the actual new structured API;
             # smoke is not a benchmark of the provisional production budget.
             decision=Decision(("qualification",),{"stage":1,"focus":"balance","measured_laps":[
@@ -54,26 +192,12 @@ def main():
                 {"lap":3,"lap_time_ms":83000,"coverage":.9,"exclusions":[],"fuel_used_kg":1.05}]},(
                 {"index":0,"code":"progress:2:pace","radio":"Разброс измеренного темпа — 1.01 сек."},
                 {"index":1,"code":"progress:2:fuel","radio":"Измеренный расход — 1.08 кг на круг."}))
-            selected=backend._active_client().choose(decision,timeout=120.)
+            selected=backend.choose(decision,timeout=DECISION_TIMEOUT)
             if (not isinstance(selected,Assessment) or selected.index not in (0,1)
                     or selected.check not in permitted_checks(decision.choices[selected.index]["code"])):
                 raise RuntimeError("Unexpected structured model response")
             print("ARE_STRUCTURED_PRACTICE_ASSESSMENT_PASS",flush=True)
-            h={"id":"H0","parameter":"front_anti_roll_bar","direction":"decrease",
-                "directional_allowed":True,"region_m":[200,250],"phase":"cornering","sector":1,
-                "primary_metric":"steering_demand","guard_metric":"rear_yaw",
-                "observation":"Steering demand rises with no matching yaw response.",
-                "evidence":[{"id":f"H0E{i}","lap":i+2,"distance_m":200,
-                    "metrics":{"steering_demand":.7,"rear_yaw":.02,"speed_kph":140},"traffic":"clear"}
-                    for i in range(3)],
-                "alternatives":[{"id":"H0A0","text":"Different driving line"}],
-                "test_id":"H0T","test_ids":["H0T","repeat_line"]}
-            deep=Decision(("engineering-qualification",),{"stage":1,"focus":"balance",
-                "measured_laps":[],"analysis_hypotheses":[h]},())
-            result=backend._active_client().choose(deep,timeout=120.)
-            if not isinstance(result,EngineeringAssessment):
-                raise RuntimeError("Deep engineering response missing")
-            validate_engineering(result,(h,))
+            analyze_matrix(backend)
             print("ARE_ENGINEERING_ASSESSMENT_PASS",flush=True)
             print("ARE_MANAGED_AI_COMPONENT_PASS",flush=True)
         except BaseException:

@@ -265,17 +265,19 @@ class LocalAI095Tests(unittest.TestCase):
         d=Decision(("local-only",),{"measured_laps":[{"lap":2,"lap_time_ms":81990,
                     "coverage":.8,"exclusions":["traffic_near"]}]},choices)
         response={"model":MODEL,"done":True,"done_reason":"stop",
-                  "message":{"role":"assistant","content":'{"choice":0,"check":"compare_pace"}'}}
+                  "message":{"role":"assistant","content":'{"review":"O0_compare_pace"}'}}
         with patch.object(backend,"_request",return_value=response) as req:
             self.assertEqual(backend.choose(d),Assessment(0,"compare_pace"))
             payload=req.call_args.args[1]
-            self.assertEqual(payload["format"]["required"],["choice","check"])
+            self.assertEqual(payload["format"]["required"],["review"])
             content=json.loads(payload["messages"][1]["content"])
             self.assertEqual(content["programme"]["measured_laps"][0]["lap_time_ms"],81990)
             self.assertNotIn("local-only",payload["messages"][1]["content"])
             self.assertEqual(req.call_args.kwargs["timeout"],DECISION_TIMEOUT)
-        for bad in ('{"choice":0,"check":"observe_fuel"}','{"choice":0,"check":"compare_pace","setup":55}',
-                    '{"choice":0,"check":[]}','{"choice":1,"check":"compare_pace"}'):
+        for bad in ('{"review":"O0_observe_fuel"}','{"review":"O0_compare_pace","setup":55}',
+                    '{"review":[]}','{"review":"O1_compare_pace"}',
+                    '{"review":"O0_compare_pace","review":"O0_none"}',
+                    '{"choice":0,"check":"compare_pace"}'):
             with self.subTest(bad=bad),self.assertRaises(ValueError):
                 parse_assessment(bad,choices)
 

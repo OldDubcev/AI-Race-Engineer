@@ -37,10 +37,14 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
     """Read-only, revalidated on every display and pre-play guard read.
     No numeric recommendation from stale, replay, simulated or AI-made evidence.
     """
-    if scope is None:
+    if scope is None or state.analysis_disposition in ("pending","inspect","insufficient"):
         return state
     received_at=now if received_at is None else received_at
-    for a in (*state.trial_options,state.advice,state.ai_advice):
+    # A valid analytical decision may choose a different qualified candidate.
+    # An inspection or abstention never silently becomes a numeric edit.
+    choices=(state.selected_trial,) if state.analysis_disposition=="directional_trial" else (
+        *state.trial_options,state.advice,state.ai_advice)
+    for a in choices:
         if (a is None or a.kind!="test" or a.owner!=state.owner or a.setup_id!=state.setup_id
                 or not 0<=now-a.created_at<=PLAN_SECONDS or state.lap is None
                 or state.lap>a.lap+PLAN_LAPS+1):
@@ -60,7 +64,7 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
         # independently requests this status again immediately before playing.
         text,refs=payload
         numeric=replace(a,code=a.code+":garage:"+c.parameter+f":{p.after:g}",
-                        text=text,evidence=refs)
+                        text=text,evidence=refs+tuple(e for e in a.evidence if e=="local_ai_analysis" or e.startswith("lead:")))
         return replace(state,ai_advice=numeric)
     return state
 
@@ -303,7 +307,8 @@ class ProductionLive090:
                          else options[0] if options else None)
                 extra=state.ai_advice if independent_practice_advice(state.ai_advice) and factual==state.advice else None
                 return replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
-                    analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.")
+                    analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
+                    analysis_disposition="",selected_trial=None)
         return qualified_live_advice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
 
     def latest_race_status(self):

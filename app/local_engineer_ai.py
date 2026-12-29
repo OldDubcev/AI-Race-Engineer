@@ -1,15 +1,19 @@
 """Optional loopback-only decision support for confirmed practice evidence.
 
 No free-text model output enters radio, no remote inference, commands,
-tools or game writes. Provisioning belongs to the dedicated AI component. The model evaluates bounded measured lap evidence and selects a grounded
-observation plus a permitted next check. All numeric facts and guard decisions remain deterministic.
+tools or game writes. Provisioning belongs to the dedicated AI component. The model compares measured engineering hypotheses, cites evidence and
+selects a falsifiable trial or inspection. Radio and edit permission are separate. All numeric facts and guard decisions remain deterministic.
 """
 from dataclasses import dataclass
+from collections import deque
+from statistics import median
+import math
 import http.client
 import json
 import re
 from threading import Condition, Thread
 import time
+from setup_telemetry import FIELDS
 
 MODEL="qwen3:4b-instruct"
 # Ollama's published Q4_K_M manifest ID. Do not silently select another model.
@@ -24,10 +28,10 @@ ANALYSIS_CONTEXT=4096
 # budget is a provisional protective ceiling, not a GPU benchmark. A result
 # also needs current owner, generation, setup and decision token. Tune on
 # measured target hardware; do not gate immediate factual radio on inference.
-WAIT_SECONDS=75.0
+WAIT_SECONDS=150.0
 REQUEST_TIMEOUT=2.0
-DECISION_TIMEOUT=60.0
-COOLDOWN_SECONDS=45.
+DECISION_TIMEOUT=120.0
+COOLDOWN_SECONDS=0.  # evidence identity and latest-only queue already deduplicate
 RETRY_SECONDS=60.
 KEEP_ALIVE="5m"
 
@@ -110,25 +114,40 @@ def permitted_checks(code):
     return ("none",)
 
 
-def assessment_schema(choices):
+def _unique_json(content):
+    def pairs(rows):
+        result={}
+        for k,v in rows:
+            if k in result:
+                raise ValueError("Duplicate response field")
+            result[k]=v
+        return result
+    return json.loads(content,object_pairs_hook=pairs)
+
+
+def assessment_actions(choices):
     if not 1<=len(choices)<=6:
         raise ValueError("Assessment requires measured observations")
-    checks=sorted({check for c in choices for check in permitted_checks(c["code"])})
-    return {"type":"object","properties":{
-        "choice":{"type":"integer","enum":list(range(len(choices)))},
-        "check":{"type":"string","enum":checks}},
-        "required":["choice","check"],"additionalProperties":False}
+    return {f"O{i}_{check}":Assessment(i,check)
+            for i,c in enumerate(choices) for check in permitted_checks(c["code"])}
+
+
+def assessment_schema(choices):
+    return {"type":"object","properties":{"review":{
+        "type":"string","enum":list(assessment_actions(choices))}},
+        "required":["review"],"additionalProperties":False}
 
 
 def parse_assessment(content,choices):
     if not isinstance(content,str) or len(content)>256:
         raise ValueError("Invalid assessment")
-    row=json.loads(content)
-    if (not isinstance(row,dict) or set(row)!={"choice","check"}
-            or type(row["choice"]) is not int or not 0<=row["choice"]<len(choices)
-            or row["check"] not in permitted_checks(choices[row["choice"]]["code"])):
+    row=_unique_json(content)
+    if not isinstance(row,dict) or set(row)!={"review"} or type(row["review"]) is not str:
         raise ValueError("Unverified assessment")
-    return Assessment(row["choice"],row["check"])
+    selected=assessment_actions(choices).get(row["review"])
+    if selected is None:
+        raise ValueError("Unverified assessment")
+    return selected
 
 
 # Versioned engineering reasoning contract. The model links independently
@@ -145,19 +164,90 @@ class EngineeringAssessment:
     test_id: str
 
 
-def engineering_schema(hypotheses):
+def _inspection_tests(h):
+    """A trial token is never an inspection. Default check is non-editing."""
+    checks=tuple(dict.fromkeys(t for t in h.get("test_ids",(h["test_id"],))
+                               if t in CHECK_TEXT and t!="none"))
+    return checks or ("repeat_conditions",)
+
+
+def _qualified_direction(h,rows):
+    return (h["directional_allowed"] is True and h["parameter"] in FIELDS
+            and h["direction"] in ("increase","decrease")
+            and h["test_id"]==h["id"]+"T"
+            and len({e["lap"] for e in rows})>=3
+            and all(e.get("traffic")=="clear" for e in rows))
+
+
+def engineering_reviews(hypotheses):
+    """Version 2: each review atomically binds hypothesis, verdict, plausible
+    competing cause and permitted experiment. No independent parameter/direction
+    fields can contradict the verdict. The model chooses a lead measured row;
+    the whole independently qualified source set remains attached.
+    """
     if not 1<=len(hypotheses)<=4:
         raise ValueError("Bounded engineering context required")
+    reviews={}
+    for h in hypotheses:
+        if (not re.fullmatch(r"H[0-3]",h["id"]) or not 2<=len(h["evidence"])<=6
+                or not 1<=len(h["alternatives"])<=3
+                or len({e["id"] for e in h["evidence"]})!=len(h["evidence"])
+                or len({a["id"] for a in h["alternatives"]})!=len(h["alternatives"])):
+            raise ValueError("Malformed engineering evidence")
+        ids=tuple(e["id"] for e in h["evidence"])
+        checks=_inspection_tests(h)
+        directions=_qualified_direction(h,h["evidence"])
+        for i,a in enumerate(h["alternatives"]):
+            if directions:
+                reviews[f'{h["id"]}_trial_A{i}']=EngineeringAssessment(
+                    h["id"],"directional_trial",ids,a["id"],h["parameter"],h["direction"],h["test_id"])
+            for j,check in enumerate(checks[:3]):
+                reviews[f'{h["id"]}_inspect{j}_A{i}']=EngineeringAssessment(
+                    h["id"],"inspect",ids,a["id"],None,None,check)
+            reviews[f'{h["id"]}_insufficient_A{i}']=EngineeringAssessment(
+                h["id"],"insufficient",ids,a["id"],None,None,checks[0])
+    if not reviews:
+        raise ValueError("No engineering reviews")
+    return reviews
+
+
+def engineering_schema(hypotheses):
+    reviews=engineering_reviews(hypotheses)
     return {"type":"object","properties":{
-        "hypothesis_id":{"type":"string","enum":[h["id"] for h in hypotheses]},
-        "status":{"type":"string","enum":["directional_trial","inspect","insufficient"]},
-        "evidence_ids":{"type":"array","items":{"type":"string","enum":sorted({e["id"] for h in hypotheses for e in h["evidence"]})},"minItems":2,"maxItems":6,"uniqueItems":True},
-        "alternative_id":{"type":"string","enum":sorted({a["id"] for h in hypotheses for a in h["alternatives"]})},
-        "parameter":{"type":["string","null"],"enum":[None]+sorted({h["parameter"] for h in hypotheses if h["parameter"] is not None})},
-        "direction":{"type":["string","null"],"enum":["increase","decrease",None]},
-        "test_id":{"type":"string","enum":sorted({t for h in hypotheses for t in h.get("test_ids",(h["test_id"],))})}},
-        "required":["hypothesis_id","status","evidence_ids","alternative_id","parameter","direction","test_id"],
-        "additionalProperties":False}
+        "review":{"type":"string","enum":list(reviews)},
+        "lead":{"type":"integer","enum":list(range(max(len(h["evidence"]) for h in hypotheses)))}},
+        "required":["review","lead"],"additionalProperties":False}
+
+
+def engineering_prompt_context(context,hypotheses):
+    """Compact actual evidence and legal reviews, no radio phrases or owner IDs.
+    Slot numbers are local to the selected hypothesis, not global raw IDs.
+    """
+    reviews=engineering_reviews(hypotheses)
+    allowed=("stage","focus","observed_run","previous_practice_notes","evidence_quality",
+             "measured_laps","setup","build","formula","circuit","assist","track_temp","air_temp",
+             "menu_verified","prior_effect","previous_effect","previous_hypotheses","schema",
+             "pace","delta_ms","wear","local_counts","changes")
+    programme={k:context[k] for k in allowed if k in context}
+    compact=[]
+    for h in hypotheses:
+        entry={k:h[k] for k in ("id","parameter","direction","directional_allowed","region_m",
+              "phase","sector","observation","primary_metric","guard_metric","tradeoff","proof","ab") if k in h}
+        entry["evidence"]=[]
+        for i,e in enumerate(h["evidence"]):
+            row={k:e[k] for k in ("lap","distance_m","speed_kph","metrics","traffic") if k in e}
+            if isinstance(row.get("metrics"),(list,tuple)):
+                row["metrics"]=dict(row["metrics"])
+            row["slot"]=i
+            entry["evidence"].append(row)
+        entry["alternatives"]=[a["text"] for a in h["alternatives"]]
+        # IDs explicitly encode the alternative index; only inspection names
+        # need extra interpretation. Grounding is independent of model claims.
+        entry["inspection_tests"]=list(_inspection_tests(h))[:3]
+        entry["reviews"]=[key for key,row in reviews.items() if row.hypothesis_id==h["id"]]
+        compact.append(entry)
+    programme["analysis_hypotheses"]=compact
+    return programme
 
 
 def validate_engineering(row,hypotheses):
@@ -173,50 +263,58 @@ def validate_engineering(row,hypotheses):
     valid={e["id"]:e for e in h["evidence"]}
     if any(v not in valid for v in row.evidence_ids):
         raise ValueError("Cross-hypothesis or invented evidence")
-    if row.alternative_id not in {a["id"] for a in h["alternatives"]} or row.test_id not in h.get("test_ids",(h["test_id"],)):
-        raise ValueError("Unverified alternative or experiment")
+    if row.alternative_id not in {a["id"] for a in h["alternatives"]}:
+        raise ValueError("Unverified competing explanation")
     if row.status=="directional_trial":
-        if (not h["directional_allowed"] or row.parameter!=h["parameter"] or row.direction!=h["direction"]
-                or row.test_id!=h["test_id"] or len({valid[v]["lap"] for v in row.evidence_ids})<3):
+        if (not _qualified_direction(h,tuple(valid[v] for v in row.evidence_ids))
+                or row.parameter!=h["parameter"] or row.direction!=h["direction"]
+                or row.test_id!=h["test_id"]):
             raise ValueError("Unqualified engineering direction")
-    elif row.direction is not None or row.parameter not in (None,h["parameter"]):
+    elif (row.direction is not None or row.parameter is not None
+          or row.test_id not in _inspection_tests(h)):
         raise ValueError("Non-directional response cannot propose an edit")
     return row
 
 
 def parse_engineering(content,hypotheses):
-    if not isinstance(content,str) or len(content)>4096:
+    if not isinstance(content,str) or len(content)>512:
         raise ValueError("Invalid engineering response")
-    r=json.loads(content)
-    keys={"hypothesis_id","status","evidence_ids","alternative_id","parameter","direction","test_id"}
-    if not isinstance(r,dict) or set(r)!=keys or not isinstance(r["evidence_ids"],list):
-        raise ValueError("Invalid engineering schema")
-    if any(type(r[k]) is not str for k in ("hypothesis_id","status","alternative_id","test_id")):
-        raise ValueError("Invalid engineering identifiers")
-    if any(r[k] is not None and type(r[k]) is not str for k in ("parameter","direction")):
-        raise ValueError("Invalid parameter or direction")
-    r["evidence_ids"]=tuple(r["evidence_ids"])
-    return validate_engineering(EngineeringAssessment(**r),hypotheses)
+    r=_unique_json(content)
+    if (not isinstance(r,dict) or set(r)!={"review","lead"}
+            or type(r["review"]) is not str or type(r["lead"]) is not int):
+        raise ValueError("Invalid engineering review schema")
+    row=engineering_reviews(hypotheses).get(r["review"])
+    if row is None or not 0<=r["lead"]<len(row.evidence_ids):
+        raise ValueError("Unverified review or evidence slot")
+    # Highlight the model's selected strongest row, retain the complete proof.
+    from dataclasses import replace
+    lead=r["lead"]
+    row=replace(row,evidence_ids=(row.evidence_ids[lead],)+row.evidence_ids[:lead]+row.evidence_ids[lead+1:])
+    return validate_engineering(row,hypotheses)
 
 
 ENGINEERING_SYSTEM=(
-    "You are the F1 practice engineer, not a radio phrase selector. Analyse the measured "
-    "phase, actual setup, conditions, lap-level signals, alternative explanations and previous "
-    "test outcome. Compare hypotheses and choose the most useful falsifiable trial for the programme. "
-    "Choose directional_trial only if the listed rule permits it, cite at least three distinct laps "
-    "from that hypothesis, and give the exact supported parameter and direction. If confounded choose "
-    "inspect/insufficient with a null direction. Identify one plausible alternative to check and the "
-    "test_id for the primary metric and guard. Do not infer physical units of wire signals or causes "
-    "from co-occurrence. No invented facts, numeric settings, free text or instructions. Output only JSON."
+    "F1 practice engineering analysis. Compare the measured hypotheses against the programme, actual "
+    "setup, phase, traffic, prior A/B and tradeoff. Pick the hypothesis with the most useful next experiment. "
+    "A trial is a reversible hypothesis, not a diagnosis or proof of causation. If a repeated matched "
+    "one-control A/B has a clear favourable tested value and no guard conflict, prefer its qualified trial. "
+    "A direct qualified repeated signal can also justify a conditional trial; if other explanations dominate, "
+    "inspect first. If evidence is inadequate/conflicting, select insufficient. "
+    "Each allowed review ID binds the hypothesis Hn, trial/inspect/insufficient, and alternative A index. "
+    "inspectN selects inspection_tests[N]; A0 means alternatives[0]. Trial means the listed parameter/direction "
+    "only; inspect and insufficient never authorize any edit. Choose the best plausible alternative to rule out, "
+    "and lead = slot of strongest measured evidence within that SAME hypothesis (not a lap number). "
+    "Use actual comparative metrics; missing data is unknown, relative proxies are not physical units. "
+    "No new facts, parameters, settings, numbers or radio text. Return ONLY {review,lead} using allowed IDs."
 )
 
 
 ANALYSIS_SYSTEM=(
     "You are the F1 practice engineer. Evaluate the measured lap evidence and its limitations. "
     "Prioritize the most useful observation for the current programme and select a next driving "
-    "check from that observation's permitted_checks. Missing values mean unknown. Traffic, incomplete "
+    "check from that observation's allowed review IDs. Missing values mean unknown. Traffic, incomplete "
     "coverage or differing conditions prohibit causal setup claims, not measured timing or resource "
-    "observations. Do not invent facts, settings, causes or free text. Return the JSON choice and check."
+    "observations. Do not invent facts, settings, causes or free text. Return ONLY the JSON review ID."
 )
 
 
@@ -281,17 +379,19 @@ class OllamaBackend:
         deep=decision.context.get("analysis_hypotheses",())
         structured="measured_laps" in decision.context
         schema=engineering_schema(deep) if deep else assessment_schema(decision.choices) if structured else decision_schema(len(decision.choices))
-        choices=tuple(dict(c,permitted_checks=permitted_checks(c["code"])) for c in decision.choices) if structured else decision.choices
+        choices=tuple(dict({k:v for k,v in c.items() if k!="radio"},
+                           reviews=[f"O{i}_{check}" for check in permitted_checks(c["code"])])
+                      for i,c in enumerate(decision.choices)) if structured else decision.choices
         # Only a fixed set of trusted, bounded domain fields is supplied;
         # token/profile/session identifiers are never included.
         # Deep reasoning receives facts/hypotheses, not ready radio phrases.
-        payload={"programme":decision.context} if deep else {"programme":decision.context,"choices":choices,
+        payload={"programme":engineering_prompt_context(decision.context,deep)} if deep else {"programme":decision.context,"choices":choices,
                            "response_schema":schema}
         prompt=json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(",",":"))
         body={"model":MODEL,"messages":[{"role":"system","content":ENGINEERING_SYSTEM if deep else ANALYSIS_SYSTEM if structured else SYSTEM},
                                       {"role":"user","content":prompt}],
               "stream":False,"think":False,"format":schema,
-              "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":256 if deep else 64 if structured else 24,"temperature":0},
+              "options":{"num_ctx":ANALYSIS_CONTEXT if structured else CONTEXT,"num_predict":96 if deep else 64 if structured else 24,"temperature":0},
               "keep_alive":KEEP_ALIVE}
         result=self._request("/api/chat",body,timeout=timeout)
         # Optional runtime-reported data, not synthetic timing or GPU proof.
@@ -348,6 +448,8 @@ class LocalDecisionWorker:
         self._work=None
         self._token=None
         self._deadline=0.
+        self._phase="idle"
+        self._busy=False
         self._selection=Selection()
         self._last_request=-float("inf")
         self._last_probe=-float("inf")
@@ -361,6 +463,12 @@ class LocalDecisionWorker:
         self._rejected=0
         self._cancelled=0
         self._runtime_errors=0
+        self._expired=0
+        self._superseded=0
+        self._last_queue_ms=None
+        self._last_outcome=None
+        self._outcomes={}
+        self._accepted_latencies=deque(maxlen=32)
         self._last_topic=None
         self._thread=Thread(target=self._loop,name="ARE-local-AI",daemon=True)
         self._thread.start()
@@ -386,8 +494,20 @@ class LocalDecisionWorker:
                 text+=f" Таймауты: {self._timeouts}, отклонено: {self._rejected}."
             if self._cancelled or self._runtime_errors:
                 text+=f" Отозвано: {self._cancelled}, ошибок модели: {self._runtime_errors}."
+            if self._expired or self._superseded:
+                text+=f" Устарело по бюджету: {self._expired}, заменено в очереди: {self._superseded}."
             if self._selection.pending:
-                text+=" Анализ выполняется."
+                text+=(" Ожидает свободной модели." if self._phase=="queued" else " Анализ выполняется.")
+            if self._last_queue_ms is not None:
+                text+=f" Очередь последнего запроса: {self._last_queue_ms} мс."
+            if self._last_outcome:
+                text+=" Последний итог: "+self._last_outcome+"."
+            if self._outcomes:
+                names={"directional_trial":"пробы","inspect":"проверки","insufficient":"данных недостаточно","observation":"наблюдения"}
+                text+=" Принятые решения: "+", ".join(f"{names[k]} {v}" for k,v in sorted(self._outcomes.items()))+"."
+            if len(self._accepted_latencies)>=3:
+                v=sorted(self._accepted_latencies)
+                text+=f" Принятые запросы ({len(v)}): p50 {round(median(v))} мс, p95 {v[math.ceil(.95*len(v))-1]} мс."
             if self._last_timing:
                 text+=" Последний ответ: "+", ".join(f"{k} {v} мс" for k,v in self._last_timing)+"."
             if self._last_counts:
@@ -412,11 +532,18 @@ class LocalDecisionWorker:
             self._last_counts=()
             self._cv.notify()
 
-    def _invalidate_locked(self):
-        self._epoch+=1
+    def _clear_decision_locked(self):
+        if self._work is not None:
+            self._superseded+=1
         self._work=None
         self._token=None
+        self._deadline=0.
+        self._phase="idle"
         self._selection=Selection()
+
+    def _invalidate_locked(self):
+        self._epoch+=1
+        self._clear_decision_locked()
 
     def prepare(self,owner):
         """Only schedule local probing/preload; never block the packet worker."""
@@ -433,7 +560,8 @@ class LocalDecisionWorker:
             # Native rewinds invalidate decisions, never cancel a model
             # preload. Retry unavailable runtimes while collecting, before
             # the first analytical finding; refresh the five-minute lease.
-            if (self._status not in ("loading","checking","integrity_error","unsupported")
+            if (not self._busy and self._work is None
+                    and self._status not in ("loading","checking","integrity_error","unsupported")
                     and now-self._last_probe>=(180. if self._status=="ready" else RETRY_SECONDS)):
                 self._probe=True
                 self._status="checking"
@@ -442,40 +570,50 @@ class LocalDecisionWorker:
 
     def cancel_decision(self):
         with self._cv:
-            self._work=None
-            self._token=None
-            self._selection=Selection()
+            self._clear_decision_locked()
 
     def offer(self,decision):
         with self._cv:
             if self._stop:
                 return False
             if decision.token==self._token:
-                return True  # already offered, never resend the same attempt
-            # New evidence revokes the previous decision, but a request that
-            # never reached the ready queue must not consume the new token.
-            self._token=None
-            self._work=None
-            self._selection=Selection()
+                return True  # terminal or pending: never resend the same attempt
+            # Only the latest useful decision is queued; a superseded request
+            # may finish in the background but cannot publish its old result.
+            self._clear_decision_locked()
             now=self._clock()
             if (not self._enabled or self._owner is None or self._status!="ready"
-                    or now-self._last_request<self._cooldown or not decision.choices):
+                    or (not self._busy and now-self._last_request<self._cooldown)
+                    or not (decision.choices or decision.context.get("analysis_hypotheses"))):
                 return False
             self._token=decision.token
-            self._last_request=now
-            self._deadline=now+self._wait
+            self._deadline=float("inf")  # queue time is NOT inference time
+            self._phase="queued"
             self._selection=Selection(pending=True)
-            self._work=(self._epoch,decision,self._deadline)
+            self._work=(self._epoch,decision,now)
             self._cv.notify()
             return True
+
+    def _expire_locked(self):
+        if self._selection.pending and self._phase!="queued" and self._clock()>=self._deadline:
+            self._selection=Selection()
+            self._phase="expired"
+            self._expired+=1
+            self._last_outcome="истёк бюджет обработки, факт сохранён"
 
     def resolve(self,token):
         with self._cv:
             if token!=self._token:
                 return Selection()
-            if self._selection.pending and self._clock()>=self._deadline:
-                self._selection=Selection()
+            self._expire_locked()
             return self._selection
+
+    def decision_phase(self,token):
+        with self._cv:
+            if token!=self._token:
+                return "not_offered"
+            self._expire_locked()
+            return self._phase
 
     def _loop(self):
         while True:
@@ -500,6 +638,15 @@ class LocalDecisionWorker:
                 else:
                     task=self._work
                     self._work=None
+                    epoch,decision,enqueued_at=task
+                    if epoch!=self._epoch or self._token!=decision.token:
+                        continue
+                    start=self._clock()
+                    deadline=start+self._wait
+                    self._deadline=deadline
+                    self._phase="checking"
+                    self._busy=True
+                    self._last_queue_ms=max(0,round((start-enqueued_at)*1000))
                     probe=False
             if probe:
                 try:
@@ -518,76 +665,89 @@ class LocalDecisionWorker:
                         self._status=status
                         self._last_probe=self._clock()
                 continue
-            epoch,decision,deadline=task
-            start=self._clock()
-            if start>=deadline:
-                continue
             failure=None
             sent=False
+            ok=False
+            index,action,analysis=0,"none",None
             try:
-                # Recheck exact locally installed model before sending data.
+                # Check only the already-owned running model, never download in
+                # a decision. A new owner/decision can revoke this concurrently.
                 check=getattr(self.backend,"decision_status",self.backend.model_status)
                 if check()!="installed":
                     raise OSError("Local model unavailable")
                 with self._cv:
-                    if (self._stop or epoch!=self._epoch or decision.token!=self._token
-                            or self._clock()>=deadline):
-                        continue
-                with self._cv:
                     remaining=deadline-self._clock()
                     if (remaining<=0 or self._stop or epoch!=self._epoch
                             or decision.token!=self._token):
-                        continue
-                    self._requests+=1
-                    sent=True
-                    self._last_topic={"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
-                        decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение")
-                result=self.backend.choose(decision,timeout=min(DECISION_TIMEOUT,remaining))
-                deep=decision.context.get("analysis_hypotheses",())
-                analysis=None
-                if deep:
-                    analysis=validate_engineering(result,deep)
-                    index,action=0,"none"
-                else:
-                    index=result.index if isinstance(result,Assessment) else result
-                    action=result.check if isinstance(result,Assessment) else "none"
-                    if (type(index) is not int or not 0<=index<len(decision.choices)
-                            or action not in permitted_checks(decision.choices[index]["code"])):
-                        raise ValueError("Choice out of range")
-                ok=True
+                        failure="expired"
+                    else:
+                        self._requests+=1
+                        self._last_request=self._clock()
+                        self._phase="running"
+                        sent=True
+                        self._last_topic=("инженерный анализ" if decision.context.get("analysis_hypotheses") else
+                            {"pace":"темп", "fuel":"топливо", "wear":"шины"}.get(
+                            decision.choices[0]["code"].rsplit(":",1)[-1],"аналитическое наблюдение"))
+                if sent:
+                    result=self.backend.choose(decision,timeout=min(DECISION_TIMEOUT,remaining))
+                    deep=decision.context.get("analysis_hypotheses",())
+                    if deep:
+                        analysis=validate_engineering(result,deep)
+                    else:
+                        index=result.index if isinstance(result,Assessment) else result
+                        action=result.check if isinstance(result,Assessment) else "none"
+                        if (type(index) is not int or not 0<=index<len(decision.choices)
+                                or action not in permitted_checks(decision.choices[index]["code"])):
+                            raise ValueError("Choice out of range")
+                    ok=True
             except TimeoutError:
-                ok=False
-                index=0
                 failure="timeout"
-            except (ValueError,TypeError):
-                ok=False
-                index=0
+            except (ValueError,TypeError,KeyError):
                 failure="rejected"
             except (OSError,RuntimeError,http.client.HTTPException):
-                ok=False
-                index=0
                 failure="runtime"
             now=self._clock()
             with self._cv:
+                self._busy=False
                 if epoch!=self._epoch or decision.token!=self._token or self._stop:
                     if sent and not self._stop:
                         self._cancelled+=1
                     continue
-                self._last_latency_ms=round((now-start)*1000)
+                self._last_latency_ms=max(0,round((now-start)*1000))
                 self._last_timing=tuple(getattr(self.backend,"last_timing",())) if sent else ()
                 self._last_counts=tuple(getattr(self.backend,"last_counts",())) if sent else ()
-                if self._selection.pending:
-                    self._selection=Selection(index,True,False,action,analysis) if ok and now<deadline else Selection()
-                    if self._selection.assisted:
-                        self._assisted+=1
-                if failure=="timeout" or now>=deadline:
-                    self._timeouts+=1
-                elif failure=="rejected":
-                    self._rejected+=1
-                if failure=="runtime":
-                    self._runtime_errors+=1
-                    self._status="runtime_error"
-                    self._last_probe=now
+                if self._selection.pending and ok and now<deadline:
+                    self._selection=Selection(index,True,False,action,analysis)
+                    self._phase="accepted"
+                    self._assisted+=1
+                    self._accepted_latencies.append(self._last_latency_ms)
+                    kind=analysis.status if analysis is not None else "observation"
+                    self._outcomes[kind]=self._outcomes.get(kind,0)+1
+                    self._last_outcome={"directional_trial":"направленная проба",
+                        "inspect":"проверка гипотезы","insufficient":"недостаточно данных",
+                        "observation":"наблюдение"}[kind]
+                else:
+                    already_expired=self._phase=="expired"
+                    self._selection=Selection()
+                    if failure=="timeout":
+                        self._timeouts+=1
+                        self._phase="timeout"
+                        self._last_outcome="тайм-аут транспорта"
+                    elif failure=="runtime":
+                        self._runtime_errors+=1
+                        self._status="runtime_error"
+                        self._last_probe=now
+                        self._phase="runtime_error"
+                        self._last_outcome="ошибка локальной модели"
+                    elif failure=="rejected":
+                        self._rejected+=1
+                        self._phase="rejected"
+                        self._last_outcome="ответ не прошёл проверку"
+                    else:
+                        if not already_expired:
+                            self._expired+=1
+                        self._phase="expired"
+                        self._last_outcome="истёк бюджет обработки, факт сохранён"
 
     def close(self):
         with self._cv:

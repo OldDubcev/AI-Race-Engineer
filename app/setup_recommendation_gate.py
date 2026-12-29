@@ -43,6 +43,7 @@ class Candidate:
     live_owner: tuple = ()
     session_link: int | None = None
     target: float | None = None  # only an independently measured A/B value
+    comparison: tuple = ()  # compact measured previous A/B, no extrapolation
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ def candidate_from_stint(stint, diagnosis_index, parameter):
     return candidate_from_diagnosis(stint.laps,d,parameter)
 
 
-def _candidate(laps,parameter,direction,rationale,tradeoff,codes,region,*,owner=(),target=None,refs=None):
+def _candidate(laps,parameter,direction,rationale,tradeoff,codes,region,*,owner=(),target=None,refs=None,comparison=()):
     first=laps[0]
     c=first.conditions
     ctx=first.context
@@ -102,7 +103,7 @@ def _candidate(laps,parameter,direction,rationale,tradeoff,codes,region,*,owner=
         return None
     result=Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)) if refs is None else refs,
                      first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
-                     parameter,direction,rationale,tradeoff,codes,region,owner,ctx[8],target)
+                     parameter,direction,rationale,tradeoff,codes,region,owner,ctx[8],target,comparison)
     return result if directional_evidence(result) else None
 
 
@@ -471,6 +472,7 @@ class Calibration:
     worse_conditions: tuple
     source_refs: tuple
     source_end: int
+    comparison: tuple = ()
 
 
 def _calibration_key(lap):
@@ -521,15 +523,20 @@ def calibration_from_result(owner,baseline,variant,result):
         if wear in ("worse","mixed") or result.pace_status=="observed_slower":
             return None
         worse,preferred,rows,x,y=a,b,m.baseline_inputs,old,new
+        primary=(m.baseline,m.variant);guard=(m.guard_baseline,m.guard_variant)
     else:
         if m.followup_direction is None or wear in ("better","mixed") or result.pace_status=="observed_faster":
             return None
         worse,preferred,rows,x,y=b,a,m.variant_inputs,new,old
+        primary=(m.variant,m.baseline);guard=(m.guard_variant,m.guard_baseline)
     if not all(wire_value(parameter,v) for v in (x,y)) or x==y:
         return None
     return Calibration(owner,_calibration_key(worse[0]),parameter,m.region_m,worse[0].setup_id,
         preferred[0].setup_id,x,y,rows,tuple(map(_condition_row,worse)),
-        tuple(map(reference,a+b)),b[-1].end_sequence)
+        tuple(map(reference,a+b)),b[-1].end_sequence,
+        (("metric",m.metric),("primary_worse",primary[0]),("primary_preferred",primary[1]),
+         ("guard",m.guard_metric),("guard_worse",guard[0]),("guard_preferred",guard[1]),
+         ("paired_laps",3),("pace_status",result.pace_status),("wear_status",result.wear_status)))
 
 
 def calibrated_candidate(calibration,laps,owner):
@@ -576,7 +583,7 @@ def calibrated_candidate(calibration,laps,owner):
     candidate=_candidate(laps,c.parameter,direction,
         f"В прошлом однофакторном сравнении {metric_label(RULES[c.parameter].metric)} — улучшение без выявленного ухудшения контрольного показателя.",
         CONTROLS[c.parameter].tradeoff,("engineering-v1","calibrated-ab"),c.region,
-        owner=owner,target=c.preferred_value,refs=refs)
+        owner=owner,target=c.preferred_value,refs=refs,comparison=c.comparison)
     return (candidate,rows) if candidate is not None else None
 
 

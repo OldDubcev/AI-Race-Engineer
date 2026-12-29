@@ -25,7 +25,7 @@ from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECON
 from setup_knowledge import CONTROLS
 from setup_diagnostics import RULES
 from setup_recommendation_gate import (candidate_from_diagnosis, calibration_from_result,
-                                       calibrated_candidate)
+                                       calibrated_candidate, directional_evidence)
 
 PACKETS=frozenset((0,1,2,4,5,6,7,10,13,16))
 MAX_PENDING=4096
@@ -89,6 +89,8 @@ class LiveSetupStatus:
     practice_completed: int = 0
     trial_options: tuple = ()
     analysis_context: dict | None = None
+    analysis_disposition: str = ""
+    selected_trial: LiveSetupAdvice | None = None
 
 
 def practice_owner(snapshot,profile_id):
@@ -340,7 +342,7 @@ class LiveSetupCore:
             rule=RULES[c.parameter]
             qualified.append(LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,
                 "test","calibrated:"+c.parameter,c.region_m,tuple(l.lap for l in window),text,refs,
-                c.tradeoff,measured,c.parameter,c.direction,(),rows[0].phase,rows[0].sector,
+                c.rationale,measured,c.parameter,c.direction,rule.alternatives,rows[0].phase,rows[0].sector,
                 ("calibrated-ab",rule.metric,rule.guard),c))
         return tuple(qualified[:4])
 
@@ -369,6 +371,8 @@ class LiveSetupCore:
             self.program=practice_program(self.context,window)
             self.trial_options=self._calibrated_options(window,now)
         outcome=self.evaluation.advance(self.collector.laps,now)
+        if outcome is not None:
+            self.analysis_context=self._analysis_context()
         if outcome is not None and outcome.status=="observed" and len(outcome.changes)==1:
             # Even a new inconclusive result supersedes a previous claim for
             # this exact pair. Do not cherry-pick the earlier favourable one.
@@ -857,28 +861,36 @@ def _analysis_options(state):
         i=len(candidates)
         ident=f"H{i}"
         evidence=[]
-        for event in a.measured_events[:6]:
+        for event in a.measured_events:
             lap,distance,speed,metrics,traffic=event
-            if not metrics:
+            if not metrics or any(e["lap"]==lap for e in evidence):
                 continue
             # Only a bounded subset of actual metrics. Source references stay
             # in the locally retained advice and validator; IDs link the reply.
-            important=tuple(metrics[:14])
+            important=dict(metrics[:10])
             evidence.append(dict(id=f"{ident}E{len(evidence)}",lap=lap,
                 distance_m=distance,speed_kph=speed,metrics=important,traffic=traffic))
+            if len(evidence)>=3:
+                break
         if len(evidence)<2:
             for lap in state.measured_laps:
-                if lap["lap"] not in a.support:
+                if lap["lap"] not in a.support or any(e["lap"]==lap["lap"] for e in evidence):
                     continue
                 fields={k:lap.get(k) for k in ("lap_time_ms","fuel_used_kg","wear_delta_pp",
                         "coverage","exclusions","compound","weather","tyre_age") if lap.get(k) is not None}
                 if not fields:
                     continue
                 evidence.append(dict(id=f"{ident}E{len(evidence)}",lap=lap["lap"],metrics=fields))
+                if len(evidence)>=3:
+                    break
         if len(evidence)<2:
             continue
         direct=(a.kind=="test" and a.parameter in RULES and a.direction in ("increase","decrease")
-                and a.proof and len({e["lap"] for e in evidence})>=3)
+                and a.proof and directional_evidence(a.candidate)
+                and a.candidate.live_owner==state.owner and a.candidate.setup_id==state.setup_id
+                and a.candidate.parameter==a.parameter and a.candidate.direction==a.direction
+                and len({e["lap"] for e in evidence})>=3
+                and all(e.get("traffic")==CLEAR for e in evidence))
         alternatives=a.alternatives or ("другой ввод пилота или траектория","условия трассы и качество данных")
         alts=[dict(id=f"{ident}A{j}",text=word) for j,word in enumerate(alternatives[:3])]
         checks=permitted_checks(a.code)
@@ -886,11 +898,16 @@ def _analysis_options(state):
         test_id=f"{ident}T" if direct else checks[0]
         h=dict(id=ident,parameter=a.parameter,direction=a.direction if direct else None,
             directional_allowed=bool(direct),region_m=a.region_m,phase=a.phase,sector=a.sector,
-            observation=a.detail[:180],evidence=evidence[:6],alternatives=alts,
+            observation=a.detail[:220],evidence=evidence[:3],alternatives=alts,
             test_id=test_id,test_ids=(test_id,*checks) if direct else checks)
         if a.parameter in RULES:
             rule=RULES[a.parameter]
             h.update(primary_metric=rule.metric,guard_metric=rule.guard,tradeoff=CONTROLS[a.parameter].tradeoff[:160])
+        if a.proof:
+            h["proof"]=a.proof
+        if direct and a.candidate.target is not None and a.candidate.comparison:
+            h["ab"]=dict(a.candidate.comparison,previously_tested_value=a.candidate.target,
+                recurrence_confirmed=True)
         candidates.append((a,h))
         if len(candidates)>=3:
             break
@@ -928,17 +945,28 @@ def decision_for(state):
     if deep:
         context.update(state.analysis_context)
         context["analysis_hypotheses"]=tuple(h for _,h in deep)
-    signature=tuple((x.code,x.region_m,x.support) for x,_ in deep)
+    signature=tuple((x.code,x.region_m,x.parameter,x.direction,x.support,x.evidence,x.created_at) for x,_ in deep)
+    if deep:
+        # Match the complete semantic context while allowing an unrelated
+        # rolling pace/fuel report to advance without reusing changed facts.
+        import hashlib,json
+        material={k:context.get(k) for k in ("stage","focus","build","formula","circuit",
+                    "setup","assist","track_temp","air_temp","prior_effect","previous_effect",
+                    "analysis_hypotheses")}
+        signature+=(hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False,
+                                   allow_nan=False).encode("utf-8")).hexdigest(),)
     token=(a.owner,a.setup_id,a.lap,signature,a.created_at,a.kind) if deep else (
         a.owner,a.setup_id,a.lap,a.created_at,a.kind)
-    return Decision(token,context,choices)
+    return Decision(token,context,() if deep else choices)
 
 
 def _fallback_trial(state):
+    state=replace(state,analysis_disposition="fallback",selected_trial=None)
     if not state.trial_options or state.advice is None or state.advice.kind in ("result","test"):
         return state
-    selected=state.trial_options[0]
-    if selected.owner!=state.owner or selected.setup_id!=state.setup_id:
+    selected=next((a for a in state.trial_options if a.owner==state.owner and a.setup_id==state.setup_id
+                   and a.candidate is not None),None)
+    if selected is None:
         return state
     return replace(state,ai_advice=replace(selected,evidence=selected.evidence+("deterministic_trial",)))
 
@@ -949,35 +977,46 @@ def _deep_advice(state,selection,decision):
     if result is None:
         return state
     try:
-        result=validate_engineering(result,tuple(h for _,h in deep))
+        # Exact immutable decision source must match current evidence. A result
+        # against a different rolling set cannot reuse its H/E slot numbers.
+        hypotheses=tuple(h for _,h in deep)
+        if hypotheses!=tuple(decision.context.get("analysis_hypotheses",())):
+            return state
+        result=validate_engineering(result,hypotheses)
     except (ValueError,TypeError):
         return state
     selected,h=next((a,h) for a,h in deep if h["id"]==result.hypothesis_id)
-    if result.status=="insufficient":
-        return state
+    alternative=next(a["text"] for a in h["alternatives"] if a["id"]==result.alternative_id)
+    proof=("local_ai_analysis",result.hypothesis_id,result.status,result.alternative_id,
+           result.test_id,"lead:"+result.evidence_ids[0])+result.evidence_ids
+    state=replace(state,analysis_disposition=result.status,
+                  selected_trial=selected if result.status=="directional_trial" else None)
     if result.status=="directional_trial":
+        extra=replace(selected,evidence=selected.evidence+proof)
+        # The engineer may choose a different qualified mechanism: preserve
+        # exact telemetry and communicate the alternative to rule out.
+        state=replace(state,selected_trial=extra)
         if selected.key==state.advice.key:
-            return state  # already stated as a verified trial, not repeated
-        extra=selected
-    else:
-        action=CHECK_TEXT.get(result.test_id)
-        if not action:
-            action=CHECK_TEXT["repeat_conditions"]
-        # Initial/rolling pace report already gives a driving task.
-        # A paraphrased instruction in the same window adds no information.
-        if (action in state.advice.text or
-                (selected.code==state.advice.code and result.test_id=="compare_pace")):
             return state
-        # Do not copy an existing setup test when the model requested only
-        # inspection. Render deterministic validated check and its location.
-        where=LiveSetupCore._where(selected.region_m,selected.phase,selected.sector)+" " if selected.region_m else ""
-        text=where+action
-        if selected.code!=state.advice.code and selected.kind!="test" and len(selected.text)+len(action)<=400:
-            text=selected.text+" "+action
-        extra=replace(selected,kind="observation",direction=None,candidate=None,
-            code="ai:"+selected.code.rsplit(":",1)[-1]+":"+result.test_id,text=text)
-    return replace(state,ai_advice=replace(extra,evidence=extra.evidence+(
-        "local_ai_analysis",result.hypothesis_id,result.status,result.alternative_id,result.test_id)+result.evidence_ids))
+        addition=f" Проверим альтернативу: {alternative}."
+        if len(extra.text)+len(addition)<=400:
+            extra=replace(extra,text=extra.text+addition)
+        return replace(state,ai_advice=extra)
+    # Non-edit judgement is meaningful: it inhibits the numerical branch
+    # for this current decision, not the independently observed facts.
+    action=CHECK_TEXT.get(result.test_id) or CHECK_TEXT["repeat_conditions"]
+    where=LiveSetupCore._where(selected.region_m,selected.phase,selected.sector)+" " if selected.region_m else ""
+    reason=(f"Причина пока не подтверждена. Проверим: {alternative}. " if result.status=="insufficient"
+            else f"Исключим альтернативную причину: {alternative}. ")
+    if selected.code==state.advice.code and (action in state.advice.text or result.test_id=="compare_pace"):
+        return state  # do not repeat the already delivered driving instruction
+    text=where+reason+action
+    if selected.code!=state.advice.code and selected.kind not in ("test","result") and len(selected.text)+len(reason)+len(action)<=400:
+        text=selected.text+" "+reason+action
+    extra=replace(selected,kind="observation",direction=None,candidate=None,
+        code="ai:"+selected.code.rsplit(":",1)[-1]+":"+result.test_id,text=text[:400],
+        evidence=selected.evidence+proof)
+    return replace(state,ai_advice=extra)
 
 
 class LiveSetupWorker:
@@ -989,6 +1028,7 @@ class LiveSetupWorker:
         self._epoch=0
         self._owner=None
         self._latest=None
+        self._decision=None
         self.error=None
         self._thread=Thread(target=self._loop,name="ARE-setup-live",daemon=True)
         self._thread.start()
@@ -1001,6 +1041,7 @@ class LiveSetupWorker:
                 self._owner=owner
                 self._epoch+=1
                 self._latest=None
+                self._decision=None
                 if self.ai is not None:
                     self.ai.prepare(None)
             epoch=self._epoch
@@ -1015,6 +1056,7 @@ class LiveSetupWorker:
                 if epoch==self._epoch:
                     self._epoch+=1
                     self._latest=None
+                    self._decision=None
                     self.error="Перегрузка анализа; сбор начат заново."
                     if self.ai is not None:
                         self.ai.prepare(None)
@@ -1028,7 +1070,7 @@ class LiveSetupWorker:
             if self.ai is None:
                 return _fallback_trial(state)
             state=replace(state,ai_activity=self.ai.activity)
-            decision=decision_for(state)
+            decision=self._decision if hasattr(self,"_decision") else decision_for(state)
             if decision is None:
                 return _fallback_trial(state)
             selection=self.ai.resolve(decision.token)
@@ -1036,12 +1078,16 @@ class LiveSetupWorker:
                 if selection.assisted and getattr(selection,"analysis",None) is not None:
                     return _deep_advice(state,selection,decision)
                 if selection.pending:
-                    return state
-                # Allow the real model its bounded analysis window. If disabled,
-                # unavailable, or elapsed, retain independently qualified trial.
+                    return replace(state,analysis_disposition="pending")
+                phase_fn=getattr(self.ai,"decision_phase",None)
+                phase=phase_fn(decision.token) if callable(phase_fn) else ""
+                # Terminal invalid/timeout/unavailable answers immediately use
+                # the independent rule; no second arbitrary delay after failure.
                 status=getattr(self.ai,"status",None)
-                unavailable=isinstance(status,tuple) and (status[0] is False or status[1] not in ("ready","loading","checking"))
-                return _fallback_trial(state) if unavailable or now-state.advice.created_at>=WAIT_SECONDS else state
+                unavailable=isinstance(status,tuple) and (status[0] is False or status[1] not in ("ready",))
+                if phase in ("rejected","runtime_error","timeout","expired","not_offered") or unavailable:
+                    return _fallback_trial(state)
+                return _fallback_trial(state) if now-state.advice.created_at>=WAIT_SECONDS else state
             if not selection.assisted or not 0<=selection.index<len(state.options):
                 return state  # immediately available even during model inference
             selected=state.options[selection.index]
@@ -1076,6 +1122,7 @@ class LiveSetupWorker:
         previous_decision=None
         previous_advice=None
         previous_trials=None
+        previous_context=None
         while not self._stop.is_set():
             try:
                 token,packet,now,owner,rewind_count,timeline_epoch,rewinds=self._queue.get(timeout=.1)
@@ -1109,6 +1156,7 @@ class LiveSetupWorker:
                 previous_decision=None
                 previous_advice=None
                 previous_trials=None
+                previous_context=None
                 last_ai_check=-float("inf")
             try:
                 core.ingest(packet,now,owner)
@@ -1131,9 +1179,20 @@ class LiveSetupWorker:
                         if poll_ai:
                             self.ai.prepare(owner)
                             last_ai_check=now
-                        trials=tuple((a.code,a.region_m,a.support) for a in state.trial_options) if state is not None else ()
-                        if self._latest is None or advice is not previous_advice or trials!=previous_trials or (poll_ai and previous_decision is None):
-                            decision=decision_for(state)
+                        trials=state.trial_options if state is not None else ()
+                        context=state.analysis_context if state is not None else None
+                        changed=(self._latest is None or advice is not previous_advice or trials!=previous_trials
+                                 or context is not previous_context)
+                        if changed:
+                            self._decision=decision_for(state)
+                        phase_fn=getattr(self.ai,"decision_phase",None)
+                        if (poll_ai and previous_decision is not None and callable(phase_fn)
+                                and phase_fn(previous_decision)=="not_offered"):
+                            # Toggle/reconnect may clear the worker token even
+                            # while the same measured advice remains current.
+                            previous_decision=None
+                        if changed or (poll_ai and previous_decision is None):
+                            decision=self._decision
                             if decision is not None and decision.token!=previous_decision:
                                 previous_decision=decision.token if self.ai.offer(decision) else None
                             elif decision is None and previous_decision is not None:
@@ -1141,6 +1200,7 @@ class LiveSetupWorker:
                                 previous_decision=None
                             previous_advice=advice
                             previous_trials=trials
+                            previous_context=context
                     self._latest=state
 
     def close(self):
@@ -1148,6 +1208,7 @@ class LiveSetupWorker:
         with self._lock:
             self._epoch+=1
             self._latest=None
+            self._decision=None
             self._owner=None
         self._thread.join(timeout=1.5)
         if self.ai is not None:

@@ -77,6 +77,9 @@ def practice_display(state, *, context_stage=None, simulation=False):
         advice = "Собираем данные. Сообщим, когда появится подтверждённое наблюдение."
     else:
         advice = ""
+    extra=getattr(state,"ai_advice",None)
+    if extra is not None and extra.text!=advice:
+        advice="\n".join(x for x in (advice,extra.text) if x)
     if state.effect is not None:
         advice = "\n".join(x for x in (advice, state.effect.summary) if x)
     return focus, progress, advice
