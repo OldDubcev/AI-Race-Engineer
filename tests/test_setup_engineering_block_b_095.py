@@ -10,14 +10,14 @@ from setup_corner_phases import classify_lap_phases
 from local_engineer_ai import EngineeringAssessment, validate_engineering
 
 
-def collect(parameter=None, *, direct=False, signal_parameter="match", later=False):
+def collect(parameter=None, *, direct=False, signal_parameter="match", later=False, packet_sink=None, laps=3):
     signal=parameter if signal_parameter=="match" else signal_parameter
     case="front_anti_roll_bar" if direct is True else direct
     core=LiveSetupCore()
     core.reset(OWNER)
     if parameter or later:
         core.seq=20000 if later else 10000
-    for raw,t in stream():
+    for raw,t in stream(laps=laps):
         b=bytearray(raw)
         k=b[6]
         n=round(t*2)
@@ -101,9 +101,12 @@ def collect(parameter=None, *, direct=False, signal_parameter="match", later=Fal
             struct.pack_into("<2f",m,o+188,*heights)
             struct.pack_into("<f",m,o+204,yaw)
             core.ingest(bytes(m),t,OWNER)
+            if packet_sink is not None: packet_sink(bytes(m),t)
             aero=bytearray(EXPECTED[16]);aero[:29]=b[:29];aero[6]=16;aero[o+8]=1
             core.ingest(bytes(aero),t,OWNER)
+            if packet_sink is not None: packet_sink(bytes(aero),t)
         core.ingest(bytes(b),t,OWNER)
+        if packet_sink is not None: packet_sink(bytes(b),t)
     return tuple(core.collector.laps),core
 
 
