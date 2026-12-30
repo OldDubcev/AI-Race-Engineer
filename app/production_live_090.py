@@ -195,9 +195,22 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         from live_setup_evaluation import metric_label
         finding=(wear_signal if h.primary_metric=="wear_delta_pp_per_lap" else
             f"Повторяется отклонение: {metric_label(h.primary_metric)}.")
-        text=(f"{where}{finding}{alternative} Сетап не меняй. "
-              "Проедь три зачётных круга на одном комплекте в стабильном темпе. "
-              "Круги с трафиком не используем для строгого сравнения.")
+        left=view.context.get("time_left_s")
+        if garage and type(left) in (int,float) and left>0 and left<4*median(l.lap_time_ms for l in p.baseline)/1000+30:
+            phase="baseline_unavailable"
+            text=f"{finding} До конца практики не хватает времени на контрольный выезд. Сетап оставь без изменений."
+        elif garage or p.garage_sequence is not None:
+            phase="baseline_garage"
+            # The actual garage transition is recorded separately. A driver
+            # on the track cannot be credited for the requested controlled run
+            # until that transition occurred.
+            text=(f"{where}{finding}{alternative} Сетап не меняй. "
+                  f"Следующий выезд: тот же состав шин, на первом зачётном круге около {old.fuel_start_kg:.1f} кг. "
+                  "Три зачётных круга в одном ритме; при помехе оставь запас до машины впереди.")
+        else:
+            phase="baseline_box"
+            text=(f"{where}{finding}{alternative} В конце круга вернись в боксы. "
+                  "Сетап не меняй. Подготовим короткий контрольный выезд и проверим этот признак.")
     else:
         probe=p.probe
         values=data.get("setup")
@@ -255,7 +268,7 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                       f"Проверим один шаг настройки «{title}», затем три зачётных круга.")
         else:
             return replace(state,advice=None,ai_advice=None)
-    if p.historical_review and phase in ("box","baseline"):
+    if p.historical_review and phase in ("box","baseline_box"):
         prefix="В прошлой практике уже отслеживали этот признак. "
         if len(prefix)+len(text)<=400:
             text=prefix+text
@@ -377,7 +390,7 @@ def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
     # An actual valid experiment is more useful than a general stint review.
     # While on track a control-only baseline cannot override a planned return.
     if active and (active.kind=="result" or active.kind=="test" and
-            (":box" in active.code or ":trial" in active.code or ":garage:" in active.code)):
+            (":box" in active.code or ":trial" in active.code or ":garage:" in active.code or ":baseline_box" in active.code or ":baseline_garage" in active.code)):
         return directed
     if state.stint_task.returning:
         plan=state.practice_plan

@@ -168,7 +168,7 @@ class PracticeStintPlanner:
         # Pending review or a baseline/trial needs enough resources for its
         # finite remaining task; an actual box invitation needs only return.
         remaining=0
-        if plan and plan.stage in ("baseline","trial"):
+        if plan and (plan.stage=="trial" or plan.stage=="baseline" and plan.garage_sequence is not None):
             remaining=max(1,3-plan.completed)
         elif review is not None:
             # A pending model can choose a garage experiment instead; don't
@@ -186,7 +186,7 @@ class PracticeStintPlanner:
                   "В конце этого круга вернись в боксы. Новую серию не начинай.")
         elif prior and prior.mandatory:
             return
-        elif plan and plan.stage in ("box","trial"):
+        elif plan and plan.stage in ("box","trial","baseline"):
             self._task=None
             return
         elif self.completed>=MAX_MEASURED_LAPS:

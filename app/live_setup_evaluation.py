@@ -401,7 +401,7 @@ def evaluate_practice_probe(p,variant):
     from setup_recommendation_gate import probe_values_match
     a,b=p.baseline,tuple(variant)
     h=p.hypothesis
-    if (not diagnostic_baseline(a) or not diagnostic_baseline(b) or not _same_owner(a,b)
+    if (not diagnostic_baseline(a,regional=True) or not diagnostic_baseline(b,regional=True) or not _same_owner(a,b)
             or p.garage_sequence is None or b[0].start_sequence<p.garage_sequence
             or p.variant_id!=b[0].setup_id or a[0].setup_id==b[0].setup_id
             or not probe_values_match(p.probe,a[0].conditions.setup_values,b[0].conditions.setup_values)):
@@ -423,7 +423,26 @@ def evaluate_practice_probe(p,variant):
     wear=observed_wear(a,b)[-1] if clean else None
     if h.primary_metric=="wear_delta_pp_per_lap":
         if not clean:
-            return None
+            from setup_diagnostics import exploratory_wear_baseline
+            if (not resource_conditions or
+                    not (exploratory_wear_baseline(a) or exploratory_wear_baseline(b))):
+                return None
+            # Rates are physically measured even in traffic. Report what
+            # happened, not a causal attribution or a validated improvement.
+            # Incomplete/nonsteady counterpart is not a usable comparison.
+            if not all(all(l.eligible for l in series) or exploratory_wear_baseline(series) for series in (a,b)):
+                return None
+            wheel=h.signal.removeprefix("repeated_wear_rate_")
+            if wheel not in PRACTICE_WHEELS:
+                return None
+            i=PRACTICE_WHEELS.index(wheel)
+            av=median(l.resources.wear_delta_pp[i] for l in a)
+            bv=median(l.resources.wear_delta_pp[i] for l in b)
+            from setup_knowledge import CONTROLS
+            return ("inconclusive",f"Проверили «{CONTROLS[h.parameter].title.lower()}». "
+                f"Износ: {av:.2f} → {bv:.2f} процентных пункта за круг. "
+                "Трафик не позволяет отделить эффект настройки от условий. "
+                "Верни исходное значение; выигрыш не подтверждён.")
         # Strict comparable pace: an artificially slower series is not a
         # useful tyre optimisation; retain it as an explicit compromise.
         wheel=h.signal.removeprefix("repeated_wear_rate_")
@@ -444,7 +463,7 @@ def evaluate_practice_probe(p,variant):
     else:
         if not h.region_m or not _paired_conditions(a,b,regional=True):
             return None
-        effect=compare_parameter(a,b,h.parameter,h.region_m)
+        effect=compare_parameter(a,b,h.parameter,h.region_m,regional_controls=h.status=="experimental")
         if effect is None:
             return None
         status=effect.status
@@ -657,6 +676,12 @@ class PracticeCycleTracker:
     def observe_garage(self,now,sequence,garage,setup_id,values,aux):
         from setup_recommendation_gate import probe_values_match
         p=self.plan
+        if p is not None and p.stage=="baseline":
+            if (garage and p.garage_sequence is None and setup_id==p.key[0]
+                    and aux==p.baseline[0].conditions.auxiliary_setup
+                    and values==p.baseline[0].conditions.setup_values):
+                self.plan=replace(p,garage_at=now,garage_sequence=sequence,stage_at=now,completed=0)
+            return
         if p is None or p.stage not in ("box","trial") or p.probe is None:
             return
         if not garage:
@@ -706,8 +731,11 @@ class PracticeCycleTracker:
                 self.plan=None
             return
         since=p.garage_at if p.stage=="box" and p.garage_at is not None else p.stage_at
-        if now-since>(PRACTICE_BOX_SECONDS if p.stage=="box" else PRACTICE_PLAN_SECONDS):
-            self._finish(now,"Проверка не завершена вовремя. Эффект изменения не установлен.")
+        waiting_for_garage=p.stage=="box" or p.stage=="baseline" and p.garage_sequence is None
+        if now-since>(PRACTICE_BOX_SECONDS if waiting_for_garage else PRACTICE_PLAN_SECONDS):
+            self._finish(now,("Контрольный выезд не состоялся: " +
+                ("не подтверждён возврат в боксы." if p.garage_sequence is None else "не набрались сопоставимые круги."))
+                if p.stage=="baseline" else "Проверка не завершена вовремя. Эффект изменения не установлен.")
 
     def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True,defer=False,focus="combined",
                       programme=None,history=None,history_priority=None,allow_probe=True):
@@ -742,21 +770,23 @@ class PracticeCycleTracker:
             # for this experiment even if the game reports a timed lap.
             if p.stage=="trial" and last.start_sequence<p.garage_sequence:
                 return
-            count=p.completed+1
+            baseline_started=(p.stage!="baseline" or p.garage_sequence is not None and
+                              last.start_sequence>=p.garage_sequence)
+            count=p.completed+int(baseline_started)
             self.plan=p=replace(p,completed=count)
             if p.stage=="baseline":
                 if last.conditions is not None and last.setup_id!=p.baseline[0].setup_id:
                     self._finish(now,"Сетап изменился до контрольной серии. Проверка отменена.",refs=_ranges((last,)))
                     return
-                if len(window)==3 and diagnostic_baseline(window):
-                    fresh=window[0].start_sequence>=p.opening_sequence
+                if len(window)==3 and diagnostic_baseline(window,regional=True):
+                    fresh=p.garage_sequence is not None and window[0].start_sequence>=p.garage_sequence
                     # A distinct, independently measured local question can
                     # supersede a *pending baseline request*, not an active
                     # garage/trial instruction. Traffic outside that region
                     # must not block it. The three source laps remain pinned.
                     ready=sorted((h for h in questions if (h.status=="experimental" or defer and h.status=="directional")
                         and (last.setup_id,h.parameter,h.signal) not in self.attempted
-                        and (fresh or (h.region_m and h.signal!=p.hypothesis.signal))),
+                        and (fresh or window[0].start_sequence>=p.opening_sequence or (h.region_m and h.signal!=p.hypothesis.signal))),
                         key=lambda h:(h.parameter!=p.hypothesis.parameter,stage_priority(h),historical(h),
                             h.primary_metric!="wear_delta_pp_per_lap",
                             not h.parameter.endswith("_pressure"),h.parameter))
@@ -775,7 +805,7 @@ class PracticeCycleTracker:
                             self.baseline_attempted.add((p.key[0],p.hypothesis.signal))
                             self.plan=replace(p,hypothesis=h,baseline=window,stage="box",stage_at=now,
                                 probe=probe,completed=0,source_ranges=h.source_ranges,
-                                opening_sequence=window[-1].end_sequence,historical_review=recalled(h))
+                                opening_sequence=window[-1].end_sequence,historical_review=recalled(h),garage_at=None,garage_sequence=None)
                             return
                     if (fresh and all(l.eligible for l in window)
                             and max(l.lap_time_ms for l in window)-min(l.lap_time_ms for l in window)<=.02*median(l.lap_time_ms for l in window)
@@ -801,7 +831,7 @@ class PracticeCycleTracker:
                         return
                     if (len(window)==3 and all(l.setup_id==p.variant_id for l in window)
                             and window[0].start_sequence>=p.garage_sequence
-                            and window[0].start_sequence>=p.last_examined and diagnostic_baseline(window)):
+                            and window[0].start_sequence>=p.last_examined and diagnostic_baseline(window,regional=True)):
                         self.plan=p=replace(p,last_examined=window[-1].end_sequence)
                         result=evaluate_practice_probe(p,window)
                         if result:
@@ -813,7 +843,7 @@ class PracticeCycleTracker:
                     self._finish(now,"Пробное изменение не подтверждено в гараже и на трассе. Сравнение отменено.")
                 return
         if (not allow_open or len(self.attempted)>=128 or len(window)!=3
-                or not questions or not diagnostic_baseline(window)):
+                or not questions or not diagnostic_baseline(window,regional=True)):
             return
         # Retain the proven existing directional/AI path; B adds the missing
         # sensitivity path. Prefer a measured resource question to an isolated

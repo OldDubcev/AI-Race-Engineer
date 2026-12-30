@@ -79,7 +79,7 @@ class StintTests(unittest.TestCase):
         for stage in ("baseline","trial"):
             p=PracticeStintPlanner()
             observe(p,fuel=3.7,rows=(lap(1),),number=2,seq=21,
-                    plan=SimpleNamespace(stage=stage,completed=0))
+                    plan=SimpleNamespace(stage=stage,completed=0,garage_sequence=1))
             self.assertEqual(p.task.phase,"fuel_box")
             self.assertTrue(p.task.mandatory)
             self.assertIn("вернись в боксы",p.task.text)

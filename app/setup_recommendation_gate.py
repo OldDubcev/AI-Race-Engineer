@@ -838,7 +838,7 @@ def build_practice_probes(laps,questions,owner,context,*,allow_directional=False
     previously qualified direction. No inference can create a third value."""
     from setup_diagnostics import diagnostic_baseline, PracticeHypothesis, practice_hypotheses
     from types import SimpleNamespace
-    if (not diagnostic_baseline(laps) or laps[0].source!="LIVE_RAW"
+    if (not diagnostic_baseline(laps,regional=True) or laps[0].source!="LIVE_RAW"
             or len(owner)!=4 or (laps[0].profile_id,laps[0].session_uid,laps[0].player_index)!=owner[:3]
             or context.get("packet_format")!=2026 or context.get("game_build")!=REFERENCE_BUILD
             or context.get("formula")!=13 or context.get("network_game")!=0

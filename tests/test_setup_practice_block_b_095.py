@@ -261,9 +261,123 @@ class PracticeBlockB(unittest.TestCase):
         tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,1201.)
         self.assertIsNone(tracker.plan)
 
+    def test_persistent_wear_trend_rejects_isolated_peak_or_reversed_side(self):
+        from setup_diagnostics import repeated_wear_difference
+        self.assertAlmostEqual(repeated_wear_difference(((1.2,1),(1.5,1),(1.6,1)),0,1),.5)
+        self.assertIsNone(repeated_wear_difference(((1.04,1),(1.05,1),(1.9,1)),0,1))
+        self.assertIsNone(repeated_wear_difference(((1.6,1),(1.5,1),(.9,1)),0,1))
+
+    def test_measured_traffic_permits_only_exploratory_pressure(self):
+        from setup_diagnostics import exploratory_wear_baseline,diagnostic_baseline
+        from setup_traffic import NEAR
+        core=self.started()
+        original=core.practice_cycle.plan.baseline
+        # Preserve the actual packet-derived resource evidence. Explicit
+        # spatial traffic flags and independently observed game completion.
+        near=tuple(replace(l,exclusions=("traffic_near","controls_unknown"),
+            traffic_bins=tuple((i,NEAR) for i,_ in l.traffic_bins),
+            game_completed=True,game_valid=True) for l in original)
+        self.assertFalse(diagnostic_baseline(near))
+        self.assertTrue(diagnostic_baseline(near,regional=True))
+        self.assertTrue(exploratory_wear_baseline(near))
+        hypotheses=practice_hypotheses(near)
+        pressure=next(h for h in hypotheses if h.parameter=="front_left_pressure")
+        camber=next(h for h in hypotheses if h.parameter=="front_camber")
+        self.assertEqual(pressure.status,"experimental")
+        self.assertEqual(camber.status,"needs_controlled_baseline")
+        self.assertIsNotNone(build_practice_probe(near,pressure,OWNER,core.context))
+        unknown=tuple(replace(l,traffic_bins=()) for l in near)
+        self.assertFalse(exploratory_wear_baseline(unknown))
+        self.assertFalse(any(h.status=="experimental" for h in practice_hypotheses(unknown)))
+
+    def test_exploratory_wear_does_not_claim_improvement_in_traffic(self):
+        from live_setup_evaluation import evaluate_practice_probe
+        from setup_traffic import NEAR
+        from setup_recommendation_gate import build_practice_probe
+        core=self.started()
+        original=core.practice_cycle.plan
+        def traffic(l):
+            return replace(l,exclusions=("traffic_near",),
+                traffic_bins=tuple((i,NEAR) for i,_ in l.traffic_bins),
+                game_completed=True,game_valid=True)
+        near=tuple(map(traffic,original.baseline))
+        h=next(h for h in practice_hypotheses(near) if h.parameter=="front_left_pressure")
+        probe=build_practice_probe(near,h,OWNER,core.context)
+        drive(core,offset=31.,garage=True)
+        drive(core,offset=32.5,garage=True,pressure=23.6)
+        drive(core,offset=34.,lap_offset=5,pressure=23.6,wear_rate=.065)
+        p=core.practice_cycle.plan
+        variant=tuple(map(traffic,core.collector.laps[-3:]))
+        measured=evaluate_practice_probe(replace(p,baseline=near,hypothesis=h,probe=probe),variant)
+        self.assertIsNotNone(measured)
+        self.assertEqual(measured[0],"inconclusive")
+        self.assertIn("Верни исходное значение",measured[1])
+
+    def test_baseline_counts_only_after_confirmed_garage(self):
+        from live_setup_evaluation import PracticeCycleTracker
+        from setup_traffic import TRAFFIC_EXCLUSIONS
+        core=self.started()
+        original=core.practice_cycle.plan.baseline
+        near=tuple(replace(l,exclusions=(next(iter(TRAFFIC_EXCLUSIONS)),)) for l in original)
+        tracker=PracticeCycleTracker()
+        tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,1.)
+        p=tracker.plan
+        self.assertEqual(p.stage,"baseline")
+        # No garage confirmation: subsequent laps do not count as the
+        # requested controlled sortie, even though a new hypothesis may open.
+        last=replace(near[-1],start_sequence=p.opening_sequence,end_sequence=p.opening_sequence+1,lap=near[-1].lap+1)
+        tracker.completed_lap((last,),(),OWNER,core.context,2.)
+        self.assertEqual(tracker.plan.completed,0)
+        tracker.observe_garage(3.,last.end_sequence,True,p.key[0],original[0].conditions.setup_values,
+                               original[0].conditions.auxiliary_setup)
+        self.assertEqual(tracker.plan.garage_sequence,last.end_sequence)
+        later=replace(last,start_sequence=last.end_sequence,end_sequence=last.end_sequence+1,lap=last.lap+1)
+        tracker.completed_lap((later,),(),OWNER,core.context,4.)
+        self.assertEqual(tracker.plan.completed,1)
+
     def test_rewind_revokes_plan(self):
         core=self.started()
         core.rewind((*OWNER[:3],OWNER[3]+1),core.last_game-1)
+        self.assertIsNone(core.practice_cycle.plan)
+
+    def test_baseline_invitation_radio_changes_after_garage(self):
+        from live_setup_evaluation import PracticeCycleTracker
+        from setup_traffic import TRAFFIC_EXCLUSIONS
+        core=self.started()
+        original=core.practice_cycle.plan
+        track=snapshot(core)
+        parked=snapshot(core,True)
+        near=tuple(replace(l,exclusions=(next(iter(TRAFFIC_EXCLUSIONS)),)) for l in original.baseline)
+        tracker=PracticeCycleTracker()
+        tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,core.last_at)
+        core.practice_cycle=tracker
+        now=core.last_at
+        before=directed_practice(core.state(),track,None,OWNER[0],now).ai_advice
+        self.assertIn("вернись в боксы",before.text)
+        self.assertIn("Сетап не меняй",before.text)
+        tracker.observe_garage(now,original.opening_sequence+1,True,original.key[0],
+            original.baseline[0].conditions.setup_values,original.baseline[0].conditions.auxiliary_setup)
+        after=directed_practice(core.state(),parked,None,OWNER[0],now).ai_advice
+        self.assertIn("Следующий выезд",after.text)
+        self.assertIn("Три зачётных круга",after.text)
+        self.assertNotEqual(before.key,after.key)
+
+    def test_gap_retains_unexecuted_box_invitation_not_confirmed_edit(self):
+        core=self.started()
+        original=core.practice_cycle.plan
+        core.resume_gap()
+        self.assertIs(core.practice_cycle.plan,original)
+        self.assertIsNone(core.advice)
+        self.assertIsNone(core.practice_cycle.plan.garage_sequence)
+        self.assertFalse(core.practice_cycle.plan.confirmed)
+        core.practice_cycle.plan=replace(original,garage_at=original.opened_at+20)
+        waiting=core.practice_cycle.plan
+        core.resume_gap()
+        self.assertIs(core.practice_cycle.plan,waiting)
+        # A gap after an actual alteration is not proof of an uninterrupted
+        # trial and must not revive its pending evidence.
+        core.practice_cycle.plan=replace(original,stage="trial",garage_sequence=123,confirmed=True)
+        core.resume_gap()
         self.assertIsNone(core.practice_cycle.plan)
 
     def test_garage_arrival_grants_one_bounded_adjustment_window(self):

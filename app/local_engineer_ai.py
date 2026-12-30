@@ -331,6 +331,8 @@ PRACTICE_SYSTEM=(
     "Choose the most useful next controlled experiment. A qualified directional question permits "
     "only its given direction; an experimental sensitivity question has no proven direction. "
     "Choose one allowed adjacent direction to test the mechanism, not a prediction of improvement. "
+    "A measured_traffic wear question permits an exploratory reversible tyre pressure step only. "
+    "Actual wear and stable pace justify a sensitivity test, not a claim of a defect or an improvement. "
     "Prefer a probe if repeated independent evidence and a legal direction exist and the control "
     "metric is useful; do not mistake normal tyre loading, traffic or driver input for a defect. "
     "If another explanation needs a new comparable series, choose baseline; if no useful experiment "
@@ -370,6 +372,17 @@ def _validate_questions(questions):
         alternatives=h.get("alternatives",())
         directions=h.get("directions",())
         actions=h.get("actions",())
+        # Only the independently qualified exploratory pressure path may
+        # use whole-lap resource measurements in known traffic. Never allow
+        # this exception for directional or other physical parameters.
+        exploratory=(h.get("scope")=="exploratory_wear_traffic"
+            and h["status"]=="experimental" and h["parameter"] in
+                ("front_left_pressure","front_right_pressure","rear_left_pressure","rear_right_pressure")
+            and h["primary_metric"]=="wear_delta_pp_per_lap" and h["guard_metric"]=="lap_pace_and_other_wheel_wear"
+            and h.get("signal")=="repeated_wear_rate_"+h["parameter"].removesuffix("_pressure")
+            and all(e.get("traffic")=="measured_traffic" and
+                    type(e.get("near_fraction")) in (float,int) and 0<=e["near_fraction"]<=1 for e in evidence)
+            and any(e["near_fraction"]>0 for e in evidence))
         if (len(evidence)!=3 or len({e["lap"] for e in evidence})!=3
                 or tuple(e["id"] for e in evidence)!=tuple(f"{ident}E{j}" for j in range(3))
                 or not 1<=len(alternatives)<=3
@@ -380,7 +393,7 @@ def _validate_questions(questions):
                 or ("probe" in actions)!=bool(directions)
                 or (h["status"]=="needs_controlled_baseline" and directions)
                 or (h["status"]=="directional" and any(d!=h.get("qualified_direction") for d in directions))
-                or ("probe" in actions and any(e.get("traffic")!="clear" for e in evidence))
+                or ("probe" in actions and not exploratory and any(e.get("traffic")!="clear" for e in evidence))
                 or any(not isinstance(e.get("metrics"),dict) or not e["metrics"] or any(
                     type(v) not in (int,float) or not math.isfinite(v) for v in e["metrics"].values())
                     for e in evidence)):
@@ -474,12 +487,15 @@ def practice_question_context(review):
     """Fixed bounded payload built only from the three retained measured laps.
     No packet bytes, filename, owner ID, configuration hash or raw sequences."""
     from setup_corner_phases import locate_laps
-    from setup_diagnostics import PRACTICE_WHEELS
+    from setup_diagnostics import PRACTICE_WHEELS,exploratory_wear_baseline
+    from setup_traffic import NEAR
     first=review.baseline[0]
     hypotheses=[]
     for i,option in enumerate(review.options):
         h=option.hypothesis; ident=f"P{i}"
         evidence=[]
+        exploratory=(h.primary_metric=="wear_delta_pp_per_lap" and h.parameter.endswith("_pressure")
+            and h.status=="experimental" and exploratory_wear_baseline(review.baseline))
         for j,lap in enumerate(review.baseline):
             row=dict(id=f"{ident}E{j}",lap=lap.lap)
             if h.primary_metric=="wear_delta_pp_per_lap":
@@ -488,6 +504,9 @@ def practice_question_context(review):
                     raise ValueError("Wear evidence is not pinned to lap")
                 row.update(metrics={"affected_wheel_wear_pp":_rounded(a),"other_on_axle_wear_pp":_rounded(b)},
                            traffic="clear" if lap.eligible else "lap_not_clean")
+                if exploratory:
+                    bins=dict(lap.traffic_bins)
+                    row.update(traffic="measured_traffic",near_fraction=round(sum(v==NEAR for v in bins.values())/len(bins),3))
             else:
                 o=h.observations[j]
                 if o.lap!=lap.lap:
@@ -510,6 +529,8 @@ def practice_question_context(review):
                directions=tuple(p.candidate.direction for p in option.probes),
                actions=option.actions,evidence=tuple(evidence),region_m=h.region_m,
                phase=h.phase,sector=h.sector)
+        if exploratory:
+            e["scope"]="exploratory_wear_traffic"
         if h.region_m:
             loc=locate_laps(review.context,first.conditions.track_length_m,h.region_m,
                             h.phase,h.sector,review.baseline)

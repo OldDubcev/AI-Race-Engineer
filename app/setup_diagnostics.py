@@ -899,7 +899,7 @@ def _braking_guard(a,b):
     return None
 
 
-def compare_parameter(baseline,variant,parameter,region=()):
+def compare_parameter(baseline,variant,parameter,region=(),*,regional_controls=False):
     """One-factor A/B on parameter-relevant, measured metric and guard.
     Select the baseline opportunity before inspecting variant outcome.
     Lower score is favourable; require effect larger than observed spreads.
@@ -908,8 +908,8 @@ def compare_parameter(baseline,variant,parameter,region=()):
         return None
     from setup_ab_experiment import _trial
     a0,b0=baseline[0],variant[0]
-    if (a0.source!=b0.source or not _trial(baseline,source=a0.source,local_traffic=True)
-            or not _trial(variant,source=b0.source,local_traffic=True)
+    if (a0.source!=b0.source or not _trial(baseline,source=a0.source,local_traffic=True,regional_controls=regional_controls)
+            or not _trial(variant,source=b0.source,local_traffic=True,regional_controls=regional_controls)
             or (a0.profile_id,a0.recording_id,a0.session_uid,a0.player_index,a0.context,a0.weather,a0.compound,
                 a0.conditions.team_id,a0.conditions.environment[2:],a0.conditions.auxiliary_setup)!=
                (b0.profile_id,b0.recording_id,b0.session_uid,b0.player_index,b0.context,b0.weather,b0.compound,
@@ -968,7 +968,18 @@ def compare_parameter(baseline,variant,parameter,region=()):
 
 # Practice Block A — experimental questions, independent of edit/A-B authority.
 PRACTICE_WHEELS=("rear_left","rear_right","front_left","front_right")
-PRACTICE_MIN_WEAR_DELTA=.30  # pp/lap, screening threshold, not a target or physical defect
+PRACTICE_MIN_WEAR_DELTA=.30  # pp/lap median screening threshold, not a target or physical defect
+PRACTICE_MIN_WEAR_REPEAT=.10  # all laps agree above a small screening floor
+
+def repeated_wear_difference(rates,i,j):
+    # Distinguish a persistent imbalance from a single outlier without
+    # requiring every lap to exceed the median screening threshold.
+    # Values are QA heuristics, not sensor accuracy or a target wear rate.
+    diffs=tuple(r[i]-r[j] for r in rates)
+    if len(diffs)!=3 or min(diffs)<PRACTICE_MIN_WEAR_REPEAT:
+        return None
+    value=median(diffs)
+    return value if value>=PRACTICE_MIN_WEAR_DELTA else None
 PRACTICE_MAX_FUEL_SPREAD=6.
 PRACTICE_MAX_TEMPERATURE_SPREAD=3.
 
@@ -1047,7 +1058,7 @@ def _practice_resource_complete(lap):
                     and abs(y-x-d)<.001 for x,y,d in zip(a.wear_wheels,b.wear_wheels,r.wear_delta_pp)))
 
 
-def diagnostic_baseline(laps):
+def diagnostic_baseline(laps,*,regional=False):
     """Three consecutive measured laps on the same tyres/set of controls.
 
     Accept measured natural wear even when it exceeds the tight A/B
@@ -1058,7 +1069,7 @@ def diagnostic_baseline(laps):
     if len(laps)!=3 or len({l.profile_id for l in laps})!=1:
         return ()
     if laps[0].source not in ("LIVE_RAW","REPLAY") or not _trial(
-            laps,source=laps[0].source,local_traffic=True):
+            laps,source=laps[0].source,local_traffic=True,regional_controls=regional):
         return ()
     if not all(_practice_resource_complete(l) for l in laps):
         return ()
@@ -1133,6 +1144,34 @@ def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), r
                l.resources.end.status_sequence,l.resources.end.damage_sequence) for l in laps) if wear else ())
 
 
+def exploratory_wear_baseline(laps):
+    """Measured resource trend, not proof of comparable lap pace or a defect.
+
+    A reversible pressure sensitivity test can be attempted in normal
+    practice traffic. Require actual spatial traffic measurements, not a
+    synthetic exclusion flag or missing roster. A/B confirmation has its
+    own considerably stricter conditions.
+    """
+    from setup_traffic import NEAR, CLEAR
+    if not diagnostic_baseline(laps,regional=True):
+        return False
+    times=[l.lap_time_ms for l in laps]
+    if max(times)-min(times)>.02*median(times):
+        return False
+    if not any("traffic_near" in l.exclusions for l in laps):
+        return False
+    for l in laps:
+        bins=dict(l.traffic_bins)
+        length=l.track_length_m or l.conditions.track_length_m
+        expected=math.ceil(length/50)
+        if (not l.game_completed or l.game_valid is not True or
+                l.coverage<.95 or len(bins)<.95*expected or
+                any(v not in (NEAR,CLEAR) for v in bins.values()) or
+                ("traffic_near" in l.exclusions and NEAR not in bins.values())):
+            return False
+    return True
+
+
 def practice_hypotheses(laps):
     """Independent question set for the practice controller (Block B).
 
@@ -1142,13 +1181,13 @@ def practice_hypotheses(laps):
     Strong, independently qualified trials retain their direction; weaker
     questions deliberately have none until a bounded trial is planned.
     """
-    laps=diagnostic_baseline(laps)
+    laps=diagnostic_baseline(laps,regional=True)
     if not laps:
         return ()
     result={}
     # Preserve the old strict directional gate, including its wear spread.
     strict=matched_run(laps,local_traffic=True,live_observation=laps[0].source=="LIVE_RAW")
-    if strict:
+    if strict and diagnostic_baseline(laps):
         for t in engineering_trials(strict):
             result.setdefault(t.parameter,_practice_question(t.parameter,"directional",t.rationale,laps,
                 signal=t.code,rows=t.observations,region=t.region_m,direction=t.direction))
@@ -1157,11 +1196,12 @@ def practice_hypotheses(laps):
             result[p]=_practice_question(p,"experimental",
                 meaning+" Сравнить один параметр, остальное сохранить.",
                 laps,signal=code,rows=rows,region=(index*50,(index+1)*50))
+    exploratory=exploratory_wear_baseline(laps)
     rates=tuple(l.resources.wear_delta_pp for l in laps)
     for i,w in enumerate(PRACTICE_WHEELS):
         j=i^1
-        if all(r[i]-r[j]>=PRACTICE_MIN_WEAR_DELTA for r in rates):
-            diff=median(r[i]-r[j] for r in rates)
+        diff=repeated_wear_difference(rates,i,j)
+        if diff is not None:
             # A clean stable series already constitutes a baseline for a
             # sensitivity test, not evidence that pressure/camber is wrong.
             times=[l.lap_time_ms for l in laps]
@@ -1169,12 +1209,19 @@ def practice_hypotheses(laps):
             rationale=(f"На трёх кругах износ этой стороны оси выше на {diff:.2f} п.п. за круг (медиана). "
                 "Это может быть нормальной нагрузкой поворотов. "
                 + ("Есть исходная серия для сравнения одного изменения."
-                   if controlled else "Сначала нужна контрольная серия: тот же состав, стартовый возраст шин, топливо и стабильный темп."))
+                   if controlled else
+                   "Темп стабилен, износ измерен; трафик не исключён. Допустим обратимый пробный шаг давления, без вывода об улучшении."
+                   if exploratory else "Сначала нужна контрольная серия: тот же состав, стартовый возраст шин, топливо и стабильный темп."))
             evidence=tuple((l.lap,r[i],r[j]) for l,r in zip(laps,rates))
             # No instant 'change pressure' from accumulated wear or traffic.
             # These are candidate sensitivities with explicit alternative
             # explanations, not two simultaneous changes.
             for p in (w+"_pressure",w.split("_")[0]+"_camber"):
-                result.setdefault(p,_practice_question(p,"experimental" if controlled else "needs_controlled_baseline",rationale,laps,signal="repeated_wear_rate_"+w,wear=evidence))
+                admitted=controlled or (exploratory and p.endswith("_pressure"))
+                explanation=(rationale if admitted or not exploratory else
+                    f"На трёх кругах износ этой стороны оси выше на {diff:.2f} п.п. за круг. "
+                    "Это может быть нормальной нагрузкой поворотов. Для проверки развала нужны сопоставимые замеры.")
+                result.setdefault(p,_practice_question(p,"experimental" if admitted else "needs_controlled_baseline",
+                    explanation,laps,signal="repeated_wear_rate_"+w,wear=evidence))
     order={"directional":0,"experimental":1,"needs_controlled_baseline":2}
     return tuple(sorted(result.values(),key=lambda h:(order[h.status],h.parameter)))

@@ -134,7 +134,11 @@ class BehaviorTrace:
                         ("practice_experiment" in r["evidence"] and "box" in r["evidence"]
                          and "вернись в боксы" in r["text"].lower()) for r in rows),
                     "fuel_warning_messages": sum(r["code"] in ("FUEL_DEFICIT", "PRACTICE_FUEL_BOX") or "fuel_box" in r["evidence"] for r in rows),
-                    "planned_stint_returns": sum("practice_stint_box" in r["evidence"] for r in rows)}
+                    "planned_stint_returns": sum("practice_stint_box" in r["evidence"] for r in rows),
+                    "control_baseline_returns": sum("practice_experiment" in r["evidence"] and "baseline" in r["evidence"]
+                        and "вернись в боксы" in r["text"].lower() for r in rows),
+                    "numeric_experiment_messages": sum("practice_experiment" in r["evidence"]
+                        and "было " in r["text"].lower() and "попробуй " in r["text"].lower() for r in rows)}
         return {"source_journal": stats(original), "replayed_journal": stats(messages),
                 "game_forward_boundary_attempts": sum(r["consecutive_forward"] for r in self.raw_boundaries),
                 "plan_box_transitions": sum(r["stage"] == "box" for r in transitions),

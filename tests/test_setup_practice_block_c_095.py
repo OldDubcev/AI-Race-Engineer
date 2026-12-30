@@ -62,6 +62,29 @@ class PracticeBlockC(unittest.TestCase):
         self.assertIn("lead:P1E1",p.review_evidence)
         self.assertNotEqual(p.probe.before,p.probe.after)
 
+    def test_exploratory_pressure_traffic_is_bounded_by_model_contract(self):
+        from setup_diagnostics import practice_hypotheses
+        from setup_traffic import NEAR
+        from local_engineer_ai import practice_question_context
+        core,_=review_fixture()
+        review=core.practice_cycle.pending
+        near=tuple(replace(l,exclusions=("traffic_near","controls_unknown"),
+            traffic_bins=tuple((i,NEAR) for i,_ in l.traffic_bins),
+            game_completed=True,game_valid=True) for l in review.baseline)
+        tracker=PracticeCycleTracker()
+        self.assertTrue(tracker._start_review(near,practice_hypotheses(near),review.owner,review.context,core.last_at,"balance"))
+        q=practice_question_context(tracker.pending)["practice_hypotheses"]
+        self.assertEqual(q[0]["scope"],"exploratory_wear_traffic")
+        row=parse_practice(answer(),q)
+        self.assertEqual(row.parameter,"front_left_pressure")
+        self.assertEqual(row.status,"sensitivity_trial")
+        self.assertTrue(tracker.resolve_review(tracker.pending,row,core.last_at))
+        self.assertEqual(tracker.plan.stage,"box")
+        for corrupt in (dict(q[0],scope=None),dict(q[0],parameter="rear_wing"),
+                        dict(q[0],status="directional",qualified_direction="decrease")):
+            with self.assertRaises(ValueError):
+                practice_schema((corrupt,*q[1:]))
+
     def test_rejects_cross_hypothesis_unavailable_direction_invented_target_and_evidence(self):
         _,d=review_fixture()
         q=d.context["practice_hypotheses"]

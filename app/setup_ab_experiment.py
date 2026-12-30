@@ -79,10 +79,11 @@ def _mad(values):
     return median(abs(v-center) for v in values)
 
 
-def _measured(lap, *, source="REPLAY", local_traffic=False):
+def _measured(lap, *, source="REPLAY", local_traffic=False, regional_controls=False):
     from setup_traffic import TRAFFIC_EXCLUSIONS
     c=lap.conditions
-    usable=lap.eligible or (local_traffic and set(lap.exclusions)<=TRAFFIC_EXCLUSIONS)
+    allowed=TRAFFIC_EXCLUSIONS | ({"controls_unknown"} if regional_controls else set())
+    usable=lap.eligible or (local_traffic and set(lap.exclusions)<=allowed)
     if (lap.source!=source or not usable or c is None or lap.context is None or len(lap.context)!=13
             or any(lap.context[i] is None for i in (0,1,2,3,4,5,9,10,11,12))
             or lap.context[9] not in (1,2,3,4) or lap.context[11:]!=(0,0)
@@ -112,13 +113,13 @@ def _measured(lap, *, source="REPLAY", local_traffic=False):
         return False
 
 
-def _trial(laps, *, source="REPLAY", local_traffic=False):
+def _trial(laps, *, source="REPLAY", local_traffic=False, regional_controls=False):
     first=laps[0]
     def key(l):
         c=l.conditions
         return (l.recording_id,l.session_uid,l.player_index,l.setup_id,l.context,
                 l.weather,l.compound,c.team_id,c.environment[2:],c.track_length_m,c.auxiliary_setup)
-    return (all(_measured(l,source=source,local_traffic=local_traffic) for l in laps)
+    return (all(_measured(l,source=source,local_traffic=local_traffic,regional_controls=regional_controls) for l in laps)
             and all(key(l)==key(first) for l in laps)
             and all(a.end_sequence==b.start_sequence and a.lap+1==b.lap
                     for a,b in zip(laps,laps[1:]))

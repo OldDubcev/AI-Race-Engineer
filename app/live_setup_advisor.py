@@ -140,6 +140,11 @@ class LiveSetupAdvice:
             return ("qualifying_briefing",self.proof)
         if self.code.startswith("practice_stint:"):
             return self.owner[:3],self.code
+        # A rewind can reconstruct the lap and change the rolling ordinal.
+        # The pilot already heard the exact same factual local pace message.
+        # Keep a genuinely changed number/location/text deliverable.
+        if self.kind=="observation" and self.code.startswith("progress:") and self.code.endswith(":local_pace"):
+            return self.owner[:3],self.setup_id,"progress:local_pace",self.region_m,self.text
         topic=self.code
         region=self.region_m
         driving=driver_topic(topic)
@@ -365,8 +370,22 @@ class LiveSetupCore:
         self.stint.invalidate()
         evaluation,calibrations=self.evaluation,self.calibrations
         prior_practice_cycle=self.practice_cycle
-        self._resume(self.collector.laps)
+        proposed=prior_practice_cycle.plan
+        retained=self.collector.laps
+        self._resume(retained)
         self.practice_cycle.retain_results(prior_practice_cycle)
+        # Returning to the garage from the game menu can advance the clock
+        # without streaming an inlap. Discard the unmeasured lap and queued
+        # speech, but retain the pinned unconfirmed invitation/control
+        # sortie if its entire factual baseline is still present. No edited
+        # value/result survives the gap; preserve the original deadline. The LIVE gate must revalidate fresh owner, setup, context,
+        # temperatures and stationary garage status before a numeric action.
+        refs={(l.lap,l.start_sequence,l.end_sequence) for l in retained}
+        if (proposed is not None and proposed.owner==self.owner
+                and (proposed.stage=="baseline" or proposed.stage=="box" and proposed.garage_sequence is None)
+                and not proposed.confirmed and proposed.key[0]==self.setup_id
+                and all(ref in refs for ref in proposed.source_ranges)):
+            self.practice_cycle.plan=proposed
         self.evaluation,self.calibrations=evaluation,calibrations
 
     def ingest(self,packet,now,owner,*,confirmed_setup_change=False):
