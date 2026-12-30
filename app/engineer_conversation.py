@@ -300,7 +300,10 @@ class EngineerConversation:
     def setup_check(self, advice, *, now, validator):
         """Proactive, bounded non-numerical LIVE practice observation."""
         profile,uid,player,generation=advice.owner
-        action=(advice.kind in ("test","result") or advice.code=="practice_briefing"
+        briefing=advice.code=="qualifying_briefing" and "qualifying_briefing" in advice.evidence
+        from weekend_engineering import QUALIFYING,SPRINT_QUALIFYING
+        stages={1,2,3,4}|(QUALIFYING|SPRINT_QUALIFYING if briefing else set())
+        action=(advice.kind in ("test","result") or advice.code in ("practice_briefing","qualifying_briefing")
                 or advice.code.startswith("driver_check:") or ":garage:" in advice.code)
         supplemental=not action and any(x in advice.evidence for x in ("local_ai_selection","local_ai_analysis"))
         category=(("SETUP_GARAGE" if ":garage:" in advice.code else "SETUP_ACTION") if action
@@ -308,7 +311,8 @@ class EngineerConversation:
         cooldown=15 if action else 45
         if (self._owner!=(profile,f"{uid}:{player}")
                 or self._generation!=f"{uid}:{player}:{generation}"
-                or self._previous.get("session_type_id") not in (1,2,3,4)
+                or self._previous.get("session_type_id") not in stages
+                or briefing and (self._previous.get("driver_status")!=0 or not 0<=self._previous.get("speed",-1)<=2)
                 or self._previous.get("result_status") in (3,4,5,6,7)
                 or not callable(validator) or not 1<=len(advice.text)<=400
                 or now-self._last_spoke<8 or now-self._last.get(category,-math.inf)<cooldown

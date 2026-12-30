@@ -67,6 +67,8 @@ class LiveSetupAdvice:
     @property
     def key(self):
         # One proactive call per configuration/symptom in this live generation.
+        if self.code=="qualifying_briefing" and self.proof:
+            return ("qualifying_briefing",self.proof)
         topic=self.code
         region=self.region_m
         if self.code.startswith("tyre_wear_"):
@@ -1380,6 +1382,7 @@ class LiveSetupWorker:
         self._epoch=0
         self._owner=None
         self._latest=None
+        self._weekend_snapshot=None
         self._decision=None
         self._practice_committed=self._practice_fallback=0
         self.error=None
@@ -1391,6 +1394,10 @@ class LiveSetupWorker:
             return
         with self._lock:
             if owner!=self._owner:
+                previous=self._owner or (self._weekend_snapshot.owner if self._weekend_snapshot else None)
+                if (owner is not None and previous is not None and
+                        (owner[0]!=previous[0] or owner[2]!=previous[2] or owner[1]==previous[1])):
+                    self._weekend_snapshot=None
                 self._owner=owner
                 self._epoch+=1
                 self._latest=None
@@ -1411,9 +1418,15 @@ class LiveSetupWorker:
                     self._epoch+=1
                     self._latest=None
                     self._decision=None
+                    self._weekend_snapshot=None
                     self.error="Перегрузка анализа; сбор начат заново."
                     if self.ai is not None:
                         self.ai.prepare(None)
+
+    def weekend_snapshot(self):
+        # Immutable compact projection; no raw samples or mutable collector.
+        with self._lock:
+            return self._weekend_snapshot
 
     def latest(self,now,owner):
         with self._lock:
@@ -1616,6 +1629,8 @@ class LiveSetupWorker:
                     self._practice_committed+=int(applied)
                     self._practice_fallback+=int(fallback)
                     self._latest=state
+                    from setup_qualifying_briefing import snapshot_memory
+                    self._weekend_snapshot=snapshot_memory(core) if state is not None else None
 
     def close(self):
         self._stop.set()
@@ -1624,6 +1639,7 @@ class LiveSetupWorker:
             self._latest=None
             self._decision=None
             self._owner=None
+            self._weekend_snapshot=None
         self._thread.join(timeout=1.5)
         if self.ai is not None:
             self.ai.close()
@@ -1636,7 +1652,14 @@ def practice_radio_context(state,facts,now):
     if {(f.profile_key,f.session_key) for f in facts}!={(profile,f"{uid}:{player}:{generation}")}:
         return False
     v={f.channel:f.value for f in facts}
-    if v.get("session_type_id") not in PRACTICE or v.get("safety_car")!=0:
+    if state.advice.code=="qualifying_briefing":
+        from weekend_engineering import QUALIFYING,SPRINT_QUALIFYING
+        if (v.get("session_type_id") not in PRACTICE|QUALIFYING|SPRINT_QUALIFYING
+                or not 0<=v.get("speed",-1)<=2 or v.get("driver_status")!=0):
+            return False
+    elif v.get("session_type_id") not in PRACTICE:
+        return False
+    if v.get("safety_car")!=0:
         return False
     controls={"speed","driver_status","steer","brake","throttle"}
     if any(not 0<=now-f.observed_at<=.35 for f in facts if f.channel in controls):

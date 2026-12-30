@@ -468,7 +468,7 @@ class LiveScreens090:
         # transcript, but choose actions ahead of unspoken generic pace.
         choices=sorted(choices,key=lambda a: (0 if ":garage:" in a.code else
                      1 if a.kind in ("result","test") else
-                     2 if a.code=="practice_briefing" or a.code.startswith("driver_check:") else 3))
+                     2 if a.code in ("practice_briefing","qualifying_briefing") or a.code.startswith("driver_check:") else 3))
         advice=next(iter(choices),None)
         if advice is None:
             return state

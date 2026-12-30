@@ -10,6 +10,7 @@ import tkinter as tk
 import sys
 import unittest
 import socket
+import gc
 import time
 from unittest.mock import patch
 
@@ -33,10 +34,22 @@ class G1IntegratedWindowsTests(unittest.TestCase):
             self.root.withdraw()
         except tk.TclError:
             self.skipTest("Desktop display unavailable")
-        self.addCleanup(self.root.destroy)
+        self.host=None
+        self.addCleanup(self._close_on_ui_thread)
         self.host=G1IntegratedHost090(
             self.root,store=self.store,identity=self.a)
-        self.addCleanup(self.host.close)
+
+    def _close_on_ui_thread(self):
+        # Flush queued ttk events and collect Tk callback/widget cycles here,
+        # before a subsequent background UDP/analysis worker can trigger GC.
+        try:
+            if self.host is not None:
+                self.host.close()
+            self.root.update_idletasks()
+        finally:
+            self.root.destroy()
+            self.host=self.root=None
+            gc.collect()
 
     def test_real_toolbar_profile_switch_updates_context_and_registry(self):
         self.assertIsNotNone(self.host.shell.profile_button)

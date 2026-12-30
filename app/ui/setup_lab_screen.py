@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 import time
+import sqlite3
 import tkinter as tk
 from tkinter import ttk
 
@@ -19,8 +20,8 @@ from setup_ab_experiment import recompute_owned
 from setup_experiment_store import ExperimentRepository
 from setup_recommendation_gate import (candidate_from_stint, GarageConfirmation, prepare, still_valid)
 from setup_intelligence import analyze_recording, compare_stints, diagnosis_text, result_text, observation_text
-from setup_qualifying_briefing import build_briefing
-from weekend_engineering import from_live_weekend
+from setup_qualifying_briefing import (build_briefing,archive_source,target_stage,practice_stages,layout_matches)
+from weekend_engineering import from_live_weekend,decode_weekend,decode_player_team,weekend_key
 from setup_lab_model import (SetupLabModel, GROUPS, PARAMETERS, comparison_options,
                              format_value, format_session_time, changes, stage_labels, practice_display)
 from ui.design_system import PALETTE
@@ -94,6 +95,65 @@ def archive_intelligence(record, guard, cancelled):
     return result,before
 
 
+def scan_weekend_archives(records,guard,cancelled,key,layout,player,stages):
+    """Bounded, background-only, authorized archive restoration.
+    Probe early Session/Participants packets before any full clean scan.
+    Never use names/filenames/nominal date as proof of a common weekend.
+    """
+    found=[]
+    for record in records[:24]:
+        if cancelled.is_set():
+            break
+        sid,pid,path,uid,fmt,index=record
+        if pid!=key[0] or fmt!=2026 or player!=index:
+            continue
+        def authorize(owner,candidate):
+            return not cancelled.is_set() and guard(owner,candidate) is True
+        try:
+            before=_stamp(path)
+            if not authorize(pid,path):
+                continue
+            with ReplayPacketCursor090(path,profile_id=pid,authorize=authorize) as cursor:
+                ctx=None;team=None
+                for _ in range(16):
+                    batch=cursor.next_batch()
+                    if not batch:
+                        break
+                    for row in batch:
+                        b=row.packet
+                        if b[7:15].hex()!=uid or b[27]!=index:
+                            continue
+                        if b[6]==1:
+                            ctx=decode_weekend(b)
+                        elif b[6]==4:
+                            team=decode_player_team(b)
+                        if ctx is not None and team is not None:
+                            break
+                    if ctx is not None and team is not None:
+                        break
+                if (ctx is None or ctx.get("session_type") not in stages or
+                        ctx.get("network_game")!=0 or ctx.get("spectating")!=0
+                        or weekend_key(pid,ctx,team)!=key
+                        or ctx["session_type"] in {x[1].stage for x in found}):
+                    continue
+                actual_layout=(ctx.get("track_length_m"),ctx.get("sector_starts_m"))
+                if not layout_matches(layout,actual_layout):
+                    continue
+                clean,_=load_clean_index_cached_090(path,profile_id=pid,authorize=authorize,cursor=cursor)
+                laps=read_run_evidence(cursor,clean,recording_id=sid,session_uid=uid,player_index=index)
+                source=archive_source(laps,key=key,layout=actual_layout,owner=(pid,uid,index,0),
+                                    stage=ctx["session_type"],link=ctx["session_link"])
+            if not cancelled.is_set() and authorize(pid,path) and _stamp(path)==before and source.laps:
+                found.append((record,source,before))
+                # Restore the most recently registered verified recording
+                # per missing stage, never pick the fastest attempt.
+                if set(stages)<={x[1].stage for x in found}:
+                    break
+        except (OSError,ValueError,TypeError,RuntimeError,sqlite3.Error,ReplayTimelineError090):
+            continue
+    return tuple(found)
+
+
 class SetupLabHost:
     def __init__(self,shell,store,*,is_recording_active,live_provider=None,send_setup=None):
         self.shell,self.store=shell,store
@@ -115,6 +175,13 @@ class SetupLabHost:
         self.loaded={}
         self.profile=None
         self.message=""
+        self.briefing_future=None
+        self.briefing_cancel=None
+        self.briefing_scope=None
+        self.briefing_catalog=None
+        self.briefing_records=()
+        self.briefing_next=0.
+        self.briefing_source=None
         shell.add_section(Section090("setup_lab","SETUP LAB","setup_lab",self.mount),position=2)
 
     def mount(self,parent):
@@ -126,6 +193,7 @@ class SetupLabHost:
 
     def reset(self):
         self.invalidate_setup()
+        self._reset_auto_briefing()
         if self.cancelled:
             self.cancelled.set()
         self.model.reset()
@@ -160,10 +228,95 @@ class SetupLabHost:
             self.profile=profile_id
         self.model.update(snapshot,profile_id=profile_id,source=source,
                           now=time.monotonic(),simulation=simulation)
+        self._sync_auto_briefing(source,None if simulation else self.model.view)
 
     def offline(self):
         self.invalidate_setup()
         self.model.offline()
+        self._reset_auto_briefing()
+
+    def _reset_auto_briefing(self):
+        if getattr(self,"briefing_cancel",None) is not None:
+            self.briefing_cancel.set()
+        future=getattr(self,"briefing_future",None)
+        if future is not None:
+            future.cancel()
+        previous=getattr(self,"briefing_source",None)
+        publish=getattr(previous,"set_weekend_briefing_sources",None)
+        if callable(publish):
+            publish(None,())
+        self.briefing_scope=None
+        self.briefing_catalog=None
+        self.briefing_records=()
+        self.briefing_next=0.
+        self.briefing_source=None
+
+    def _sync_auto_briefing(self,source,view):
+        publish=getattr(source,"set_weekend_briefing_sources",None)
+        if not callable(publish):
+            return
+        target=target_stage(view)
+        if target is None:
+            if self.briefing_scope is not None:
+                self._reset_auto_briefing()
+            return
+        scope=(view.key,target,view.player_index)
+        if self.briefing_scope!=scope or self.briefing_source is not source:
+            self._reset_auto_briefing()
+            self.briefing_scope=scope;self.briefing_source=source
+        future=self.briefing_future
+        if future is not None and future.done():
+            self.briefing_future=None
+            try:
+                if self.briefing_cancel is not None and not self.briefing_cancel.is_set():
+                    latest={x[0][0]:x for x in self.briefing_records}
+                    latest.update((x[0][0],x) for x in future.result())
+                    self.briefing_records=tuple(latest.values())
+            except (OSError,ValueError,RuntimeError):
+                self.briefing_records=()
+        # Recheck ownership and file identity before exposing every result.
+        def verified(record,stamp):
+            try:
+                return self.guard(record[1],record[2]) and _stamp(record[2])==stamp
+            except (OSError,ValueError,RuntimeError):
+                return False
+        old=self.briefing_records
+        self.briefing_records=tuple(x for x in old if verified(x[0],x[2]))
+        if len(old)!=len(self.briefing_records):
+            self.briefing_catalog=None
+        mem=getattr(source,"weekend_memory",lambda:None)()
+        stage=view.context.get("session_type")
+        needed=set(practice_stages(view,target))-{stage}
+        if mem and mem.key==view.key and mem.owner[2]==view.player_index and layout_matches(
+                mem.layout,(view.context.get("track_length_m"),view.context.get("sector_starts_m"))):
+            needed-={l.stage for l in mem.laps if l.lap_time_ms}
+        needed-={x[1].stage for x in self.briefing_records}
+        now=time.monotonic()
+        if needed and self.briefing_future is None and self.future is None and now>=self.briefing_next:
+            self.briefing_next=now+10.
+            records=self.records()[:24]
+            # Retry only when registered inputs/required stages change.
+            def catalog_entry(record):
+                try:
+                    return (record[0],record[3],_stamp(record[2]))
+                except OSError:
+                    return (record[0],record[3],None)
+            catalog=(tuple(catalog_entry(r) for r in records),tuple(sorted(needed)))
+            if catalog!=self.briefing_catalog:
+                self.briefing_catalog=catalog
+                self.briefing_cancel=Event()
+                self.briefing_future=self.executor.submit(scan_weekend_archives,records,self.guard,
+                    self.briefing_cancel,view.key,(view.context.get("track_length_m"),
+                    view.context.get("sector_starts_m")),view.player_index,tuple(sorted(needed)))
+        publish(view.key,tuple(x[1] for x in self.briefing_records),self.briefing_future is not None)
+
+    def automatic_weekend_briefing(self):
+        live=self.live_provider() if callable(self.live_provider) else None
+        source=live[0] if live and not live[3] else None
+        read=getattr(source,"latest_weekend_briefing",None)
+        if callable(read):
+            return read().text
+        return "Брифинг доступен в последней практике или начале квалификации при подтверждённом LIVE-уик-энде."
 
     def records(self):
         active=self.store.active()
@@ -1173,7 +1326,10 @@ class SetupLabScreen(tk.Frame):
     def _build_briefing(self):
         card=tk.Frame(self.body,bg=SURFACE,padx=12,pady=10)
         card.pack(fill="x",pady=(4,12))
-        label(card,"Дополнительный брифинг по архиву",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        label(card,"Брифинг инженера",bg=SURFACE,bold=True,size=12).pack(fill="x")
+        self.auto_briefing_text=label(card,"",bg=SURFACE,wraplength=680)
+        self.auto_briefing_text.pack(fill="x",pady=(4,12))
+        label(card,"Дополнительное сравнение A/B",bg=SURFACE,bold=True,size=12).pack(fill="x")
         label(card,"Необязательный разбор сохранённых записей из «Истории». LIVE-рекомендации не требуют этого шага.",
               bg=SURFACE,color=MUTED,wraplength=640).pack(fill="x",pady=4)
         self.briefing_box=ttk.Combobox(card,state="readonly")
@@ -1266,12 +1422,15 @@ class SetupLabScreen(tk.Frame):
         self._render_schedule(v)
         if self.tab=="weekend":
             self._validate_briefing()
+            self.auto_briefing_text.configure(text=self.host.automatic_weekend_briefing())
         live_text=()
         if self.tab in ("current","weekend"):
             read=getattr(self.host,"live_setup_status",None)
             live=read() if callable(read) else None
             live_text=practice_display(live,context_stage=v.context.get("session_type") if v else None,
                                        simulation=m.simulation)
+            if self.tab=="weekend" and live is not None and live.briefing:
+                live_text=(*live_text[:2],live_text[2].replace(live.briefing,"").strip())
         sig=(self.tab,status,tuple(data.items()),m.counter,m.owner,live_text,
              status=="live" and time.monotonic()<m.highlight_until,
              v.stage if v else None,v.parc_status if v else None,

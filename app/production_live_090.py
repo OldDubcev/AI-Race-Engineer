@@ -338,6 +338,7 @@ class ProductionLive090:
         self.setup_worker=None
         self._closed=False
         self._menu_scope=None
+        self._briefing_archives=(None,(),False)
         self._started=False
 
     def start(self):
@@ -508,6 +509,66 @@ class ProductionLive090:
     def clear_setup_menu(self):
         self._menu_scope=None
 
+    def set_weekend_briefing_sources(self,key,sources,pending=False):
+        # Main UI poll publishes only bounded, verified archive projections.
+        # Voice reads this immutable tuple without SQLite access.
+        self._briefing_archives=(key,tuple(sources),bool(pending))
+
+    def weekend_memory(self):
+        read=getattr(self.setup_worker,"weekend_snapshot",None)
+        return read() if callable(read) else None
+
+    def latest_weekend_briefing(self,snapshot=None):
+        from setup_qualifying_briefing import automatic_briefing
+        if self._closed or self.receiver is None or self.error is not None:
+            return automatic_briefing(None)
+        view=from_live_weekend(snapshot if snapshot is not None else self.receiver.latest(),
+                              profile_id=self.context.identity.profile_id)
+        key,archives,pending=getattr(self,"_briefing_archives",(None,(),False))
+        return automatic_briefing(view,self.weekend_memory(),archives if view and key==view.key else (),
+                                  archive_pending=bool(view and key==view.key and pending))
+
+    def _briefing_status(self,state,snapshot,now):
+        from setup_qualifying_briefing import target_stage
+        from live_setup_advisor import LiveSetupStatus,LiveSetupAdvice
+        from weekend_engineering import PRACTICE
+        view=from_live_weekend(snapshot,profile_id=self.context.identity.profile_id)
+        target=target_stage(view)
+        if target is None:
+            return state
+        brief=self.latest_weekend_briefing(snapshot)
+        if brief.status=="unavailable":
+            return state
+        ctx=view.context;data=snapshot.data;ages=snapshot.data_ages or {}
+        stage=ctx["session_type"]
+        practice=stage in PRACTICE
+        if state is None and practice:
+            return None
+        owner=(view.profile_id,view.session_uid,view.player_index,view.generation)
+        if state is None:
+            state=LiveSetupStatus(owner,configuration_id(view.setup),data.get("lap"),0,"unknown",None,
+                                  now,None,session_link=ctx.get("session_link"))
+        state=replace(state,briefing=brief.text)
+        # Retire the old three-lap-only radio. Do not interrupt an active
+        # experiment/result or issue any setup change in qualification.
+        if state.advice and state.advice.code=="practice_briefing":
+            state=replace(state,advice=None,options=(),ai_advice=None)
+        if (not brief.radio or not all(type(ages.get(k)) in (int,float) and 0<=ages[k]<=.5
+                 for k in ("speed","driver_status","lap")) or data.get("driver_status")!=0
+                or not 0<=data.get("speed",-1)<=2):
+            return state
+        if practice:
+            if (not 0<ctx.get("time_left_s",0)<=180 or state.practice_plan is not None
+                    or state.advice and state.advice.kind in ("test","result") or state.selected_trial):
+                return state
+        elif not 0<=data.get("lap",999)<=1:
+            return state
+        # One report per actual qualification target (not per rolling lap).
+        advice=LiveSetupAdvice(owner,configuration_id(view.setup),data.get("lap",0),now,
+            "observation","qualifying_briefing",(),(),brief.radio,brief.evidence,
+            proof=(view.key,target))
+        return replace(state,advice=advice,options=(),ai_advice=None)
+
     def latest_setup_status(self, *, check_profile=True):
         """Fresh practice advice from the bounded side worker, not Replay.
         
@@ -528,7 +589,7 @@ class ProductionLive090:
         owner=practice_owner(snapshot,profile)
         state=self.setup_worker.latest(time.monotonic(),owner)
         if state is None:
-            return None
+            return self._briefing_status(None,snapshot,time.monotonic())
         ctx=snapshot.data["weekend"]
         if state.program is None or state.program.stage!=ctx["session_type"] or state.session_link!=ctx.get("session_link"):
             return None
@@ -556,8 +617,9 @@ class ProductionLive090:
                 state=replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
                     analysis_disposition="",selected_trial=None,briefing="",practice_plan=None,practice_review=None)
-                return _garage_debrief(state,snapshot,profile,time.monotonic(),received_at)
-        return directed_practice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
+                return self._briefing_status(_garage_debrief(state,snapshot,profile,time.monotonic(),received_at),snapshot,time.monotonic())
+        state=directed_practice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
+        return self._briefing_status(state,snapshot,time.monotonic())
 
     def latest_race_status(self):
         """Read-only measured fuel/ERS/lap status, using the same LIVE owner."""

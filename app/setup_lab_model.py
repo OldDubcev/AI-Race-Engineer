@@ -49,6 +49,8 @@ def practice_display(state, *, context_stage=None, simulation=False):
     if simulation:
         return ("Симуляция · LIVE-анализ сетапа выключен", "", "")
     if context_stage is not None and context_stage not in (1, 2, 3, 4):
+        if state is not None and getattr(state,"briefing",""):
+            return ("Инженер · подготовка к квалификации", "", state.briefing)
         return ("Инженер · аналитика сетапа только в практике",
                 "Радио текущей сессии — в LIVE ANALYTICS.", "")
     if state is None:

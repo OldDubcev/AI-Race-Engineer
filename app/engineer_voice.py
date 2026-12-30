@@ -416,7 +416,11 @@ class LocalRadioVoice:
         if not v:
             return False
         if entry.code=="SETUP_CHECK":
-            if (v.get("session_type_id") not in (1,2,3,4) or v.get("safety_car")!=0
+            briefing="qualifying_briefing" in entry.evidence
+            from weekend_engineering import QUALIFYING,SPRINT_QUALIFYING
+            stages={1,2,3,4}|(QUALIFYING|SPRINT_QUALIFYING if briefing else set())
+            if (v.get("session_type_id") not in stages or v.get("safety_car")!=0
+                    or briefing and (v.get("driver_status")!=0 or not 0<=v.get("speed",-1)<=2)
                     or v.get("result_status") in (3,4,5,6,7)):
                 return False
             if not active and not (0<=v.get("speed",-1)<=2 and v.get("driver_status")==0):

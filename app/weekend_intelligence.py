@@ -152,6 +152,7 @@ class WeekendLap:
     fuel_used_kg: float | None
     wear_delta_pp: tuple | None
     temperature: tuple | None
+    assists: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -180,6 +181,7 @@ class WeekendExperiment:
     game_seconds: float
     detail: str
     alternative: str = ""
+    origin: str = "live"
 
     @property
     def identity(self):
@@ -285,7 +287,8 @@ class WeekendMemory:
         note=WeekendLap(uid,context["session_type"],context["session_link"],lap.lap,
             lap.end_sequence,lap.setup_id,c.auxiliary_setup if c else None,lap.lap_time_ms,
             lap.eligible,lap.exclusions,lap.weather,lap.compound,lap.fuel_start_kg,lap.tyre_age_start,
-            r.fuel_used_kg if r else None,r.wear_delta_pp if r else None,c.temperature_range if c else None)
+            r.fuel_used_kg if r else None,r.wear_delta_pp if r else None,c.temperature_range if c else None,
+            c.environment[2:] if c else None)
         if not any((l.uid,l.session_link,l.source_end)==(uid,note.session_link,note.source_end) for l in self.laps):
             self.laps.append(note)
             del self.laps[:-240]
