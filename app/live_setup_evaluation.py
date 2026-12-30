@@ -780,13 +780,21 @@ class PracticeCycleTracker:
                     return
                 if len(window)==3 and diagnostic_baseline(window,regional=True):
                     fresh=p.garage_sequence is not None and window[0].start_sequence>=p.garage_sequence
-                    # A distinct, independently measured local question can
-                    # supersede a *pending baseline request*, not an active
-                    # garage/trial instruction. Traffic outside that region
-                    # must not block it. The three source laps remain pinned.
+                    # An independently qualified new question can supersede
+                    # a pending baseline request, not an active garage/trial
+                    # instruction. A rolling window with a new actual lap may
+                    # promote the same previously unqualified question before
+                    # the driver has begun the controlled sortie. Do not count
+                    # those overlapping laps as completion of that sortie.
+                    def promoted(h):
+                        return (p.garage_sequence is None and
+                                p.hypothesis.status=="needs_controlled_baseline" and
+                                h.parameter==p.hypothesis.parameter and h.signal==p.hypothesis.signal and
+                                window[-1].end_sequence>p.opening_sequence)
                     ready=sorted((h for h in questions if (h.status=="experimental" or defer and h.status=="directional")
                         and (last.setup_id,h.parameter,h.signal) not in self.attempted
-                        and (fresh or window[0].start_sequence>=p.opening_sequence or (h.region_m and h.signal!=p.hypothesis.signal))),
+                        and (fresh or window[0].start_sequence>=p.opening_sequence or promoted(h)
+                             or (h.region_m and h.signal!=p.hypothesis.signal))),
                         key=lambda h:(h.parameter!=p.hypothesis.parameter,stage_priority(h),historical(h),
                             h.primary_metric!="wear_delta_pp_per_lap",
                             not h.parameter.endswith("_pressure"),h.parameter))

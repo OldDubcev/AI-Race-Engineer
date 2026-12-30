@@ -261,6 +261,46 @@ class PracticeBlockB(unittest.TestCase):
         tracker.completed_lap(near,practice_hypotheses(near),OWNER,core.context,1201.)
         self.assertIsNone(tracker.plan)
 
+    def test_new_measured_lap_promotes_unstarted_baseline_without_waiting_three_more(self):
+        from live_setup_evaluation import PracticeCycleTracker
+        from setup_traffic import UNKNOWN
+        core=LiveSetupCore();drive(core,laps=4)
+        laps=tuple(core.collector.laps[-4:])
+        first=replace(laps[0],exclusions=("traffic_unknown",),
+                      traffic_bins=tuple((i,UNKNOWN) for i,_ in laps[0].traffic_bins))
+        baseline=(first,*laps[1:3])
+        recent=laps[1:]
+        for defer in (False,True):
+            with self.subTest(defer=defer):
+                tracker=PracticeCycleTracker()
+                tracker.completed_lap(baseline,practice_hypotheses(baseline),OWNER,core.context,1.)
+                old=tracker.plan
+                self.assertEqual(old.stage,"baseline")
+                self.assertIsNone(old.garage_sequence)
+                self.assertEqual(old.hypothesis.status,"needs_controlled_baseline")
+                # Same observation and pinned source cannot trigger any edit.
+                tracker.completed_lap(baseline,practice_hypotheses(baseline),OWNER,core.context,2.,defer=defer)
+                self.assertIs(tracker.plan,old)
+                # One actual new lap completes an independently valid rolling
+                # window. A planned but unstarted baseline must not postpone it.
+                tracker.completed_lap(recent,practice_hypotheses(recent),OWNER,core.context,3.,defer=defer)
+                if defer:
+                    self.assertIsNotNone(tracker.pending)
+                    self.assertTrue(tracker.resolve_review(tracker.pending,None,4.,fallback=True))
+                p=tracker.plan
+                self.assertEqual(p.stage,"box")
+                self.assertEqual(p.hypothesis.parameter,"front_left_pressure")
+                self.assertEqual(p.baseline,recent)
+                self.assertFalse(p.confirmed)
+                self.assertEqual(p.completed,0)
+        # An already started control sortie must not be replaced on the
+        # strength of a rolling window that includes pre-garage laps.
+        tracker=PracticeCycleTracker()
+        tracker.completed_lap(baseline,practice_hypotheses(baseline),OWNER,core.context,1.)
+        tracker.plan=replace(tracker.plan,garage_sequence=recent[-1].start_sequence)
+        tracker.completed_lap(recent,practice_hypotheses(recent),OWNER,core.context,3.)
+        self.assertEqual(tracker.plan.stage,"baseline")
+
     def test_persistent_wear_trend_rejects_isolated_peak_or_reversed_side(self):
         from setup_diagnostics import repeated_wear_difference
         self.assertAlmostEqual(repeated_wear_difference(((1.2,1),(1.5,1),(1.6,1)),0,1),.5)
