@@ -77,6 +77,15 @@ class PersistentIndexCacheTests(unittest.TestCase):
         self.assertEqual(list(first.references), list(again.references))
         self.assertEqual(hashlib.sha256(self.path.read_bytes()).digest(), before)
 
+    def test_prior_algorithm_cache_is_not_reused(self):
+        with patch("replay_index_cache_090.ALGORITHM","flashback-clean-g3-c3-v1"):
+            _, status = self.open_index()
+        self.assertEqual(status,"MISS")
+        _, status = self.open_index()
+        self.assertIn(status,("MISS","INVALID"))
+        _, status = self.open_index()
+        self.assertEqual(status,"HIT")
+
     def test_cache_bitflip_forces_safe_rebuild(self):
         self.open_index()
         file = next(self.cache_root.glob("*.areidx"))

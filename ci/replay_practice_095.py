@@ -2,9 +2,11 @@
 
 Uses original compressed RAW packets, LIVE decoder/core, production fact and
 setup gates, actual UI radio dispatcher and RAM journal. The worker is driven
-synchronously on a capture clock; inference and audio delivery are probes,
-not real Qwen/Ruslan, UDP timing, queue pressure or physical Windows audio.
-No upload, source writes, game socket, real inference or sound playback.
+synchronously on a capture clock; simulated inference is explicitly labelled.
+Optional installed mode uses actual pinned loopback Qwen and measured latency.
+Audio delivery is a probe, not physical Ruslan, queue pressure or UDP timing.
+No upload, source writes, game socket or sound playback. Real inference is
+only requested explicitly from the verified installed local model.
 """
 import argparse
 from collections import Counter, deque
@@ -14,6 +16,9 @@ import math
 from pathlib import Path
 import sqlite3
 import sys
+import struct
+import time as wall_time
+import http.client
 from threading import Lock
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -22,13 +27,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from engineer_conversation import EngineerConversation
 from engineer_voice import LocalRadioVoice
 from engineer_radio_archive import RadioCapture, read_journal
-from live_protocol_090 import LiveAccumulator090
+from live_protocol_090 import LiveAccumulator090, decode_packet
 from live_race_context import LiveRaceContext
 from live_setup_advisor import LiveSetupCore, LiveSetupWorker, PACKETS, practice_owner, decision_for
-from local_engineer_ai import Selection, WAIT_SECONDS, permitted_checks, practice_reviews
+from local_engineer_ai import (Selection, WAIT_SECONDS, DECISION_TIMEOUT, permitted_checks,
+    practice_reviews, OllamaBackend, Assessment, validate_practice, validate_engineering)
 from production_live_090 import ProductionLive090
 from replay_stream_090 import _verified_packet
 from ui.live_screens_090 import LiveScreens090
+from practice_behavior_trace_095 import BehaviorTrace, lap_record, hypothesis_record, plan_record
 
 PROFILE = "offline-practice-qa"
 TICK = .25
@@ -91,13 +98,104 @@ class DecisionProbe:
         return Selection()
 
 
+class MeasuredDecisionProbe:
+    """Use the actual pinned local model; replay its measured availability.
+
+    Inference executes synchronously on the host and becomes visible on the
+    capture clock after measured wall latency. This is NOT a concurrency,
+    network queue, GPU or physical radio timing qualification.
+    """
+    activity = "Actual local model; measured inference, simulated capture clock"
+
+    def __init__(self, clock, backend):
+        self.clock, self.backend = clock, backend
+        self.decision = None
+        self.offered_at = 0.
+        self.practice_offered = 0
+        self.requests = []
+        self._result = Selection()
+        self._phase = "not_offered"
+        self._latency = 0.
+        if backend.model_status() != "installed":
+            raise RuntimeError("Pinned local Qwen3 model is not installed/accessible")
+        backend.warmup()
+
+    def offer(self, decision):
+        if self.decision is not None and decision is not None and self.decision.token == decision.token:
+            return
+        self.decision = decision
+        self.offered_at = self.clock.monotonic()
+        self._result, self._phase, self._latency = Selection(), "not_offered", 0.
+        if decision is None:
+            return
+        practice = decision.context.get("practice_hypotheses", ())
+        deep = decision.context.get("analysis_hypotheses", ())
+        self.practice_offered += bool(practice)
+        outcome = "runtime_error"
+        attempted = response_received = False
+        start = wall_time.perf_counter()
+        try:
+            if self.backend.model_status() != "installed":
+                raise OSError("Pinned local model unavailable")
+            attempted = True
+            result = self.backend.choose(decision, timeout=DECISION_TIMEOUT)
+            response_received = True
+            if practice:
+                r = validate_practice(result, practice)
+                selection = Selection(assisted=True, analysis=r)
+            elif deep:
+                r = validate_engineering(result, deep)
+                selection = Selection(assisted=True, analysis=r)
+            else:
+                index = result.index if isinstance(result, Assessment) else result
+                check = result.check if isinstance(result, Assessment) else "none"
+                if (type(index) is not int or not 0 <= index < len(decision.choices)
+                        or check not in permitted_checks(decision.choices[index]["code"])):
+                    raise ValueError("Invalid choice")
+                selection = Selection(index=index, assisted=True, check=check)
+            outcome = "accepted"
+            self._result = selection
+        except TimeoutError:
+            outcome = "timeout"
+        except (ValueError, TypeError, KeyError):
+            outcome = "rejected"
+        except (OSError, RuntimeError, http.client.HTTPException):
+            outcome = "runtime_error"
+        self._latency = wall_time.perf_counter() - start
+        if self._latency >= WAIT_SECONDS:
+            outcome, self._result = "expired", Selection()
+        self._phase = outcome
+        self.requests.append({"offered_at": round(self.offered_at, 3),
+            "topic": "practice" if practice else "engineering" if deep else "observation",
+            "hypotheses": [h.get("parameter") for h in practice or deep],
+            "backend_outcome": outcome, "inference_attempted": attempted,
+            "model_response_received": response_received,
+            "latency_s": round(self._latency, 3),
+            "selected_status": getattr(self._result.analysis, "status", None),
+            "model_timing_ms": list(getattr(self.backend, "last_timing", ())) if attempted else [],
+            "model_counts": list(getattr(self.backend, "last_counts", ())) if attempted else []})
+
+    def decision_phase(self, token):
+        if self.decision is None or self.decision.token != token:
+            return "not_offered"
+        if self.clock.monotonic() - self.offered_at < min(self._latency, WAIT_SECONDS):
+            return "pending"
+        return self._phase
+
+    def resolve(self, token):
+        phase = self.decision_phase(token)
+        return self._result if phase == "accepted" else Selection(pending=phase == "pending")
+
+
 class SynchronousSetup:
-    """Same core as LIVE, no worker scheduling or real model."""
+    """Same core as LIVE, without concurrent worker scheduling."""
     latest = LiveSetupWorker.latest
 
-    def __init__(self, mode, clock):
+    def __init__(self, mode, clock, trace=None, backend=None):
         self.core = LiveSetupCore()
-        self.ai = None if mode == "off" else DecisionProbe(mode, clock)
+        self.trace = trace
+        self.ai = (None if mode == "off" else MeasuredDecisionProbe(clock, backend)
+                   if mode == "installed" else DecisionProbe(mode, clock))
         self._lock = Lock()
         self._latest = self._owner = None
         self._timeline = None
@@ -130,7 +228,10 @@ class SynchronousSetup:
                       and all(n == self._ordinal + i and math.isfinite(target) and target >= 0
                               for i, (n, target) in enumerate(rewind, 1)))
             if native:
-                self.core.rewind(owner, min(target for _, target in rewind))
+                target = min(target for _, target in rewind)
+                if self.trace is not None:
+                    self.trace.emit("native_rewind", t, target_game_s=target)
+                self.core.rewind(owner, target)
             else:
                 self.core.reset(owner, invalidate=True)
             if self.ai is not None:
@@ -144,7 +245,14 @@ class SynchronousSetup:
         self._timeline = snap.setup_timeline_epoch
         self._rewind_count = snap.flashback_count
         self._ordinal = snap.setup_rewinds[-1][0] if snap.setup_rewinds else 0
+        previous = self.core.collector.laps[-1] if self.core.collector and self.core.collector.laps else None
         self.core.ingest(packet, t, owner, confirmed_setup_change=confirmed_setup_change)
+        latest = self.core.collector.laps[-1] if self.core.collector and self.core.collector.laps else None
+        if self.trace is not None and latest is not None and latest is not previous:
+            self.trace.emit("analytical_lap_completed", t,
+                game_s=self.core.last_game, evidence=lap_record(latest),
+                hypotheses=[hypothesis_record(h) for h in self.core.experiment_questions],
+                plan=plan_record(self.core.practice_cycle.plan))
         if self.ai is not None:
             review=self.core.current_practice_review(t)
             if review is not None:
@@ -152,15 +260,24 @@ class SynchronousSetup:
                 if selection.assisted:
                     applied=self.core.practice_cycle.resolve_review(review,selection.analysis,t)
                     self._practice_committed+=int(applied)
-                    if not applied:
-                        self._practice_fallback+=int(self.core.practice_cycle.resolve_review(review,None,t,fallback=True))
-                elif self.ai.decision_phase(review.token)=="timeout":
-                    self._practice_fallback+=int(self.core.practice_cycle.resolve_review(review,None,t,fallback=True))
+                    fallback = not applied and self.core.practice_cycle.resolve_review(review,None,t,fallback=True)
+                    self._practice_fallback+=int(fallback)
+                    if self.trace is not None and (applied or fallback):
+                        self.trace.emit("practice_review_resolved", t, applied=applied,
+                            fallback=bool(fallback), selected_status=getattr(selection.analysis,"status",None))
+                elif self.ai.decision_phase(review.token) in ("timeout", "rejected", "expired", "runtime_error"):
+                    fallback = self.core.practice_cycle.resolve_review(review,None,t,fallback=True)
+                    self._practice_fallback+=int(fallback)
+                    if self.trace is not None and fallback:
+                        self.trace.emit("practice_review_resolved", t, applied=False, fallback=True,
+                            phase=self.ai.decision_phase(review.token))
         self.core.sync_practice_memory()
         p=self.core.practice_cycle.plan
         marker=(p.tag,p.stage) if p is not None else None
         if marker!=self._plan_marker:
             self._plan_marker=marker
+            if self.trace is not None:
+                self.trace.emit("practice_plan_transition", t, plan=plan_record(p))
             if p is not None:
                 self.transitions.append(dict(t=round(t,2),stage=p.stage,parameter=p.hypothesis.parameter,
                     outcome=p.outcome,confirmed=p.confirmed,model="practice_model_v3" in p.review_evidence))
@@ -183,6 +300,12 @@ class SynchronousSetup:
                 self._decision=None
             elif changed:
                 self._decision=decision_for(state)
+            if changed and self.trace is not None and self._decision is not None:
+                questions = self._decision.context.get("practice_hypotheses", ())
+                if questions:
+                    self.trace.emit("practice_review_offered", self.ai.clock.monotonic(),
+                        options=[{k:h[k] for k in ("parameter","status","actions","directions",
+                            "primary_metric","guard_metric") if k in h} for h in questions])
             self.ai.offer(self._decision)
             self._previous_review,self._previous_advice=review,advice
             self._previous_trials,self._previous_context=trials,context
@@ -276,13 +399,17 @@ class VoiceProbe:
         self._setup_validators.clear()
 
 
-def replay(path, *, ai_mode="timeout"):
-    if ai_mode not in ("off", "ready", "timeout"):
-        raise ValueError("Unsupported simulated AI mode")
+def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress=None):
+    if ai_mode not in ("off", "ready", "timeout", "installed"):
+        raise ValueError("Unsupported AI mode")
+    real_backend = ai_mode == "installed" and backend is None
+    if real_backend:
+        backend = OllamaBackend(port=ollama_port, warmup_timeout=120.)
     clock = SimpleNamespace(now=0.)
     clock.monotonic = lambda: clock.now
     acc = LiveAccumulator090()
-    worker = SynchronousSetup(ai_mode, clock)
+    trace = BehaviorTrace()
+    worker = SynchronousSetup(ai_mode, clock, trace=trace, backend=backend)
     capture = RadioCapture(PROFILE)
     voice = VoiceProbe(clock)
     identity = SimpleNamespace(profile_id=PROFILE)
@@ -291,7 +418,12 @@ def replay(path, *, ai_mode="timeout"):
     service = ProductionLive090(context=ctx, ai_factory=lambda: None)
     service.receiver = SimpleNamespace(latest=lambda: acc.snapshot(clock.now), error=None)
     service.setup_worker = worker
-    service.capture_radio = capture.submit
+    def record_radio(entry):
+        if capture.submit(entry):
+            trace.radio(entry, acc, worker.core, clock.now)
+            return True
+        return False
+    service.capture_radio = record_radio
     host = LiveScreens090.__new__(LiveScreens090)
     host.service, host.simulation, host._closed = service, False, False
     host._radio, host._race_context, host._voice = EngineerConversation(), QAContext(), voice
@@ -335,21 +467,34 @@ def replay(path, *, ai_mode="timeout"):
             elif raw_owner != start_identity:
                 raise ValueError("Expected a single owned recording")
             counts[packet[6]] += 1
+            if packet[6] == 2:
+                decoded = decode_packet(packet)
+                if decoded is not None:
+                    trace.observe_lapdata(decoded[3], t, struct.unpack_from("<f", packet, 15)[0])
+            elif packet[6] == 3 and packet[29:33] == b"FLBK":
+                trace.emit("raw_flashback", t, target_game_s=struct.unpack_from("<f", packet, 37)[0])
             accepted = acc.ingest(packet, t)
             if accepted and packet[6] in PACKETS:
                 worker.ingest(packet, t, worker_snapshot(acc,t), confirmed_setup_change=acc.last_confirmed_setup_change)
             last = t
+            if progress is not None and sum(counts.values()) % 100000 == 0:
+                progress(sum(counts.values()), t)
         if not counts:
             raise ValueError("Recording is empty")
         poll(last)
         journal = capture.seal(last)
         original = read_journal(db, last)
     by_sequence={key[-1]:status for key,status in voice.delivery.items()}
-    generated = [{"t": round(row.capture_seconds, 2), "lap": row.lap,
-                  "code": row.code, "text": row.text,
-                  "simulated_ai_assisted": any(code in row.evidence for code in ("local_ai_selection","local_ai_analysis")),
-                  "simulated_delivery":by_sequence.get(row.sequence)}
+    def journal_row(row):
+        return {"t": round(row.capture_seconds, 2), "lap": row.lap, "sequence": row.sequence,
+                "code": row.code, "text": row.text, "evidence": list(row.evidence),
+                "measurements": list(row.measurements)}
+    generated = [dict(journal_row(row),
+                 model_assisted=any(code in row.evidence for code in ("local_ai_selection","local_ai_analysis")),
+                 simulated_ai_assisted=not real_backend and any(code in row.evidence for code in ("local_ai_selection","local_ai_analysis")),
+                 simulated_delivery=by_sequence.get(row.sequence))
                  for row in journal]
+    originals = [journal_row(row) for row in original.get("entries", ())]
     return {
         "packets": sum(counts.values()), "duration_s": round(last, 2),
         "flashbacks_recognized": acc.flashback_count,
@@ -360,7 +505,21 @@ def replay(path, *, ai_mode="timeout"):
         "analytical_voice_submissions": len(voice.submitted),
         "simulated_playback_confirmed": sum(v=="played" for v in voice.delivery.values()),
         "simulated_delivery_states": dict(Counter(voice.delivery.values())),
-        "simulated_ai_mode": ai_mode, "physical_audio_tested": False,
+        "inference_mode": ai_mode,
+        "simulated_ai_mode": ai_mode if ai_mode != "installed" else ("injected_test_backend" if not real_backend else None),
+        "pinned_local_backend": real_backend,
+        "actual_model_inference_attempted": real_backend and any(
+            row["inference_attempted"] for row in worker.ai.requests),
+        "actual_model_inference": real_backend and any(
+            row["model_response_received"] for row in worker.ai.requests),
+        "actual_model_validated_responses": sum(
+            row["backend_outcome"] == "accepted" for row in worker.ai.requests) if real_backend else 0,
+        "physical_audio_tested": False,
+        "model_requests": worker.ai.requests if ai_mode == "installed" else [],
+        "original_journal_status": original.get("status"),
+        "original_messages": originals,
+        "behavior": trace.summary(generated, originals, worker.transitions),
+        "behavior_timeline": trace.events,
         "practice_reviews_offered":worker.ai.practice_offered if worker.ai else 0,
         "practice_reviews_committed":worker._practice_committed,
         "practice_reviews_fallback":worker._practice_fallback,
@@ -372,7 +531,12 @@ def replay(path, *, ai_mode="timeout"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", help="Explicit local closed practice SQLite")
-    parser.add_argument("--ai", choices=("off", "ready", "timeout"), default="timeout",
-                        help="Simulated AI outcome (ready: 3078 ms); no actual model loaded")
+    parser.add_argument("--ai", choices=("off", "ready", "timeout", "installed"), default="timeout",
+                        help="Simulated off/ready/timeout, or actual pinned model on loopback (installed)")
+    parser.add_argument("--ollama-port", type=int, default=11434,
+                        help="Explicit local runtime port for --ai installed; no download")
+    parser.add_argument("--progress", action="store_true", help="Packet progress to stderr")
     args = parser.parse_args()
-    print(json.dumps(replay(args.recording, ai_mode=args.ai), ensure_ascii=False, indent=2))
+    progress = (lambda n, t: print(f"{n} packets, capture {t:.1f}s", file=sys.stderr, flush=True)) if args.progress else None
+    print(json.dumps(replay(args.recording, ai_mode=args.ai, ollama_port=args.ollama_port,
+                            progress=progress), ensure_ascii=False, indent=2, allow_nan=False))

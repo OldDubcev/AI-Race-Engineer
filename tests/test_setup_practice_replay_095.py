@@ -9,7 +9,9 @@ import unittest
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
-from replay_practice_095 import replay, DecisionProbe
+from replay_practice_095 import replay, DecisionProbe, MeasuredDecisionProbe
+from practice_behavior_trace_095 import BehaviorTrace
+from unittest.mock import patch
 from test_setup_live_advisor_095 import stream
 
 
@@ -33,6 +35,15 @@ class PracticeReplayTests(unittest.TestCase):
                 self.assertEqual(result["analytical_voice_submissions"], 1)
                 self.assertEqual(result["simulated_playback_confirmed"],1)
                 self.assertFalse(result["physical_audio_tested"])
+                self.assertFalse(result["actual_model_inference"])
+                self.assertFalse(result["pinned_local_backend"])
+                self.assertTrue(any(e["event"] == "game_lap_boundary" for e in result["behavior_timeline"]))
+                self.assertTrue(any(e["event"] == "analytical_lap_completed" and
+                                    "local_traffic_bins" in e["evidence"]
+                                    for e in result["behavior_timeline"]))
+                self.assertTrue(any(e["event"] == "radio" and "fuel_kg" in e["context"]
+                                    for e in result["behavior_timeline"]))
+                self.assertIn("NOT_EVALUATED",result["behavior"]["acceptance"])
                 self.assertTrue(any("Лучший" in m["text"] for m in result["messages"]))
                 self.assertEqual(path.read_bytes(), original)
 
@@ -62,6 +73,56 @@ class PracticeReplayTests(unittest.TestCase):
             self.assertTrue(any("Сравнение отменено" in m["text"] and m["simulated_delivery"]=="played"
                                 for m in result["messages"]))
             self.assertFalse(result["physical_audio_tested"])
+            trace = result["behavior_timeline"]
+            self.assertTrue(any(e["event"]=="practice_review_offered" and e["options"] for e in trace))
+            self.assertTrue(any(e["event"]=="practice_review_resolved" and e["applied"] for e in trace))
+            self.assertGreater(result["behavior"]["plan_box_transitions"],0)
+
+    def test_measured_probe_requires_pinned_model_and_validates_actual_selection(self):
+        from types import SimpleNamespace
+        from dataclasses import replace
+        from test_setup_practice_block_c_095 import review_fixture
+        from local_engineer_ai import practice_reviews
+        _,decision=review_fixture()
+        clock=SimpleNamespace(now=100.)
+        clock.monotonic=lambda:clock.now
+        selected=next(iter(practice_reviews(decision.context["practice_hypotheses"]).values()))
+        from unittest.mock import Mock
+        backend=Mock()
+        backend.model_status.return_value="model_mismatch"
+        with self.assertRaises(RuntimeError):
+            MeasuredDecisionProbe(clock,backend)
+        backend.warmup.assert_not_called()
+        backend.model_status.return_value="installed"
+        backend.choose.return_value=selected
+        backend.last_timing=()
+        backend.last_counts=()
+        probe=MeasuredDecisionProbe(clock,backend)
+        with patch("replay_practice_095.wall_time.perf_counter",side_effect=[50.,54.]):
+            probe.offer(decision)
+        self.assertTrue(probe.resolve(decision.token).pending)
+        clock.now+=4.
+        self.assertEqual(probe.resolve(decision.token).analysis,selected)
+        self.assertTrue(probe.requests[0]["inference_attempted"])
+        self.assertEqual(probe.requests[0]["latency_s"],4.)
+        backend.choose.return_value=replace(selected,evidence_ids=("invented",)*3)
+        new=replace(decision,token=("next",))
+        with patch("replay_practice_095.wall_time.perf_counter",side_effect=[55.,56.]):
+            probe.offer(new)
+        clock.now+=1.
+        self.assertEqual(probe.decision_phase(new.token),"rejected")
+        self.assertFalse(probe.resolve(new.token).assisted)
+
+    def test_raw_trace_keeps_attempts_distinct_from_analytical_laps(self):
+        trace=BehaviorTrace()
+        for i,lap in enumerate((2,3,2,3)):
+            trace.observe_lapdata({"lap":lap,"lap_invalid":0,"pit_status":0,
+                "lap_distance":500.,"lastlap":90000},float(i),float(i))
+        self.assertEqual(len(trace.raw_boundaries),3)
+        self.assertEqual(sum(r["consecutive_forward"] for r in trace.raw_boundaries),2)
+        with patch("practice_behavior_trace_095.MAX_TRACE_EVENTS",3):
+            with self.assertRaises(ValueError):
+                trace.emit("radio",5.)
 
     def test_probe_deduplicates_token_and_uses_offer_clock(self):
         from types import SimpleNamespace
