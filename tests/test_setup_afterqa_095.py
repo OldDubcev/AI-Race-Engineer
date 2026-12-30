@@ -127,6 +127,10 @@ class AfterQA095(unittest.TestCase):
         self.assertIn(":garage:debrief:",debrief.code)
         self.assertIn("Оставь настройки",debrief.text)
         self.assertEqual(debrief.key,directed_practice(state,snap,None,OWNER[0],t).ai_advice.key)
+        snap.data["weekend"]["time_left_s"]=60
+        late=directed_practice(state,snap,None,OWNER[0],t).ai_advice
+        self.assertIn("не хватает времени",late.text)
+        self.assertNotIn("проедь три зачётных",late.text)
         snap.data["driver_status"]=1
         self.assertIsNone(directed_practice(state,snap,None,OWNER[0],t).ai_advice)
 

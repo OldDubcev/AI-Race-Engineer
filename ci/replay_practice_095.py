@@ -25,7 +25,7 @@ from engineer_radio_archive import RadioCapture, read_journal
 from live_protocol_090 import LiveAccumulator090
 from live_race_context import LiveRaceContext
 from live_setup_advisor import LiveSetupCore, LiveSetupWorker, PACKETS, practice_owner, decision_for
-from local_engineer_ai import Selection, WAIT_SECONDS, permitted_checks
+from local_engineer_ai import Selection, WAIT_SECONDS, permitted_checks, practice_reviews
 from production_live_090 import ProductionLive090
 from replay_stream_090 import _verified_packet
 from ui.live_screens_090 import LiveScreens090
@@ -42,24 +42,48 @@ class DecisionProbe:
     def __init__(self, mode, clock):
         self.mode, self.clock = mode, clock
         self.decision=None
+        self.offered_at=0.
+        self.practice_offered=0
 
     def offer(self, decision):
+        if decision is not None and self.decision is not None and decision.token==self.decision.token:
+            return
         self.decision=decision
+        self.offered_at=self.clock.monotonic()
+        if decision is not None and decision.context.get("practice_hypotheses"):
+            self.practice_offered+=1
+
+    def decision_phase(self, token):
+        if self.decision is None or self.decision.token!=token:
+            return "not_offered"
+        if self.clock.monotonic()-self.offered_at>=WAIT_SECONDS:
+            return "timeout"
+        return "accepted" if self.resolve(token).assisted else "pending"
 
     def resolve(self, token):
         if self.decision is None or self.decision.token!=token:
             return Selection()
-        age = self.clock.monotonic() - token[-2]
+        age = self.clock.monotonic() - self.offered_at
         latency = 3.078 if self.mode == "ready" else float("inf")
         if age < min(latency, WAIT_SECONDS):
             return Selection(pending=True)
         if latency < WAIT_SECONDS:
+            practice=self.decision.context.get("practice_hypotheses",())
+            if practice:
+                rows=tuple(practice_reviews(practice).values())
+                # Controlled deterministic probe, not a claim about what Qwen
+                # would choose. Prefer an admitted experiment, then baseline.
+                preference=("directional_trial","sensitivity_trial","controlled_baseline","insufficient")
+                row=min(rows,key=lambda v:preference.index(v.status))
+                return Selection(assisted=True,analysis=row)
             hypotheses=self.decision.context.get("analysis_hypotheses",())
             if hypotheses:
                 from local_engineer_ai import engineering_reviews
                 rows=engineering_reviews(hypotheses)
-                row=next((v for v in rows.values() if v.status=="directional_trial"),
-                         next(v for v in rows.values() if v.status=="inspect"))
+                row=next((v for v in rows.values() if v.status=="directional_trial"), None)
+                row=row or next((v for v in rows.values() if v.status=="inspect"), None)
+                if row is None:
+                    return Selection()
                 return Selection(assisted=True,analysis=row)
             i=min(1,len(self.decision.choices)-1)
             checks=permitted_checks(self.decision.choices[i]["code"])
@@ -78,12 +102,23 @@ class SynchronousSetup:
         self._latest = self._owner = None
         self._timeline = None
         self._rewind_count = self._ordinal = 0
+        self._decision=None
+        self._practice_committed=self._practice_fallback=0
+        self.transitions=[]
+        self._plan_marker=None
+        self._previous_review=self._previous_advice=self._previous_context=None
+        self._previous_trials=()
+        self._previous_plan=None
+        self.core.defer_practice_reviews=self.ai is not None
 
-    def ingest(self, packet, t, snap):
+    def ingest(self, packet, t, snap, *, confirmed_setup_change=False):
         owner = practice_owner(snap, PROFILE)
         if owner is None:
             self._owner = None
             self._latest = None
+            self._decision=None
+            if self.ai is not None:
+                self.ai.offer(None)
             return
         if owner != self.core.owner:
             rewind = tuple((ordinal, target) for ordinal, target in snap.setup_rewinds
@@ -98,17 +133,81 @@ class SynchronousSetup:
                 self.core.rewind(owner, min(target for _, target in rewind))
             else:
                 self.core.reset(owner, invalidate=True)
+            if self.ai is not None:
+                self.ai.offer(None)
+            self._decision=None
+            self._previous_review=self._previous_advice=self._previous_context=None
+            self._previous_trials=()
+            self._previous_plan=None
+            self._plan_marker=None
         self._owner = owner
         self._timeline = snap.setup_timeline_epoch
         self._rewind_count = snap.flashback_count
         self._ordinal = snap.setup_rewinds[-1][0] if snap.setup_rewinds else 0
-        self.core.ingest(packet, t, owner)
+        self.core.ingest(packet, t, owner, confirmed_setup_change=confirmed_setup_change)
+        if self.ai is not None:
+            review=self.core.current_practice_review(t)
+            if review is not None:
+                selection=self.ai.resolve(review.token)
+                if selection.assisted:
+                    applied=self.core.practice_cycle.resolve_review(review,selection.analysis,t)
+                    self._practice_committed+=int(applied)
+                    if not applied:
+                        self._practice_fallback+=int(self.core.practice_cycle.resolve_review(review,None,t,fallback=True))
+                elif self.ai.decision_phase(review.token)=="timeout":
+                    self._practice_fallback+=int(self.core.practice_cycle.resolve_review(review,None,t,fallback=True))
+        self.core.sync_practice_memory()
+        p=self.core.practice_cycle.plan
+        marker=(p.tag,p.stage) if p is not None else None
+        if marker!=self._plan_marker:
+            self._plan_marker=marker
+            if p is not None:
+                self.transitions.append(dict(t=round(t,2),stage=p.stage,parameter=p.hypothesis.parameter,
+                    outcome=p.outcome,confirmed=p.confirmed,model="practice_model_v3" in p.review_evidence))
 
     def sample(self, snap):
         self._owner = practice_owner(snap, PROFILE)
         self._latest = self.core.state() if self._owner == self.core.owner else None
         if self.ai is not None:
-            self.ai.offer(decision_for(self._latest))
+            state=self._latest
+            review=state.practice_review if state is not None else None
+            plan=state.practice_plan if state is not None else None
+            advice=state.advice if state is not None else None
+            trials=state.trial_options if state is not None else ()
+            context=state.analysis_context if state is not None else None
+            changed=(review is not self._previous_review or
+                     (plan is None)!=(self._previous_plan is None)
+                     or (review is None and plan is None and (advice is not self._previous_advice
+                         or trials!=self._previous_trials or context is not self._previous_context)))
+            if plan is not None:
+                self._decision=None
+            elif changed:
+                self._decision=decision_for(state)
+            self.ai.offer(self._decision)
+            self._previous_review,self._previous_advice=review,advice
+            self._previous_trials,self._previous_context=trials,context
+            self._previous_plan=plan
+
+
+def worker_snapshot(acc, now):
+    """Read the exact owner-only snapshot projection on this single thread.
+
+    The production callback uses a deep-copied LIVE snapshot because it
+    crosses threads. This synchronous harness needs only these routing
+    fields on every packet; full snapshots still drive the production UI
+    poll. Do not bypass the accumulator or its setup confirmation gate.
+    """
+    status=acc.health.status(now)["state"]
+    data,ages={},{}
+    if status=="LIVE" and "weekend" in acc.data:
+        age=now-acc.data_at["weekend"]
+        if 0<=age<acc.field_ttl:
+            data["weekend"]=acc.data["weekend"]
+            ages["weekend"]=age
+    return SimpleNamespace(status=status,session_uid=acc.uid.hex() if acc.uid else None,
+        player_car_index=acc.player,data=data,data_ages=ages,generation=acc.generation,
+        flashback_count=acc.flashback_count,setup_timeline_epoch=acc.setup_timeline_epoch,
+        setup_rewinds=tuple(acc.setup_rewinds))
 
 
 class QAContext(LiveRaceContext):
@@ -238,7 +337,7 @@ def replay(path, *, ai_mode="timeout"):
             counts[packet[6]] += 1
             accepted = acc.ingest(packet, t)
             if accepted and packet[6] in PACKETS:
-                worker.ingest(packet, t, acc.snapshot(t))
+                worker.ingest(packet, t, worker_snapshot(acc,t), confirmed_setup_change=acc.last_confirmed_setup_change)
             last = t
         if not counts:
             raise ValueError("Recording is empty")
@@ -262,6 +361,10 @@ def replay(path, *, ai_mode="timeout"):
         "simulated_playback_confirmed": sum(v=="played" for v in voice.delivery.values()),
         "simulated_delivery_states": dict(Counter(voice.delivery.values())),
         "simulated_ai_mode": ai_mode, "physical_audio_tested": False,
+        "practice_reviews_offered":worker.ai.practice_offered if worker.ai else 0,
+        "practice_reviews_committed":worker._practice_committed,
+        "practice_reviews_fallback":worker._practice_fallback,
+        "practice_transitions":worker.transitions,
         "messages": generated,
     }
 

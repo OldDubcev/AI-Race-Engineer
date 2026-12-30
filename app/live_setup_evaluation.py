@@ -379,6 +379,7 @@ class PracticeCycle:
     review_alternative: str=""
     confirmed: bool=False
     historical_review: bool=False
+    garage_at: float | None=None
 
     @property
     def key(self):
@@ -661,6 +662,14 @@ class PracticeCycleTracker:
         if not garage:
             self._garage_first=None
             return
+        # An accepted inlap can reach the garage near the call's deadline.
+        # Give exactly one new bounded edit/promotion window on the first
+        # fresh stationary observation of the original configuration.
+        if (p.stage=="box" and p.garage_at is None
+                and 0<=now-p.stage_at<=PRACTICE_BOX_SECONDS
+                and setup_id==p.key[0] and aux==p.probe.candidate.auxiliary_setup
+                and values==p.baseline[0].conditions.setup_values):
+            self.plan=p=replace(p,garage_at=now)
         matches=(aux==p.probe.candidate.auxiliary_setup and setup_id is not None
                  and probe_values_match(p.probe,p.baseline[0].conditions.setup_values,values))
         if not matches:
@@ -696,7 +705,8 @@ class PracticeCycleTracker:
             if now-p.stage_at>150:
                 self.plan=None
             return
-        if now-p.stage_at>(PRACTICE_BOX_SECONDS if p.stage=="box" else PRACTICE_PLAN_SECONDS):
+        since=p.garage_at if p.stage=="box" and p.garage_at is not None else p.stage_at
+        if now-since>(PRACTICE_BOX_SECONDS if p.stage=="box" else PRACTICE_PLAN_SECONDS):
             self._finish(now,"Проверка не завершена вовремя. Эффект изменения не установлен.")
 
     def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True,defer=False,focus="combined",

@@ -112,7 +112,14 @@ def _garage_debrief(state,snapshot,profile,now,received_at):
     elif state.analysis_disposition=="pending":
         text+="Проверка гипотез ещё идёт. Пока оставь настройки без изменений."
     else:
-        text+="Доказательств для изменения сетапа пока недостаточно. Оставь настройки. На следующем выезде проедь три зачётных круга в одном ритме; сравним темп и износ."
+        # A late garage visit must not launch an impossible control series.
+        # The practice/Q briefing and measured history remain available.
+        from statistics import median
+        left=(data.get("weekend") or {}).get("time_left_s")
+        if type(left) in (int,float) and left>0 and left<4*median(r[1] for r in rows)/1000+30:
+            text+="До конца практики не хватает времени на новый выезд с тремя зачётными кругами. Оставь настройки."
+        else:
+            text+="Доказательств для изменения сетапа пока недостаточно. Оставь настройки. На следующем выезде проедь три зачётных круга в одном ритме; сравним темп и износ."
     refs=("live_stint_report","garage_debrief")+tuple(f"lap:{n}@{a}-{b}" for n,_,a,b in rows)
     # Do not replace a measured result that still needs to be delivered.
     if state.advice is not None and state.advice.kind=="result":
@@ -208,7 +215,15 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
             admissible=revalidate_practice_probe(probe,snapshot,profile_id=profile,
                 received_at=received_at,now=now,simulation=False,
                 source_verified=lambda candidate: candidate is p.probe,scope=manual,garage=garage)
-            if not admissible:
+            lap_times=[l.lap_time_ms for l in p.baseline if l.lap_time_ms]
+            left=view.context.get("time_left_s")
+            too_late=(garage and type(left) in (int,float) and left>0 and lap_times
+                      and left<4*median(lap_times)/1000+30)
+            if too_late:
+                phase="garage_unavailable"
+                text=(f"Проверку «{title}» перенесём: до конца практики не хватает времени "
+                      "на выезд и три зачётных круга. Оставь сетап без изменений.")
+            elif not admissible:
                 if not garage:
                     return replace(state,advice=None,ai_advice=None)
                 phase="garage_unavailable"
@@ -608,6 +623,10 @@ class ProductionLive090:
             except (ValueError,KeyError,TypeError):
                 pass
             if not same:
+                # A temporary missing setup does not mean the owned experiment
+                # disappeared. Never replace its instruction by a contradictory
+                # generic garage debrief while waiting for fresh values.
+                pending_task=state.practice_plan is not None or state.practice_review is not None
                 # Keep owned, measured practice facts, never a stale setup
                 # recommendation, A/B result or setup-specific AI advice.
                 options=tuple(a for a in state.options if independent_practice_advice(a))
@@ -617,6 +636,10 @@ class ProductionLive090:
                 state=replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
                     analysis_disposition="",selected_trial=None,briefing="",practice_plan=None,practice_review=None)
+                if pending_task:
+                    state=replace(state,advice=None,options=(),ai_advice=None,
+                        analysis_summary=state.analysis_summary+" Ожидаем подтверждение сетапа для текущей проверки.")
+                    return self._briefing_status(state,snapshot,time.monotonic())
                 return self._briefing_status(_garage_debrief(state,snapshot,profile,time.monotonic(),received_at),snapshot,time.monotonic())
         state=directed_practice(state,snapshot,getattr(self,"_menu_scope",None),profile,time.monotonic(),received_at=received_at)
         return self._briefing_status(state,snapshot,time.monotonic())

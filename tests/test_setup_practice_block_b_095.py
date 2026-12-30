@@ -265,3 +265,57 @@ class PracticeBlockB(unittest.TestCase):
         core=self.started()
         core.rewind((*OWNER[:3],OWNER[3]+1),core.last_game-1)
         self.assertIsNone(core.practice_cycle.plan)
+
+    def test_garage_arrival_grants_one_bounded_adjustment_window(self):
+        from live_setup_evaluation import PRACTICE_BOX_SECONDS
+        core=self.started()
+        tracker=core.practice_cycle
+        p=tracker.plan
+        late=p.stage_at+PRACTICE_BOX_SECONDS-40
+        tracker.observe_garage(late,123,True,p.key[0],p.baseline[0].conditions.setup_values,
+                               p.probe.candidate.auxiliary_setup)
+        self.assertEqual(tracker.plan.garage_at,late)
+        tracker.expire(p.stage_at+PRACTICE_BOX_SECONDS+1)
+        self.assertEqual(tracker.plan.stage,"box")
+        # Repeated or later garage samples cannot refresh the deadline.
+        tracker.observe_garage(late+100,125,True,p.key[0],p.baseline[0].conditions.setup_values,
+                               p.probe.candidate.auxiliary_setup)
+        self.assertEqual(tracker.plan.garage_at,late)
+        tracker.expire(late+PRACTICE_BOX_SECONDS+1)
+        self.assertEqual(tracker.plan.stage,"result")
+        self.assertFalse(tracker.plan.confirmed)
+
+    def test_stale_setup_in_garage_does_not_contradict_owned_task(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from production_live_090 import ProductionLive090
+        core=self.started()
+        state=core.state()
+        snap=snapshot(core,True)
+        now=state.updated_at
+        identity=SimpleNamespace(profile_id=OWNER[0])
+        context=SimpleNamespace(identity=identity,store=SimpleNamespace(active=lambda:identity),
+                                is_recording=lambda:False)
+        svc=ProductionLive090(context=context,ai_factory=lambda:None)
+        svc.receiver=SimpleNamespace(latest=lambda:snap,error=None)
+        svc.setup_worker=SimpleNamespace(latest=lambda *args:state)
+        with patch("production_live_090.time.monotonic",return_value=now):
+            correct=svc.latest_setup_status()
+            self.assertIn("попробуй",correct.ai_advice.text)
+            saved=snap.data.pop("setup")
+            stale=svc.latest_setup_status()
+            self.assertIsNone(stale.ai_advice)
+            self.assertIsNone(stale.advice)
+            self.assertIn("текущей проверки",stale.analysis_summary)
+            snap.data["setup"]=saved
+            restored=svc.latest_setup_status()
+            self.assertEqual(restored.ai_advice.key,correct.ai_advice.key)
+
+    def test_garage_does_not_start_edit_without_time_for_new_series(self):
+        core=self.started()
+        state=core.state()
+        snap=snapshot(core,True)
+        snap.data["weekend"]["time_left_s"]=60
+        advice=directed_practice(state,snap,None,OWNER[0],state.updated_at).ai_advice
+        self.assertIn("не хватает времени",advice.text)
+        self.assertNotIn("попробуй",advice.text)
