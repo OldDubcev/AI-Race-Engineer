@@ -331,6 +331,7 @@ PRACTICE_SYSTEM=(
     "Choose the most useful next controlled experiment. A qualified directional question permits "
     "only its given direction; an experimental sensitivity question has no proven direction. "
     "Choose one allowed adjacent direction to test the mechanism, not a prediction of improvement. "
+    "A regional sensitivity test may have two symptom crossings and three comparable samples; symptom_observed=false is a measured pass without that threshold crossing, not a third symptom. "
     "A measured_traffic wear question permits an exploratory reversible tyre pressure step only. "
     "Actual wear and stable pace justify a sensitivity test, not a claim of a defect or an improvement. "
     "Prefer a probe if repeated independent evidence and a legal direction exist and the control "
@@ -383,6 +384,11 @@ def _validate_questions(questions):
             and all(e.get("traffic")=="measured_traffic" and
                     type(e.get("near_fraction")) in (float,int) and 0<=e["near_fraction"]<=1 for e in evidence)
             and any(e["near_fraction"]>0 for e in evidence))
+        recurrence=tuple(e.get("symptom_observed") for e in evidence)
+        measured_recurrence=any(v is not None for v in recurrence)
+        if (measured_recurrence and (h["status"]!="experimental" or
+                    not all(type(v) is bool for v in recurrence) or sum(recurrence)<2)):
+            raise ValueError("Insufficient independent regional recurrence")
         if (len(evidence)!=3 or len({e["lap"] for e in evidence})!=3
                 or tuple(e["id"] for e in evidence)!=tuple(f"{ident}E{j}" for j in range(3))
                 or not 1<=len(alternatives)<=3
@@ -516,6 +522,8 @@ def practice_question_context(review):
                 row.update(metrics={h.primary_metric:_rounded(o.primary),
                                     h.guard_metric:_rounded(o.guard)},
                            distance_m=_rounded(o.distance_m),traffic="clear")
+                if h.symptom_laps:
+                    row["symptom_observed"]=lap.lap in h.symptom_laps
                 measured=dict(o.metrics)
                 for k in ("speed_kph","steer_before","steer_after","lateral_g_before","lateral_g_after"):
                     if k in measured and _rounded(measured[k]) is not None:

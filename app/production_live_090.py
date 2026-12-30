@@ -257,6 +257,11 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                 # Keep this actionable and do not claim a root cause.
                 signal=(wear_signal
                         if h.primary_metric=="wear_delta_pp_per_lap" else {
+                            "steering_response":"Угол руления растёт, боковая нагрузка не увеличивается.",
+                            "loaded_steering_reversal":"Есть встречная коррекция рулём при боковой нагрузке.",
+                            "vertical_load_change":"Есть резкий перепад вертикальной нагрузки.",
+                            "exit_throttle_lift":"После начала разгона повторяется сброс газа.",
+                            "brake_reapplication":"После отпускания тормоза повторяется нажатие педали.",
                             "tyre_surface_front_left":"Повторяется повышенная температура передней левой шины.",
                             "tyre_surface_front_right":"Повторяется повышенная температура передней правой шины.",
                             "tyre_surface_rear_left":"Повторяется повышенная температура задней левой шины.",
@@ -264,6 +269,8 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                         }.get(h.signal,"Повторяется признак: "+h.rationale.split(". ")[0].rstrip(".")+"."))
                 if len(signal)>145:
                     signal="Повторяется отклонение: "+metric_label(h.primary_metric)+"."
+                if len(h.symptom_laps)==2:
+                    signal+=" На двух из трёх проходов."
                 text=(f"{where}{signal}{alternative} В конце круга вернись в боксы. "
                       f"Проверим один шаг настройки «{title}», затем три зачётных круга.")
         else:

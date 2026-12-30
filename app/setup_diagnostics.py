@@ -1026,6 +1026,7 @@ class PracticeHypothesis:
     tradeoff: str
     observations: tuple = ()
     resource_sequences: tuple = ()  # per lap: boundary status/damage packet references
+    symptom_laps: tuple = ()  # independent observed threshold crossings, not all measured baseline passes
     # Deliberately no target setting, confidence in causality or edit permission.
 
 
@@ -1106,11 +1107,20 @@ def _practice_scope(parameter, symptom, row):
 
 
 def _practice_regional(laps):
+    """Two independent recurrences + a third comparable measured opportunity.
+
+    A symptom need not fire its threshold on every pass to justify a reversible
+    sensitivity test. All three local primary/guard samples and controls must
+    still be measured, comparable and strictly clear; this is not a causal or
+    directional finding. A single symptom, or a missing third row, is not enough.
+    """
     groups={}
+    prepared={}
     for lap in laps:
         phases=_phase_points(lap)
         points={s.bin_index:s for s in lap.samples}
         cache={i:data_for(s,lap) for i,s in points.items()}
+        prepared[lap.lap]=(phases,points,cache)
         for s in observe_lap(lap):
             if s.traffic_state!=CLEAR:
                 continue
@@ -1121,13 +1131,33 @@ def _practice_regional(laps):
                 if row is not None and _practice_scope(parameter,s,row):
                     groups.setdefault((parameter,s.code,s.bin_index),{})[lap.lap]=(row,s)
     for (parameter,code,index),by_lap in groups.items():
-        rows=tuple(row for row,_ in by_lap.values())
-        if len(rows)==3 and all(comparable_inputs(a,b) for i,a in enumerate(rows) for b in rows[i+1:]):
-            symptoms=tuple(s for _,s in by_lap.values())
-            yield parameter,code,index,rows,_explain(code,symptoms)[1]
+        if len(by_lap)<2:
+            continue
+        rows=[]
+        for lap in laps:
+            if lap.lap in by_lap:
+                row=by_lap[lap.lap][0]
+            else:
+                phases,points,cache=prepared[lap.lap]
+                # A non-triggered pass must still include verified local
+                # traffic and both primary/guard values, not a missing sample.
+                if event_state(lap.traffic_bins,index,radius=2)!=CLEAR:
+                    break
+                row=region_observation(lap,parameter,index,phases=phases,points=points,cache=cache)
+            if row is None:
+                break
+            rows.append(row)
+        if len(rows)!=3 or not all(comparable_inputs(a,b) for i,a in enumerate(rows) for b in rows[i+1:]):
+            continue
+        symptoms=tuple(s for _,s in by_lap.values())
+        count=len(symptoms)
+        meaning=_explain(code,symptoms)[1]
+        if count==2:
+            meaning+=" Признак измерен на двух из трёх сопоставимых проходов."
+        yield parameter,code,index,tuple(rows),meaning,tuple(l.lap for l in laps if l.lap in by_lap)
 
 
-def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), region=(), direction=None, wear=()):
+def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), region=(), direction=None, wear=(), symptom_laps=()):
     r=RULES[parameter]
     guard="rear_yaw" if parameter=="front_camber" else r.guard
     primary="wear_delta_pp_per_lap" if wear else r.metric
@@ -1141,7 +1171,8 @@ def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), r
         primary,guard,baseline,tuple((l.lap,l.start_sequence,l.end_sequence) for l in laps),
         r.alternatives,CONTROLS[parameter].tradeoff,tuple(rows),
         tuple((l.lap,l.resources.start.status_sequence,l.resources.start.damage_sequence,
-               l.resources.end.status_sequence,l.resources.end.damage_sequence) for l in laps) if wear else ())
+               l.resources.end.status_sequence,l.resources.end.damage_sequence) for l in laps) if wear else (),
+        symptom_laps)
 
 
 def exploratory_wear_baseline(laps):
@@ -1191,11 +1222,11 @@ def practice_hypotheses(laps):
         for t in engineering_trials(strict):
             result.setdefault(t.parameter,_practice_question(t.parameter,"directional",t.rationale,laps,
                 signal=t.code,rows=t.observations,region=t.region_m,direction=t.direction))
-    for p,code,index,rows,meaning in _practice_regional(laps):
+    for p,code,index,rows,meaning,support in _practice_regional(laps):
         if p not in result:
             result[p]=_practice_question(p,"experimental",
                 meaning+" Сравнить один параметр, остальное сохранить.",
-                laps,signal=code,rows=rows,region=(index*50,(index+1)*50))
+                laps,signal=code,rows=rows,region=(index*50,(index+1)*50),symptom_laps=support)
     exploratory=exploratory_wear_baseline(laps)
     rates=tuple(l.resources.wear_delta_pp for l in laps)
     for i,w in enumerate(PRACTICE_WHEELS):
