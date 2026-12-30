@@ -29,7 +29,11 @@ def resource_context(acc, core, t):
     fuel = number(fresh(acc, "fuel", t))
     used = median(burn) if burn else None
     weekend = fresh(acc, "weekend", t) or {}
-    return {"fuel_kg": fuel, "measured_burn_kg_per_lap": number(used),
+    task=getattr(core,"stint",None)
+    task=task.task if task else None
+    return {"stint_task": task.phase if task else None,
+            "stint_measurements": task.measurements if task else None,
+            "fuel_kg": fuel, "measured_burn_kg_per_lap": number(used),
             "estimated_laps_at_current_burn": number(fuel / used) if fuel is not None and used else None,
             "measured_lap_seconds": number(median(times) / 1000) if times else None,
             "time_left_s": number(weekend.get("time_left_s")),
@@ -41,6 +45,7 @@ def lap_record(lap):
     r = lap.resources
     return {"lap": lap.lap, "start_sequence": lap.start_sequence, "end_sequence": lap.end_sequence,
             "time_ms": lap.lap_time_ms, "coverage": number(lap.coverage),
+            "game_completed": lap.game_completed, "game_valid": lap.game_valid,
             "strict_eligible": lap.eligible, "exclusions": list(lap.exclusions),
             "traffic_bins": dict(Counter(v for _, v in lap.traffic_bins)),
             "local_traffic_bins": dict(Counter(v for _, v in lap.local_traffic_bins)),
@@ -128,7 +133,8 @@ class BehaviorTrace:
                         "practice_box_invitation" in r["evidence"] or
                         ("practice_experiment" in r["evidence"] and "box" in r["evidence"]
                          and "вернись в боксы" in r["text"].lower()) for r in rows),
-                    "fuel_warning_messages": sum(r["code"] in ("FUEL_DEFICIT", "PRACTICE_FUEL_BOX") for r in rows)}
+                    "fuel_warning_messages": sum(r["code"] in ("FUEL_DEFICIT", "PRACTICE_FUEL_BOX") or "fuel_box" in r["evidence"] for r in rows),
+                    "planned_stint_returns": sum("practice_stint_box" in r["evidence"] for r in rows)}
         return {"source_journal": stats(original), "replayed_journal": stats(messages),
                 "game_forward_boundary_attempts": sum(r["consecutive_forward"] for r in self.raw_boundaries),
                 "plan_box_transitions": sum(r["stage"] == "box" for r in transitions),

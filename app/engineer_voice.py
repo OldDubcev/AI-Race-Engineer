@@ -423,10 +423,13 @@ class LocalRadioVoice:
                     or briefing and (v.get("driver_status")!=0 or not 0<=v.get("speed",-1)<=2)
                     or v.get("result_status") in (3,4,5,6,7)):
                 return False
+            resource_box="practice_resource_box" in entry.evidence
+            if resource_box and (v.get("pit_status")!=0 or v.get("driver_status") not in (1,4)):
+                return False
             if not active and not (0<=v.get("speed",-1)<=2 and v.get("driver_status")==0):
                 if (v.get("pit_status")!=0 or v.get("driver_status") not in (1,4)
-                        or v.get("speed",0)<80 or abs(v.get("steer",1))>.08
-                        or v.get("brake",1)>.10 or v.get("throttle",0)<.35):
+                        or v.get("speed",0)<(20 if resource_box else 80) or abs(v.get("steer",1))>.08
+                        or v.get("brake",1)>.10 or (not resource_box and v.get("throttle",0)<.35)):
                     return False
         from engineer_conversation import RACE_ONLY, race_context_confirmed
         if entry.code in RACE_ONLY and not race_context_confirmed(v):

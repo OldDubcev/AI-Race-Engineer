@@ -425,7 +425,7 @@ class LiveScreens090:
         def matches(current,advice):
             if current is None:
                 return False
-            return any(a is not None and a.key==advice.key and a.text==advice.text
+            return any(a is not None and a.owner==advice.owner and a.key==advice.key and a.text==advice.text
                        for a in (current.advice,current.ai_advice))
 
         def guard_for(advice):
@@ -443,7 +443,8 @@ class LiveScreens090:
             key,entry=pending
             delivery=self._voice.setup_delivery(entry)
             active=next((a for a in (state.advice,state.ai_advice)
-                         if a is not None and a.key==key and a.text==entry.text),None)
+                         if a is not None and a.key==key and a.text==entry.text
+                         and a.owner==getattr(self,"_setup_pending_owner",a.owner)),None)
             if delivery in ("played","uncertain"):
                 # A started request is NOT confirmation. An uncertain
                 # playback is terminal for deduplication, but not success.
@@ -466,9 +467,11 @@ class LiveScreens090:
         # A verified box/garage instruction or measured result is a driver
         # action, not another ordinary progress report. Preserve an active
         # transcript, but choose actions ahead of unspoken generic pace.
-        choices=sorted(choices,key=lambda a: (0 if ":garage:" in a.code else
+        choices=sorted(choices,key=lambda a: (-2 if "practice_resource_box" in a.evidence else
+                     -1 if "practice_stint_box" in a.evidence else
+                     0 if ":garage:" in a.code else
                      1 if a.kind in ("result","test") else
-                     2 if a.code in ("practice_briefing","qualifying_briefing") or a.code.startswith("driver_check:") else 3))
+                     2 if a.code in ("practice_briefing","qualifying_briefing") or a.code.startswith("driver_check:") or "practice_stint" in a.evidence else 3))
         advice=next(iter(choices),None)
         if advice is None:
             return state
@@ -488,6 +491,7 @@ class LiveScreens090:
         entry=self._radio.setup_check(advice,now=now,validator=valid)
         if entry is not None:
             self._setup_pending=(advice.key,entry)
+            self._setup_pending_owner=advice.owner
             self._setup_retry_count=0
             self._setup_retry_at=now+8.
             capture=getattr(service,"capture_radio",None)

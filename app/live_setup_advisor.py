@@ -6,7 +6,7 @@ fresh independent menu gate. A new generation invalidates old advice.
 """
 from dataclasses import dataclass, replace
 import math
-from collections import Counter
+from collections import Counter, deque
 from statistics import median
 from queue import Queue, Empty, Full
 import struct
@@ -15,6 +15,7 @@ import time
 
 from data_core_replay import project_owned_packet
 from setup_run_evidence import RunEvidenceCollector, RUN_CHANNELS
+from practice_stint import PracticeStintPlanner
 from setup_diagnostics import diagnose_run, observe_lap, practice_hypotheses
 from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
@@ -35,6 +36,9 @@ MAX_PENDING=4096
 KEEP_LAPS=8
 MAX_SETUP_MARKS=4096  # compact timeline, independent of the bounded evidence window
 MAX_LAP_MARKS=1024
+CHECKPOINT_INTERVAL=.25
+MAX_CHECKPOINTS=256  # 64 game seconds, bounded prefix copies
+MAX_REWIND_RESUME_GAP=.75
 FRESH_SECONDS=2.
 PLAN_LAPS=2
 PLAN_SECONDS=150.
@@ -127,12 +131,15 @@ class LiveSetupAdvice:
     proof: tuple = ()
     candidate: object = None
     location: TrackLocation | None = None
+    live_metrics: tuple = ()  # explicit measured resource facts, no fabricated region
 
     @property
     def key(self):
         # One proactive call per configuration/symptom in this live generation.
         if self.code=="qualifying_briefing" and self.proof:
             return ("qualifying_briefing",self.proof)
+        if self.code.startswith("practice_stint:"):
+            return self.owner[:3],self.code
         topic=self.code
         region=self.region_m
         driving=driver_topic(topic)
@@ -182,6 +189,9 @@ class LiveSetupStatus:
     practice_review: object = None
     previous_experiments: tuple = ()
     previous_laps: tuple = ()
+    stint_task: object = None
+    stint_budget: object = None
+    stint_return_required: bool = False
 
 
 def practice_owner(snapshot,profile_id):
@@ -222,6 +232,9 @@ class LiveSetupCore:
         self.last_frame=None
         self.last_at=None
         self.collector=None
+        self._checkpoints=deque(maxlen=MAX_CHECKPOINTS)
+        self._resume_checkpoint=None
+        self.stint=PracticeStintPlanner()
         self.setup_id=None
         self.setup_aux=None
         self.evaluation=LiveEvaluationTracker()
@@ -257,9 +270,9 @@ class LiveSetupCore:
     def rewind(self,owner,target):
         """Preserve completed observations strictly before the native FLBK target.
 
-        The interrupted lap, packet caches, old decisions and A/B result are
-        not transferable. The live sequence stays monotonic; matching still
-        requires contiguous fully measured laps and never joins a broken lap.
+        Only a bounded checkpoint strictly before the target may restore the
+        interrupted lap prefix, after an observed near forward resume. Old
+        decisions and high-rate trend detectors are never transferred.
         """
         if (self.owner is None or owner[:3]!=self.owner[:3]
                 or not math.isfinite(target) or target<0):
@@ -279,8 +292,15 @@ class LiveSetupCore:
         self.briefing=""
         self.briefing_sent=False
         retained=[l for l in self.collector.laps if l.end_sequence in keep]
+        # Discard the abandoned suffix, including its caches, reasons and
+        # resource samples. The first resumed datagram must prove continuity.
+        self._checkpoints=deque((c for c in self._checkpoints if c[0]<target),
+                                maxlen=MAX_CHECKPOINTS)
+        checkpoint=self._checkpoints[-1] if self._checkpoints else None
         self.owner=owner
         self._resume(retained)
+        self._resume_checkpoint=(target,checkpoint) if checkpoint and target-checkpoint[0]<=MAX_REWIND_RESUME_GAP else None
+        self.stint=self.stint.rewind(target,retained)
         self.practice_cycle.retain_results(prior_practice_cycle,keep)
         self.calibrations=tuple(replace(c,owner=owner) for c in prior_calibrations
             if c.source_end in keep and all(r.end_sequence in keep for r in c.source_refs))
@@ -340,6 +360,9 @@ class LiveSetupCore:
         self.last_quality_text=None
 
     def resume_gap(self):
+        self._checkpoints.clear()
+        self._resume_checkpoint=None
+        self.stint.invalidate()
         evaluation,calibrations=self.evaluation,self.calibrations
         prior_practice_cycle=self.practice_cycle
         self._resume(self.collector.laps)
@@ -367,12 +390,39 @@ class LiveSetupCore:
                 if self.last_game-game<=.25:
                     return  # out-of-order UDP, no future facts
                 self.reset(owner,invalidate=True)
-            elif game-self.last_game>1 or now-self.last_at>FRESH_SECONDS:
-                # Forward-only interruption proves no new complete lap, but
-                # does not erase already measured laps in the same session.
+            elif game-self.last_game>1 or (now-self.last_at>FRESH_SECONDS and game-self.last_game>.25):
+                # Unobserved progression can hide missing measurements.
                 self.resume_gap()
+            elif now-self.last_at>FRESH_SECONDS:
+                # A paused simulation can have a long capture-time gap with
+                # essentially no game-time progression. Keep the measured
+                # prefix/checkpoints; never keep a queued decision alive.
+                self.advice=None
+                self.options=()
+                self.trial_options=()
+                self.analysis_context=None
+                self.practice_cycle.cancel_review()
+                self.stint.invalidate()
+                self.collector.rotation.reset()
+                self.collector.brake_rotation.reset()
+                self.collector.traffic_previous=None
+                self.radio_previous=None
         if frame and self.last_frame is not None and frame<self.last_frame:
             return
+        if self._resume_checkpoint is not None:
+            target,(clock,prefix,stint)=self._resume_checkpoint
+            self._resume_checkpoint=None
+            # Do not join a late/earlier branch or bridge an unobserved
+            # interval. Old sequence IDs remain valid; new ones only grow.
+            if clock<=game and 0<=game-clock<=MAX_REWIND_RESUME_GAP and game>=target-.10:
+                restored=prefix.checkpoint()
+                restored.laps=self.collector.laps
+                restored.previous=None
+                self.collector=restored
+                self.stint=stint.checkpoint()
+                self.stint.invalidate()
+            else:
+                self._checkpoints.clear()
         self.last_game,self.last_at=game,now
         if frame:
             self.last_frame=frame
@@ -395,6 +445,8 @@ class LiveSetupCore:
                     self.last_game,self.last_at,self.last_frame=game,now,frame
                     self.seq=1
                 elif layout_changed:
+                    self._checkpoints.clear()
+                    self._resume_checkpoint=None
                     # A changed split invalidates old location-dependent
                     # advice but must not fabricate a new setup version.
                     self.advice=None; self.options=(); self.trial_options=()
@@ -501,7 +553,7 @@ class LiveSetupCore:
             # and existing result reporting on their verified path.
             defer=self.defer_practice_reviews and not any(
                 a.candidate is not None and a.candidate.target is not None for a in self.trial_options)
-            enough_time=time_for_new_experiment(self.context,self.collector.laps)
+            enough_time=time_for_new_experiment(self.context,self.collector.laps) and not (self.stint.task and self.stint.task.mandatory)
             if not enough_time and self.practice_cycle.plan is None:
                 self.trial_options=()
                 if self.advice and self.advice.kind=="test":
@@ -519,6 +571,15 @@ class LiveSetupCore:
                 history_priority=(lambda h:self.memory.hypothesis_history_priority(
                     self.owner[1],self.context,self.setup_id,self.setup_aux,h)) if self.memory_ready else None)
             del self.collector.laps[:-KEEP_LAPS]
+        if row.packet_id==2:
+            fresh_context=self.context if self.collector._get(1,game) else {}
+            self.stint.observe(now=now,sequence=self.seq,lapdata=self.collector._get(2,game),
+                speed=self.collector._get(6,game).get("speed"),fuel=self.collector._get(7,game).get("fuel"),
+                context=fresh_context,laps=self.collector.laps,plan=self.practice_cycle.plan,
+                review=self.practice_cycle.pending,game=game)
+            if self.collector.current is not None and (
+                    not self._checkpoints or game-self._checkpoints[-1][0]>=CHECKPOINT_INTERVAL):
+                self._checkpoints.append((game,self.collector.checkpoint(),self.stint.checkpoint()))
         self.evaluation.expire(now)
         self.practice_cycle.expire(now)
         if self.trial_options and not time_for_new_experiment(self.context,self.collector.laps):
@@ -557,7 +618,8 @@ class LiveSetupCore:
             return None
         # Both the modelling source and the actual current configuration
         # must be fresh. Do not recover a revoked answer after a later return.
-        if (self.collector is None or self.last_game is None
+        if (self.stint.task is not None and self.stint.task.mandatory
+                or self.collector is None or self.last_game is None
                 or any(k not in self.collector.cache or not 0<=self.last_game-self.collector.cache[k][0]<=1.
                        for k in (1,5))
                 or not self.collector.roster
@@ -843,7 +905,7 @@ class LiveSetupCore:
             result.append(dict(lap=l.lap,lap_time_ms=l.lap_time_ms,
                 same_setup=(self.setup_id is not None and l.setup_id==self.setup_id
                     and not SETUP_UNCERTAIN.intersection(l.exclusions)),coverage=round(l.coverage,3),
-                exclusions=list(l.exclusions),compound=l.compound,weather=l.weather,
+                exclusions=list(l.exclusions),game_completed=l.game_completed,game_valid=l.game_valid,compound=l.compound,weather=l.weather,
                 fuel_start_kg=round(l.fuel_start_kg,3) if l.fuel_start_kg is not None else None,tyre_age=l.tyre_age_start,
                 fuel_used_kg=round(r.fuel_used_kg,3) if r and r.fuel_used_kg is not None else None,
                 wear_delta_pp=[round(x,3) for x in r.wear_delta_pp] if r and r.wear_delta_pp is not None else None))
@@ -863,7 +925,9 @@ class LiveSetupCore:
                 "weather_missing_or_changed":"погода не подтверждена", "lap_time":"нет времени круга"}
         clean=sum(l.eligible for l in laps)
         detail=", ".join(f"{labels.get(k,'другие условия сравнения')} ({n})" for k,n in reasons.most_common(3))
-        return f"Последние {len(laps)}: для строгого сравнения — {clean}."+(" Причины: "+detail+"." if detail else "")
+        game_done=sum(l.game_completed for l in laps)
+        valid=sum(l.game_valid is True for l in laps)
+        return f"Последние {len(laps)}: завершены в игре — {game_done}, флаг валидности наблюдался — {valid}, для строгого сравнения — {clean}."+(" Причины: "+detail+"." if detail else "")
 
     def _progress_report(self,now):
         # A healthy ordinary stint must not be silent. Timing statements are
@@ -890,7 +954,10 @@ class LiveSetupCore:
         # matching fails. Unknown damage/control coverage cannot erase timing.
         resource=[l for l in laps if l.resources is not None
                   and not {"pit_or_non_flying","caution","caution_or_unknown"}.intersection(l.exclusions)]
-        if count==1 and not timed and not any(
+        game_times=[l for l in laps if l.game_completed and l.game_valid is True
+                    and l.lap_time_ms is not None and
+                    not {"pit_or_non_flying","caution","caution_or_unknown","invalid_or_unknown","lap_time"}.intersection(l.exclusions)]
+        if count==1 and not timed and not game_times and not any(
                 l.resources.fuel_used_kg is not None or l.resources.wear_delta_pp is not None
                 for l in resource):
             return
@@ -1050,6 +1117,12 @@ class LiveSetupCore:
                 text+=" Темп ровный. Продолжай этот выезд с теми же настройками."
             add("pace",text,"Measured valid lap times, not a causal setup comparison.",timed,
                 signature=("metric","pace",len(timed)==1,best/1000,spread))
+        elif game_times:
+            best=min(l.lap_time_ms for l in game_times)
+            mins,ms=divmod(best,60000)
+            add("game_time",f"Зачётный круг по данным игры — {mins} мин. {ms/1000:.2f} сек. Часть измерений неполная.",
+                "Game-valid timing only; incomplete analytical coverage.",game_times,
+                signature=("metric","pace",len(game_times)==1,best/1000,0.))
         fuel=[l for l in resource if l.resources.fuel_used_kg is not None]
         if fuel:
             burn=median(l.resources.fuel_used_kg for l in fuel)
@@ -1066,7 +1139,7 @@ class LiveSetupCore:
             if "invalid_or_unknown" in reasons:
                 detail.append("валидность кругов не подтверждена")
             if {"partial_start","partial_finish","distance_regression"} & reasons:
-                detail.append("неполные круги")
+                detail.append("неполные измерения")
             if {"caution","caution_or_unknown"} & reasons:
                 detail.append("флаги или режим безопасности")
             if "pit_or_non_flying" in reasons:
@@ -1294,6 +1367,7 @@ class LiveSetupCore:
             track_profile=track_profile(self.context,self.collector.length),
             practice_plan=self.practice_cycle.plan,practice_results=self.practice_cycle.results,
             practice_review=self.practice_cycle.pending,
+            stint_task=self.stint.task,stint_budget=self.stint.budget,stint_return_required=self.stint.return_required,
             previous_experiments=self.memory.previous_experiments(self.owner[1],self.context) if self.memory_ready else (),
             previous_laps=self.memory.previous_laps(self.owner[1],self.context) if self.memory_ready else (),
             experiment_questions=self.experiment_questions if self.setup_id is not None

@@ -4,6 +4,7 @@ Consumes Data Core measurements; no database, receiver, UI, ML or garage writes.
 Distance bins avoid bias from packet rate. Missing evidence fails closed.
 """
 from dataclasses import dataclass
+from copy import copy, deepcopy
 import math
 from statistics import median
 
@@ -239,6 +240,8 @@ class LapEvidence:
     local_traffic_bins: tuple = ()
     track_length_m: int | None = None
     sector_starts_m: tuple | None = None
+    game_completed: bool = False  # observed consecutive LapData transition
+    game_valid: bool | None = None  # observed validity independently of measurement quality
 
     @property
     def eligible(self):
@@ -276,6 +279,30 @@ class RunEvidenceCollector:
         self.brake_rotation = BrakeRotationDetector()
         self.traffic_previous = None
 
+    def checkpoint(self):
+        """Bounded LIVE caller snapshot of the observed prefix.
+
+        Samples and cached packet projections are immutable after insertion.
+        Copy every mutable accumulator, not the original packet stream or
+        completed lap list. Reset high-rate trend detectors across the seam.
+        The owner must prove native FLBK and a near, forward resume.
+        """
+        result=copy(self)
+        result.cache=self.cache.copy()
+        result.laps=[]
+        result.rotation=RotationDetector()
+        result.brake_rotation=BrakeRotationDetector()
+        result.traffic_previous=None
+        c=self.current
+        if c is not None:
+            current=c.copy()
+            for key in ("bins","traffic","local_traffic","reasons","rotations"):
+                current[key]=copy(c[key])
+            current["resources"]=deepcopy(c["resources"])
+            current["ab"]=deepcopy(c["ab"])
+            result.current=current
+        return result
+
     def _reset(self):
         self.cache.clear()
         self.rotation.reset()
@@ -300,7 +327,7 @@ class RunEvidenceCollector:
                             setup=None, context=self.context, length=self.length, sectors=self.sector_starts_m,
                             weather=None, compound=None, fuel=None, age=None,
                             wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
-                            ab_initialized=False, traffic={}, local_traffic={}, resources=ResourceTracker(), initialized=False)
+                            ab_initialized=False, traffic={}, local_traffic={}, resources=ResourceTracker(), initialized=False, game_valid=None)
         if not observed_boundary or not -20 <= distance <= 100:
             self.current["reasons"].add("partial_start")
 
@@ -397,7 +424,7 @@ class RunEvidenceCollector:
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source,tuple(sorted(c["local_traffic"].items())),c["length"],c["sectors"]))
+            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source,tuple(sorted(c["local_traffic"].items())),c["length"],c["sectors"],True,c["game_valid"]))
 
     def feed(self, rows):
         for row in rows:
@@ -514,7 +541,12 @@ class RunEvidenceCollector:
                 self._new_lap(lap, row, distance, observed_boundary=False)
             elif lap != self.current["lap"]:
                 consecutive = lap == self.current["lap"] + 1
-                if consecutive and -20 <= distance <= 100:
+                if consecutive:
+                    # An observed game lap transition is independent of how
+                    # many distance bins we measured. A late boundary cannot
+                    # prove a complete measurement or authorize strict A/B.
+                    if not -20 <= distance <= 100:
+                        self.current["reasons"].add("partial_finish")
                     self._finish(row, facts.get("lastlap"))
                 self._new_lap(lap, row, distance, observed_boundary=consecutive)
             c = self.current
@@ -550,8 +582,15 @@ class RunEvidenceCollector:
                 r.add("caution_or_unknown")
             if context.get("weather") is None or context.get("weather") != c["weather"]:
                 r.add("weather_missing_or_changed")
-            if facts.get("lap_invalid") != 0:
+            invalid=facts.get("lap_invalid")
+            if invalid != 0:
                 r.add("invalid_or_unknown")
+            if invalid == 1:
+                c["game_valid"]=False
+            elif invalid == 0 and c["game_valid"] is not False:
+                c["game_valid"]=True
+            elif c["game_valid"] is not False:
+                c["game_valid"]=None
             if facts.get("pit_status") != 0 or facts.get("driver_status") not in (1,4):
                 r.add("pit_or_non_flying")
             if self.length is None or not 0 <= distance < self.length:

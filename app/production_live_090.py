@@ -281,7 +281,7 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     return replace(state,advice=None,ai_advice=advice)
 
 
-def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
+def _directed_setup_practice(state,snapshot,scope,profile,now,*,received_at=None):
     """Translate a chosen experiment into an actual driver task. Do not
     override a model abstention or an older completed comparison."""
     received_at=now if received_at is None else received_at
@@ -328,6 +328,75 @@ def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
         # even provisionally represent. Keep the factual driving observation.
         return replace(state,ai_advice=None) if state.ai_advice and state.ai_advice.kind=="test" else state
     return replace(state,ai_advice=box_invitation(a))
+
+
+def _stint_advice(state,snapshot,profile,now,received_at):
+    """Fresh resource instructions are independent of CarSetup and Qwen."""
+    task=state.stint_task
+    data=snapshot.data
+    ages=snapshot.data_ages or {}
+    if (task is None or practice_owner(snapshot,profile)!=state.owner
+            or not 0<=now-state.updated_at<=2 or not 0<=now-received_at<=.5
+            or any(not 0<=ages.get(k,float("inf"))+now-received_at<=.5
+                   for k in ("driver_status","pit_status","fuel","weekend"))
+            or data.get("driver_status") not in (1,4) or data.get("pit_status")!=0):
+        return None
+    fuel=data.get("fuel")
+    if type(fuel) not in (int,float) or not math.isfinite(fuel) or not 0<=fuel<=200:
+        return None
+    b=task.budget
+    refs=("practice_stint",task.phase)+tuple(f"lap:{n}@{a}-{z}" for n,a,z in b.sources)
+    if task.mandatory:
+        refs+=("practice_resource_box",)
+    if task.returning:
+        refs+=("practice_stint_box",)
+    metrics=tuple((k,v) for k,v in (("fuel_kg",b.fuel_kg),
+        ("max_measured_burn_kg_per_lap",b.burn_kg),("time_left_s",b.time_left_s),
+        ("max_measured_lap_seconds",b.lap_seconds),("fuel_budget_laps",b.fuel_laps),
+        ("time_budget_laps",b.time_laps),("measured_laps",task.measurements)) if v is not None)
+    return LiveSetupAdvice(state.owner,None,task.lap,task.at,"observation",
+        f"practice_stint:{state.session_link}:{task.token}:{task.phase}",(),tuple(n for n,_,_ in b.sources),
+        task.text,refs,live_metrics=metrics)
+
+
+def directed_practice(state,snapshot,scope,profile,now,*,received_at=None):
+    received_at=now if received_at is None else received_at
+    task=_stint_advice(state,snapshot,profile,now,received_at)
+    if task is not None and state.stint_task.mandatory:
+        # Do not race an outstanding setup instruction. Request a return,
+        # even with incomplete setup packets or a pending/accepted AI review.
+        return replace(state,advice=task,ai_advice=None,trial_options=(),selected_trial=None)
+    directed=_directed_setup_practice(state,snapshot,scope,profile,now,received_at=received_at)
+    if task is None:
+        if (state.stint_return_required and snapshot.data.get("driver_status") in (1,4)
+                and 0<=now-state.updated_at<=2 and 0<=now-received_at<=.5
+                and not (directed.ai_advice and directed.ai_advice.kind=="result")):
+            return replace(directed,advice=None,ai_advice=None,trial_options=(),selected_trial=None)
+        return directed
+    active=directed.ai_advice
+    # An actual valid experiment is more useful than a general stint review.
+    # While on track a control-only baseline cannot override a planned return.
+    if active and (active.kind=="result" or active.kind=="test" and
+            (":box" in active.code or ":trial" in active.code or ":garage:" in active.code)):
+        return directed
+    if state.stint_task.returning:
+        plan=state.practice_plan
+        if plan and plan.stage=="baseline" and active and ":baseline" in active.code:
+            # The setup-side gate has verified this baseline and its evidence;
+            # reuse only the finding, not its currently unusable on-track task.
+            h=plan.hypothesis
+            if h.primary_metric=="wear_delta_pp_per_lap" and h.baseline:
+                finding=active.text.split(" Сетап не меняй.",1)[0]
+                text=(finding+" В конце круга вернись в боксы. Сетап пока не меняй; "
+                      "подготовим контрольный выезд на том же составе шин.")
+                if len(text)<=400:
+                    task=replace(task,text=text,evidence=task.evidence+active.evidence)
+        return replace(directed,advice=task,ai_advice=None)
+    if state.practice_plan is None and state.practice_review is None and not (
+            active and active.kind in ("test","result") or directed.advice and directed.advice.kind=="result"):
+        return replace(directed,ai_advice=task)
+    return directed
+
 
 
 class ProductionLive090:
@@ -636,7 +705,10 @@ class ProductionLive090:
                 state=replace(state,advice=factual,options=options,ai_advice=extra,effect=None,trial_options=(),analysis_context=None,
                     analysis_summary=state.analysis_summary+" Сетап: нет свежего подтверждения; анализ практики продолжается.",
                     analysis_disposition="",selected_trial=None,briefing="",practice_plan=None,practice_review=None)
-                if pending_task:
+                resource=_stint_advice(state,snapshot,profile,time.monotonic(),received_at)
+                if resource is not None and state.stint_task.returning:
+                    return self._briefing_status(replace(state,advice=resource,ai_advice=None),snapshot,time.monotonic())
+                if pending_task or (state.stint_return_required and 0<=time.monotonic()-state.updated_at<=2.):
                     state=replace(state,advice=None,options=(),ai_advice=None,
                         analysis_summary=state.analysis_summary+" Ожидаем подтверждение сетапа для текущей проверки.")
                     return self._briefing_status(state,snapshot,time.monotonic())

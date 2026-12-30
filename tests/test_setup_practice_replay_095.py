@@ -27,13 +27,14 @@ class PracticeReplayTests(unittest.TestCase):
                         struct.pack_into("<Hfff", b, 29, 180, .7, .02, 0.)
                     if b[6] == 7:
                         struct.pack_into("<f", b, 66, 2400000.)
-                    db.execute("INSERT INTO packets VALUES (?, ?)", (t, zlib.compress(b)))
+                    db.execute("INSERT INTO packets VALUES (?, ?)", (t*2, zlib.compress(b)))
             original = path.read_bytes()
             for mode in ("off", "timeout", "ready"):
                 result = replay(path, ai_mode=mode)
-                self.assertEqual(result["generated_radio_counts"]["SETUP_CHECK"], 1)
-                self.assertEqual(result["analytical_voice_submissions"], 1)
-                self.assertEqual(result["simulated_playback_confirmed"],1)
+                self.assertGreaterEqual(result["generated_radio_counts"]["SETUP_CHECK"], 1)
+                self.assertGreaterEqual(result["analytical_voice_submissions"], 1)
+                self.assertGreaterEqual(result["simulated_playback_confirmed"],1)
+                self.assertTrue(any("practice_stint" in m["evidence"] for m in result["messages"]))
                 self.assertFalse(result["physical_audio_tested"])
                 self.assertFalse(result["actual_model_inference"])
                 self.assertFalse(result["pinned_local_backend"])

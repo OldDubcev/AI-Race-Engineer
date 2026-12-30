@@ -316,19 +316,21 @@ class EngineerConversation:
         briefing=advice.code=="qualifying_briefing" and "qualifying_briefing" in advice.evidence
         from weekend_engineering import QUALIFYING,SPRINT_QUALIFYING
         stages={1,2,3,4}|(QUALIFYING|SPRINT_QUALIFYING if briefing else set())
-        action=(advice.kind in ("test","result") or advice.code in ("practice_briefing","qualifying_briefing")
+        urgent="practice_resource_box" in advice.evidence
+        stint="practice_stint" in advice.evidence
+        action=(stint or advice.kind in ("test","result") or advice.code in ("practice_briefing","qualifying_briefing")
                 or advice.code.startswith("driver_check:") or ":garage:" in advice.code)
         supplemental=not action and any(x in advice.evidence for x in ("local_ai_selection","local_ai_analysis"))
-        category=(("SETUP_GARAGE" if ":garage:" in advice.code else "SETUP_ACTION") if action
+        category=("PRACTICE_RESOURCE" if urgent else "PRACTICE_STINT" if stint else ("SETUP_GARAGE" if ":garage:" in advice.code else "SETUP_ACTION") if action
                   else "SETUP_AI" if supplemental else "SETUP_PRIMARY")
-        cooldown=15 if action else 45
+        cooldown=5 if urgent else 15 if action else 45
         if (self._owner!=(profile,f"{uid}:{player}")
                 or self._generation!=f"{uid}:{player}:{generation}"
                 or self._previous.get("session_type_id") not in stages
                 or briefing and (self._previous.get("driver_status")!=0 or not 0<=self._previous.get("speed",-1)<=2)
                 or self._previous.get("result_status") in (3,4,5,6,7)
                 or not callable(validator) or not 1<=len(advice.text)<=400
-                or now-self._last_spoke<8 or now-self._last.get(category,-math.inf)<cooldown
+                or now-self._last_spoke<(2 if urgent else 8) or now-self._last.get(category,-math.inf)<cooldown
                 or supplemental and now-self._last.get("SETUP_PRIMARY",-math.inf)<12):
             return None
         try:
@@ -341,7 +343,8 @@ class EngineerConversation:
         self._last[category]=now
         # Preserve the exact location and bounded observed facts in the
         # existing journal (no schema change; old entries remain readable).
-        measured=[]
+        measured=[(k,v) for k,v in getattr(advice,"live_metrics",()) if
+            isinstance(k,str) and len(k)<=48 and type(v) in (float,int) and math.isfinite(v)]
         region=getattr(advice,"region_m",())
         if (len(region)==2 and all(type(v) in (int,float) and math.isfinite(v) for v in region)
                 and 0<=region[0]<region[1]<=30000):
@@ -352,7 +355,7 @@ class EngineerConversation:
                 if (type(lap) is int and 1<=lap<=255 and isinstance(name,str)
                         and len(name)<=48 and type(value) in (int,float) and math.isfinite(value)):
                     measured.append((f"lap_{lap}_{name}",value))
-        return self._entry(now,int(self._previous["lap"]) if "lap" in self._previous else None,False,"SETUP_CHECK",3,
+        return self._entry(now,int(self._previous["lap"]) if "lap" in self._previous else None,False,"SETUP_CHECK",1 if urgent else 3,
                            advice.text,advice.evidence,measurements=tuple(measured[:32]))
 
     def update(self, facts, *, now, context_state=None, simulation=False):

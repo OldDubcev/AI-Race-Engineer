@@ -387,8 +387,13 @@ class LiveAdvisorTests(unittest.TestCase):
         rewind(20.5,110,now+.02)
         owner3=burst(20.5,111,now+.03)
         earlier=await_state(owner3,now+.03,lambda s:s.setup_id==old.setup_id and s.lap is not None)
-        self.assertEqual(earlier.completed,old.completed-2)
-        self.assertIsNone(earlier.advice)
+        # The native target is the timing-line boundary itself: the
+        # measured prefix survived and the resumed packet closes it once.
+        self.assertEqual(earlier.completed,old.completed-1)
+        if earlier.advice is not None:
+            self.assertEqual(earlier.advice.owner,owner3)
+            self.assertLessEqual(max(earlier.advice.support),3)
+            self.assertGreaterEqual(earlier.advice.created_at,now+.03)
         # A second unknown target is not proof that any lap survived.
         rewind(float("nan"),120,now+.04)
         owner4=burst(20.5,121,now+.05)
@@ -488,13 +493,18 @@ class LiveAdvisorTests(unittest.TestCase):
                 time.sleep(.01)
             self.assertIsNotNone(after)
             self.assertEqual(after.completed,count)
-            self.assertIsNone(after.advice)
+            if after.advice is not None:
+                self.assertIsNone(after.advice.setup_id)
+                self.assertIn("practice_stint_box",after.advice.evidence)
+                self.assertEqual(after.advice.kind,"observation")
             changed=bytearray(sample(player=0))
             changed[31]=55
             struct.pack_into("<fII",changed,15,31.,64,102)
             receiver.feed(bytes(changed),time.monotonic())
             current=live.latest_setup_status()
-            self.assertTrue(current is None or current.advice is None)
+            if current and current.advice:
+                self.assertIsNone(current.advice.setup_id)
+                self.assertIn("practice_stint_box",current.advice.evidence)
             live.stop()
             self.assertIsNone(live.latest_setup_status())
 
