@@ -73,7 +73,8 @@ class RaceEngineerD(unittest.TestCase):
                            rows={param:("0","100","1")},profile_id=OWNER[0],simulation=False,**kw)
         self.assertIsNotNone(scope)
         # On track: actionable conditional directions, never an unverified value.
-        snap.data.update(speed=180,driver_status=1)
+        snap.data.update(speed=180,driver_status=1,pit_status=0,fuel=state.stint_budget.fuel_kg)
+        snap.data_ages.update(pit_status=.05,fuel=.05)
         result=directed_practice(state,snap,scope,OWNER[0],now)
         self.assertIn(":box:",result.ai_advice.code)
         self.assertIn("вернись в боксы",result.ai_advice.text)
@@ -92,6 +93,27 @@ class RaceEngineerD(unittest.TestCase):
         self.assertIn("было",numeric.ai_advice.text)
         self.assertLessEqual(len(numeric.ai_advice.text),400)
         self.assertNotIn("вернись",numeric.ai_advice.text)
+
+    def test_resource_priority_does_not_allow_stale_or_unfunded_trial(self):
+        snap=self.snapshot(); state=self.reviewed; now=state.updated_at
+        self.assertTrue(state.stint_return_required)
+        p=state.selected_trial.parameter
+        anchor=menu_anchor(snap,profile_id=OWNER[0],simulation=False,received_at=now,now=now)
+        scope=qualify_menu(snap,anchor=anchor,revision="synthetic",confirmed=True,
+                           rows={p:("0","100","1")},profile_id=OWNER[0],simulation=False,
+                           received_at=now,now=now)
+        snap.data.update(speed=180,driver_status=1,pit_status=0,fuel=1.0)
+        snap.data_ages.update(pit_status=.05,fuel=.05)
+        mandatory=replace(state,stint_task=replace(state.stint_task,phase="fuel_box"))
+        result=directed_practice(mandatory,snap,scope,OWNER[0],now)
+        self.assertIn("practice_resource_box",result.advice.evidence)
+        self.assertIsNone(result.ai_advice)
+        self.assertFalse(result.selected_trial)
+        snap.data_ages["fuel"]=1.0
+        stale=directed_practice(mandatory,snap,scope,OWNER[0],now)
+        self.assertIsNone(stale.ai_advice)
+        self.assertIsNone(stale.advice)
+        self.assertFalse(stale.selected_trial)
 
     def test_inlap_preserves_exact_decision_until_garage(self):
         _,core=collect(direct="front_suspension")

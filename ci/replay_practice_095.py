@@ -33,6 +33,8 @@ from live_setup_advisor import LiveSetupCore, LiveSetupWorker, PACKETS, practice
 from local_engineer_ai import (Selection, WAIT_SECONDS, DECISION_TIMEOUT, permitted_checks,
     practice_reviews, OllamaBackend, Assessment, validate_practice, validate_engineering)
 from production_live_090 import ProductionLive090
+from setup_qualifying_briefing import snapshot_memory, target_stage
+from weekend_engineering import from_live_weekend
 from replay_stream_090 import _verified_packet
 from ui.live_screens_090 import LiveScreens090
 from practice_behavior_trace_095 import BehaviorTrace, lap_record, hypothesis_record, plan_record
@@ -191,8 +193,9 @@ class SynchronousSetup:
     """Same core as LIVE, without concurrent worker scheduling."""
     latest = LiveSetupWorker.latest
 
-    def __init__(self, mode, clock, trace=None, backend=None):
-        self.core = LiveSetupCore()
+    def __init__(self, mode, clock, trace=None, backend=None, core=None):
+        self.core = core if core is not None else LiveSetupCore()
+        self._weekend_snapshot = snapshot_memory(self.core)
         self.trace = trace
         self.ai = (None if mode == "off" else MeasuredDecisionProbe(clock, backend)
                    if mode == "installed" else DecisionProbe(mode, clock))
@@ -219,6 +222,9 @@ class SynchronousSetup:
                 self.ai.offer(None)
             return
         if owner != self.core.owner:
+            previous = self.core.owner
+            if previous is not None and (previous[0]!=owner[0] or previous[2]!=owner[2] or previous[1]==owner[1]):
+                self._weekend_snapshot=None
             rewind = tuple((ordinal, target) for ordinal, target in snap.setup_rewinds
                            if ordinal > self._ordinal)
             native = (self.core.owner is not None and owner[:3] == self.core.owner[:3]
@@ -282,9 +288,13 @@ class SynchronousSetup:
                 self.transitions.append(dict(t=round(t,2),stage=p.stage,parameter=p.hypothesis.parameter,
                     outcome=p.outcome,confirmed=p.confirmed,model="practice_model_v3" in p.review_evidence))
 
+    weekend_snapshot = LiveSetupWorker.weekend_snapshot
+
     def sample(self, snap):
         self._owner = practice_owner(snap, PROFILE)
         self._latest = self.core.state() if self._owner == self.core.owner else None
+        if self._owner is not None:
+            self._weekend_snapshot = snapshot_memory(self.core) if self._latest is not None else None
         if self.ai is not None:
             state=self._latest
             review=state.practice_review if state is not None else None
@@ -399,7 +409,7 @@ class VoiceProbe:
         self._setup_validators.clear()
 
 
-def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress=None):
+def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress=None, core=None):
     if ai_mode not in ("off", "ready", "timeout", "installed"):
         raise ValueError("Unsupported AI mode")
     real_backend = ai_mode == "installed" and backend is None
@@ -409,7 +419,7 @@ def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress
     clock.monotonic = lambda: clock.now
     acc = LiveAccumulator090()
     trace = BehaviorTrace()
-    worker = SynchronousSetup(ai_mode, clock, trace=trace, backend=backend)
+    worker = SynchronousSetup(ai_mode, clock, trace=trace, backend=backend, core=core)
     capture = RadioCapture(PROFILE)
     voice = VoiceProbe(clock)
     identity = SimpleNamespace(profile_id=PROFILE)
@@ -438,8 +448,9 @@ def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress
     last, tick = 0., 0.
     max_completed = 0
     latest_quality = (0, 0)
+    briefing = None
     def poll(t):
-        nonlocal max_completed, latest_quality
+        nonlocal max_completed, latest_quality, briefing
         clock.now = t
         worker.sample(acc.snapshot(t))
         if worker._latest is not None:
@@ -448,6 +459,14 @@ def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress
             if recent:
                 latest_quality = (sum(lap.eligible for lap in recent), len(recent))
         host._tick()
+        # Preserve the last evidence actually available during a fresh
+        # qualifying/last-practice snapshot, not an invented end-of-session.
+        view=from_live_weekend(acc.snapshot(t),profile_id=PROFILE)
+        if target_stage(view) is not None:
+            current=service.latest_weekend_briefing()
+            if current.status=="evidence":
+                briefing={"t":round(t,2),"status":current.status,"text":current.text,
+                          "radio":current.radio,"evidence":list(current.evidence)}
 
     # Patch only modules needing the virtual clock; no process-wide time warp.
     with (closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db,
@@ -495,7 +514,10 @@ def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress
                  simulated_delivery=by_sequence.get(row.sequence))
                  for row in journal]
     originals = [journal_row(row) for row in original.get("entries", ())]
+    memory=worker.weekend_snapshot()
     return {
+        "weekend_memory_laps_by_stage":dict(Counter(l.stage for l in memory.laps)) if memory else {},
+        "weekend_briefing":briefing,
         "packets": sum(counts.values()), "duration_s": round(last, 2),
         "flashbacks_recognized": acc.flashback_count,
         "max_processed_laps_current_setup": max_completed,
@@ -535,8 +557,16 @@ if __name__ == "__main__":
                         help="Simulated off/ready/timeout, or actual pinned model on loopback (installed)")
     parser.add_argument("--ollama-port", type=int, default=11434,
                         help="Explicit local runtime port for --ai installed; no download")
+    parser.add_argument("--next-practice", action="append", default=[],
+                        help="Explicit next owned session archive (same weekend); retains LIVE memory, not A/B authority")
     parser.add_argument("--progress", action="store_true", help="Packet progress to stderr")
     args = parser.parse_args()
     progress = (lambda n, t: print(f"{n} packets, capture {t:.1f}s", file=sys.stderr, flush=True)) if args.progress else None
-    print(json.dumps(replay(args.recording, ai_mode=args.ai, ollama_port=args.ollama_port,
-                            progress=progress), ensure_ascii=False, indent=2, allow_nan=False))
+    if args.next_practice:
+        core=LiveSetupCore()
+        results=[replay(path,ai_mode=args.ai,ollama_port=args.ollama_port,progress=progress,core=core)
+                 for path in (args.recording,*args.next_practice)]
+        out={"mode":"sequential_owned_sessions","sessions":results}
+    else:
+        out=replay(args.recording,ai_mode=args.ai,ollama_port=args.ollama_port,progress=progress)
+    print(json.dumps(out, ensure_ascii=False, indent=2, allow_nan=False))

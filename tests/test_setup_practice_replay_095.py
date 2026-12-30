@@ -48,6 +48,32 @@ class PracticeReplayTests(unittest.TestCase):
                 self.assertTrue(any("Лучший" in m["text"] for m in result["messages"]))
                 self.assertEqual(path.read_bytes(), original)
 
+    def test_sequential_replay_preserves_verified_weekend_and_briefing(self):
+        from live_setup_advisor import LiveSetupCore
+        with tempfile.TemporaryDirectory() as home:
+            core=LiveSetupCore()
+            def run(stage,uid,link,other_weekend=False):
+                path=Path(home)/f"practice-{stage}-{link}.sqlite"
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute("CREATE TABLE packets(t REAL, b BLOB)")
+                    for packet,t in stream(stage=stage,uid=uid,link=link,laps=3,neutral=True):
+                        b=bytearray(packet)
+                        if b[6]==1 and other_weekend:
+                            struct.pack_into("<I",b,674,99)
+                        db.execute("INSERT INTO packets VALUES (?, ?)",(t,zlib.compress(b)))
+                return replay(path,ai_mode="off",core=core)
+            for stage in (1,2,3):
+                result=run(stage,bytes((stage,))*8,10+stage)
+                self.assertEqual(set(result["weekend_memory_laps_by_stage"]),set(range(1,stage+1)))
+            self.assertIsNotNone(result["weekend_briefing"])
+            self.assertIn("practice_stages:3",result["weekend_briefing"]["evidence"])
+            self.assertIn("FP1:",result["weekend_briefing"]["text"])
+            self.assertIn("FP2:",result["weekend_briefing"]["text"])
+            self.assertIn("FP3:",result["weekend_briefing"]["text"])
+            new=run(3,b"abcdefgh",29,other_weekend=True)
+            self.assertEqual(set(new["weekend_memory_laps_by_stage"]),{3})
+            self.assertIn("practice_stages:1",new["weekend_briefing"]["evidence"])
+
     def test_v3_review_is_pinned_and_applied_on_raw_replay(self):
         from test_setup_practice_block_b_095 import packets
         with tempfile.TemporaryDirectory() as home:

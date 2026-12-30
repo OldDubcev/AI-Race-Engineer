@@ -15,7 +15,7 @@ import time
 
 from data_core_replay import project_owned_packet
 from setup_run_evidence import RunEvidenceCollector, RUN_CHANNELS
-from practice_stint import PracticeStintPlanner
+from weekend_intelligence import PracticeStintPlanner
 from setup_diagnostics import diagnose_run, observe_lap, practice_hypotheses
 from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN

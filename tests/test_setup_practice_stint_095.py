@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
 
-from practice_stint import PracticeStintPlanner,estimate_budget
+from weekend_intelligence import PracticeStintPlanner,estimate_budget
 from test_setup_live_advisor_095 import stream,OWNER
 from live_setup_advisor import LiveSetupCore
 
