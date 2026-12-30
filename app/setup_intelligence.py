@@ -151,7 +151,9 @@ def analyze_recording(laps, *, profile_id, recording_id):
                 if row.start_sequence not in source_laps:
                     continue
                 for event in row.symptoms:
-                    if event.sector not in (1,2,3):
+                    # Tyre wear is cumulative; a sampled location is not
+                    # the cause or a local corner measurement.
+                    if event.sector not in (1,2,3) or event.code.startswith("tyre_wear_"):
                         continue
                     k=(event.code,event.bin_index,event.phase,event.sector)
                     witnesses.setdefault(k,[]).append(row.start_sequence)

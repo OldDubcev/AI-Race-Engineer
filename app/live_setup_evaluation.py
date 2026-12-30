@@ -107,7 +107,7 @@ class LiveEffect:
             if m.followup_direction and m.status=="worse" and self.pace_status!="observed_faster":
                 text+=" Если настройка доступна в гараже, попробуй вернуться к прежнему значению и повторить серию."
             elif m.status=="better" and self.wear_status not in ("worse","mixed") and self.pace_status!="observed_slower":
-                text+=" Пока оставим для проверки следующей серии, причинность ещё не доказана."
+                text+=" Оставь настройку, проедь ещё три зачётных круга; причинность ещё не доказана."
             else:
                 text+=" Окончательный эффект не установлен."
             return text
@@ -126,7 +126,7 @@ class LiveEffect:
             if b<=1:
                 if self.wear_status in ("worse","mixed"):
                     return "На разгоне сбросов газа стало меньше, но износ некоторых шин вырос. Пока не делаем окончательных выводов."
-                return "В той же зоне на разгоне сбросов газа стало меньше. Пока оставляем настройку, проверим темп."
+                return "На разгоне сбросов газа стало меньше. Оставь настройку, проедь ещё три зачётных круга; сравним темп."
             if b==a:
                 return "Сброс газа в этой зоне остаётся. Пока не будем уменьшать дифференциал дальше."
             return "На разгоне эффект пока неочевиден. Продолжай, нужно больше данных."
@@ -452,7 +452,7 @@ def evaluate_practice_probe(p,variant):
             "guard_worse":"ухудшение контрольного показателя","inconclusive":"разница в пределах разброса"}[status]+"."
         compromised=wear in ("mixed","worse") or pace=="observed_slower"
     if status=="better" and not compromised:
-        action=("Пока оставим вариант для следующей проверки, окончательный эффект не доказан."
+        action=("Пока оставим этот вариант. Проедь ещё три зачётных круга. Окончательный эффект не доказан."
                 if clean else "Локально лучше; общий темп и износ не сопоставлены. Пока не закрепляем изменение.")
         outcome="keep_for_check" if clean else "local_only"
     elif status in ("worse","guard_worse") and pace!="observed_faster" and not (wear=="better" and h.region_m):

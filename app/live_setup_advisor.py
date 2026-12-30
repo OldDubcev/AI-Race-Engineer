@@ -41,6 +41,70 @@ PLAN_SECONDS=150.
 SETUP_UNCERTAIN=frozenset(("setup_missing_or_changed","setup_changed"))
 
 
+DRIVER_TOPICS=frozenset(("steering_response","loaded_steering_reversal","exit_throttle_lift",
+                         "brake_reapplication","vertical_load_change","local_pace"))
+
+
+def driver_topic(code):
+    """One measured driving question across strict and descriptive paths."""
+    if code.startswith("progress:"):
+        code=code.rsplit(":",1)[-1].removeprefix("driving_")
+    return code if code in DRIVER_TOPICS else None
+
+
+def _landmark(location):
+    if location is None:
+        return None
+    if location.corner:
+        return ("corner",location.corner)
+    if location.segment:
+        return ("segment",location.segment)
+    return None
+
+
+def _driver_rank(advice):
+    if not advice.measured_events or not all(e[-1]==CLEAR for e in advice.measured_events):
+        return 0
+    # A qualified multi-lap diagnostic adds information beyond a descriptive
+    # two-lap observation, once. It still does not establish a setup cause.
+    return 1 if advice.code.startswith("progress:") else 2
+
+
+def _driver_identity(setup,aux,topic,region,location,rank):
+    # Preserve a previous uncertain report separately from later corroboration
+    # so rewinding past the latter does not erase the former.
+    return (setup,aux,topic,(_landmark(location),rank),region),("driver",rank)
+
+
+def _driver_action(text,location):
+    """A local check must be actionable even when a numbered anchor is
+    unavailable. Never refer to an unidentified 'this section' in radio."""
+    if location is not None and location.identified:
+        return text
+    return (text.replace("на этом участке","на следующем зачётном круге")
+            .replace("этот участок","следующий зачётный круг")
+            .replace("этот отрезок","следующий зачётный круг")
+            .replace("тот же участок","измерения на следующем зачётном круге"))
+
+
+def _check_already_requested(advice,check):
+    text=advice.text.lower()
+    # Requires the relevant action in the actual primary text, not merely
+    # the same symptom. Distinct Qwen judgements are still available.
+    needles={
+        "repeat_line":("траектори","скорость входа"),
+        "smooth_steering":("плавн","рул"),
+        "smooth_throttle":("плавн","газ"),
+        "repeat_braking":("точк","тормож","отпуска"),
+        "compare_pace":("два зачётных круга","ритм"),
+        "observe_wear":("проедь","круга","износ"),
+        "observe_temperature":("проедь","круга","температур"),
+        "observe_fuel":("проедь","круга","расход"),
+        "repeat_conditions":("сетап","три зачётных круга","комплект"),
+    }.get(check,())
+    return bool(needles and all(n in text for n in needles))
+
+
 @dataclass(frozen=True)
 class LiveSetupAdvice:
     owner: tuple
@@ -71,13 +135,15 @@ class LiveSetupAdvice:
             return ("qualifying_briefing",self.proof)
         topic=self.code
         region=self.region_m
+        driving=driver_topic(topic)
+        if driving and self.kind=="observation":
+            topic=driving+(":"+("uncertain","clear","corroborated")[_driver_rank(self)])
+            region=_landmark(self.location) or region
+            return self.owner,self.setup_id,self.kind,topic,region
         if self.code.startswith("tyre_wear_"):
             region=()
         elif self.location and (self.location.corner or self.location.segment) and self.kind in ("observation","test"):
             region=self.location.topic
-        if topic.startswith("progress:") and ":driving_" in topic:
-            topic=topic.rsplit(":",1)[-1]
-            topic+=":clear" if all(e[-1]==CLEAR for e in self.measured_events) else ":uncertain"
         return self.owner,self.setup_id,self.kind,topic,region
 
 
@@ -510,7 +576,7 @@ class LiveSetupCore:
             if current is None:
                 continue
             c,rows=current
-            text=(self._where(c.region_m,rows[0].phase,rows[0].sector)+" "+c.rationale+" Если разрешено, в гараже повторим прежний вариант.")
+            text=(self._where(c.region_m,rows[0].phase,rows[0].sector,laps=window)+" "+c.rationale+" Если разрешено, в гараже повторим прежний вариант.")
             refs=("live_raw_setup","calibrated_ab")+tuple(
                 f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)
             measured=tuple((r.lap,round(r.distance_m,1),round(dict(r.metrics).get("speed_kph",0),1),
@@ -519,7 +585,7 @@ class LiveSetupCore:
             qualified.append(LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,
                 "test","calibrated:"+c.parameter,c.region_m,tuple(l.lap for l in window),text,refs,
                 c.rationale,measured,c.parameter,c.direction,rule.alternatives,rows[0].phase,rows[0].sector,
-                ("calibrated-ab",rule.metric,rule.guard),c,self._location(c.region_m,rows[0].phase,rows[0].sector)))
+                ("calibrated-ab",rule.metric,rule.guard),c,self._location(c.region_m,rows[0].phase,rows[0].sector,laps=window)))
         return tuple(qualified[:4])
 
     def _completed_lap(self,now):
@@ -606,7 +672,7 @@ class LiveSetupCore:
                 if checked:
                     text,rows,measured=checked
                     region=self.driver_check.region
-                    location=self._location(region,phase="turn_exit")
+                    location=self._location(region,phase="turn_exit",laps=rows)
                     self.advice=LiveSetupAdvice(self.owner,self.setup_id,lap.lap,now,"observation",
                         "driver_check:exit_throttle_lift",region,tuple(l.lap for l in rows),
                         (location.text+" " if location else "")+text,
@@ -683,9 +749,14 @@ class LiveSetupCore:
         novel=[]
         for a in choices:
             cumulative=a.code.startswith("tyre_wear_")
-            key=(a.setup_id,self.setup_aux,a.code,() if cumulative else a.region_m)
-            signature=(a.kind,a.direction,None if cumulative else a.phase,
-                       () if cumulative else tuple(sorted({e[-1] for e in a.measured_events})))
+            driving=driver_topic(a.code)
+            if driving:
+                key,signature=_driver_identity(a.setup_id,self.setup_aux,driving,a.region_m,a.location,
+                    _driver_rank(a))
+            else:
+                key=(a.setup_id,self.setup_aux,a.code,() if cumulative else a.region_m)
+                signature=(a.kind,a.direction,None if cumulative else a.phase,
+                           () if cumulative else tuple(sorted({e[-1] for e in a.measured_events})))
             if cumulative:
                 deltas=[abs(v) for e in a.measured_events for k,v in e[3] if k=="wear_delta_pp"]
                 signature+=(round(median(deltas)/2) if deltas else None,)
@@ -701,13 +772,51 @@ class LiveSetupCore:
         self.options=tuple(a for a,_,_ in novel[:6])
 
     def _already_seen(self,key,signature):
-        if self.progress_seen.get(key,(None,None))[0]==signature:
+        def same(old):
+            if old is None:
+                return False
+            if signature==old:
+                return True
+            # More certain local evidence warrants one update; a later
+            # return to traffic or unknown quality does not.
+            if isinstance(signature,tuple) and signature and signature[0]=="driver":
+                return isinstance(old,tuple) and len(old)==2 and old[0]=="driver" and old[1]>=signature[1]
+            if isinstance(signature,tuple) and signature and signature[0]=="metric" and isinstance(old,tuple) and old[:2]==signature[:2]:
+                limits={"pace":(.10,.30),"fuel":(.10,),"wear":(.20,),"setup_pace":(.20,)}
+                changes=limits.get(signature[1],())
+                if signature[1]=="pace":
+                    if old[2]!=signature[2]:
+                        return False  # first lone lap vs a measured series
+                    left,right=old[3:],signature[3:]
+                else:
+                    left,right=old[2:],signature[2:]
+                return len(left)==len(right)==len(changes) and all(abs(a-b)<tol-1e-9
+                    for a,b,tol in zip(left,right,changes))
+            return False
+        if same(self.progress_seen.get(key,(None,None))[0]):
             return True
         if not key[-1]:
             return False
-        # Adjacent-bin drift from a slightly different racing line is not
-        # a different issue. Never coalesce unrelated symptoms/parameters.
-        return any(k[:3]==key[:3] and related(k[-1],key[-1]) and v[0]==signature
+        # A numbered landmark can span many bins. A small adjacent-bin
+        # drift also represents the same issue even if a label gets better.
+        def same_place(k):
+            if len(k)==len(key)==5:
+                a,b=k[3][0],key[3][0]
+                if a is not None and b is not None:
+                    if a==b:
+                        return True
+                    # Adjacent numbered corners are distinct driving tasks.
+                    # A localized single corner and its containing group may
+                    # still describe the same nearby measured region.
+                    if a[0]==b[0]=="corner":
+                        left,right=(tuple(map(int,x[1].split("–"))) for x in (a,b))
+                        return (max(left[0],right[0])<=min(left[-1],right[-1])
+                                and related(k[-1],key[-1]))
+                    # Distinct named gap/turn labels still require spatial
+                    # corroboration; do not merge unrelated broad windows.
+                return related(k[-1],key[-1])
+            return related(k[-1],key[-1])
+        return any(k[:3]==key[:3] and same_place(k) and same(v[0])
                    for k,v in self.progress_regions.items())
 
     def _remember_observation(self,key,signature):
@@ -786,11 +895,14 @@ class LiveSetupCore:
                 for l in resource):
             return
         choices=[]
-        def add(code,text,detail,support,region=(),events=(),location=None):
+        report_signatures={}
+        def add(code,text,detail,support,region=(),events=(),location=None,signature=None):
             refs=("live_stint_report",code)+((f"region:{region[0]}-{region[1]}m",) if region else ())+tuple(
                 f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in support)
             choices.append(LiveSetupAdvice(self.owner,self.setup_id,laps[-1].lap,now,"observation",
                 f"progress:{count}:{code}",region,tuple(l.lap for l in support),text,refs,detail,events,location=location))
+            if signature is not None:
+                report_signatures[code]=signature
         # Traffic obscures causation, not the driver's measured inputs.
         # When strict recurrence is unavailable, surface a repeated driving
         # observation as a check, NEVER as a mechanical diagnosis or setup edit.
@@ -833,14 +945,21 @@ class LiveSetupCore:
             # A new rolling 3-lap window is not a new finding. Allow a
             # substantially changed traffic state, but rotate away from an
             # unchanged region/topic rather than starving all other facts.
-            key=(self.setup_id,self.setup_aux,topic,region)
-            if self._already_seen(key,clear):
-                continue
             observation,check=descriptions[code]
             phases={e.phase for e in events if e.phase}
             sectors={e.sector for e in events if e.sector}
             location=self._location(region,next(iter(phases)) if len(phases)==1 else None,
-                             next(iter(sectors)) if len(sectors)==1 else None)
+                             next(iter(sectors)) if len(sectors)==1 else None,laps=selected)
+            key,signature=_driver_identity(self.setup_id,self.setup_aux,code,region,location,int(clear))
+            if self._already_seen(key,signature):
+                continue
+            if not location.identified:
+                check={
+                    "steering_response":"На следующем круге сохраняй привычную скорость входа и траекторию.",
+                    "loaded_steering_reversal":"На следующем круге веди машину плавно, без встречных корректировок, если позволяет траектория.",
+                    "exit_throttle_lift":"На следующем круге открывай газ плавно на выходах из поворотов, если позволяет траектория.",
+                    "brake_reapplication":"На следующем круге повторяй привычные точки торможения и плавно отпускай педаль.",
+                }[code]
             text=location.text+" "+observation.capitalize()+"."
             if code=="exit_throttle_lift":
                 drops=[dict(e.metrics).get("throttle_drop") for e in events]
@@ -855,15 +974,15 @@ class LiveSetupCore:
                 if all(e.local_traffic_state==CLEAR for e in events):
                     text+=" Близкая машина позади не доказывает помеху. "+check
                 else:
-                    text+=" Трафик не исключён, повтори на свободной трассе."
+                    text+=" Трафик не исключён. "+("На следующем свободном круге: "+check if location.identified else check.replace("На следующем круге","На следующем свободном круге"))
             else:
                 text+=" "+check
             measured=tuple((e.lap,round(e.distance_m,1),round(e.speed_kph,1),
                             tuple((k,round(v,3)) for k,v in e.metrics if math.isfinite(v)),e.traffic_state)
                            for e in events[:6])
             if len(text)>400:
-                text=location.text+" "+observation.capitalize()+". Причина не установлена. "+("Трафик не исключён. Повтори на свободной трассе." if not clear else check)
-            add(topic,text,f"Repeated measured driver input near {region[0]} m; no causal diagnosis.",
+                text=location.text+" "+observation.capitalize()+". Причина не установлена. "+("Трафик не исключён. " if not clear else "")+check
+            add(topic,_driver_action(text,location),f"Repeated measured driver input near {region[0]} m; no causal diagnosis.",
                 selected,region,measured,location)
             if code=="exit_throttle_lift" and self.driver_check is None:
                 self.driver_check=start_exit_check(laps,self.setup_id,region,events)
@@ -875,14 +994,20 @@ class LiveSetupCore:
                 gap=local_pace_gap(timed,descriptive=True)
             if gap:
                 delta,region,phase,old,new,a,b=gap
-                location=self._location(region,phase)
+                location=self._location(region,phase,laps=(a,b))
                 action=("Повтори точку торможения и плавно отпусти тормоз." if phase in ("approach_braking","turn_entry")
                         else "Повтори траекторию и скорость входа." if phase=="cornering"
                         else "Повтори плавное открытие газа на выходе." if phase in ("turn_exit","exit_acceleration")
-                        else "Повтори этот отрезок в стабильном ритме.")
-                text=f"{location.text} На последнем круге этот участок медленнее на {delta:.2f} секунды. "
+                        else "Проедь следующий зачётный круг в стабильном ритме.")
+                zone="этот участок" if location.identified else "измеренный отрезок"
+                text=f"{location.text} На последнем круге {zone} медленнее на {delta:.2f} секунды. "
                 if descriptive:
                     text+="Причина не установлена: трафик и условия не исключены. На свободной трассе: "
+                if not location.identified:
+                    action=("На следующем зачётном круге повторяй привычные точки торможения и плавно отпускай тормоз." if phase in ("approach_braking","turn_entry")
+                            else "На следующем зачётном круге плавно открывай газ на выходах из поворотов." if phase in ("turn_exit","exit_acceleration")
+                            else "На следующем зачётном круге сохраняй привычную траекторию и скорость входа." if phase=="cornering"
+                            else action)
                 text+=action
                 from setup_traffic import event_state,PRIORITY
                 events=tuple((l.lap,float(region[0]),next(p.speed_kph for p in l.samples if p.bin_index==region[0]//50),
@@ -905,13 +1030,15 @@ class LiveSetupCore:
                 diff=(median(l.lap_time_ms for l in current)-median(l.lap_time_ms for l in prior))/1000
                 phrase="практически одинаков" if abs(diff)<.05 else f"на {abs(diff):.2f} сек. "+("медленнее" if diff>0 else "быстрее")
                 add("setup_pace",f"Замеренный темп серии {phrase} по сравнению с предыдущим сетапом. "
-                    "Условия не сопоставлены. Повтори серию, прежде чем менять настройки.",
-                    "Median lap-time difference; traffic, fuel and tyres may differ, no causal claim.",prior+current)
+                    "Условия не сопоставлены. Проедь три зачётных круга с тем же сетапом и комплектом, прежде чем менять настройки.",
+                    "Median lap-time difference; traffic, fuel and tyres may differ, no causal claim.",prior+current,
+                    signature=("metric","setup_pace",diff))
         if timed:
             best=min(l.lap_time_ms for l in timed)
             mins,ms=divmod(best,60000)
             seconds=ms/1000
             text=f"Лучший из последних замеренных кругов — {mins} мин. {seconds:.2f} сек."
+            spread=0.
             if len(timed)>1:
                 spread=(max(l.lap_time_ms for l in timed)-best)/1000
                 text+=f" Разброс времени — {spread:.2f} сек."
@@ -920,18 +1047,19 @@ class LiveSetupCore:
             elif len(timed)==1:
                 text+=" Это первый замер серии, сравним со следующим кругом."
             else:
-                text+=" Продолжай в том же ритме, проверим следующую серию."
-            add("pace",text,"Measured valid lap times, not a causal setup comparison.",timed)
+                text+=" Темп ровный. Продолжай этот выезд с теми же настройками."
+            add("pace",text,"Measured valid lap times, not a causal setup comparison.",timed,
+                signature=("metric","pace",len(timed)==1,best/1000,spread))
         fuel=[l for l in resource if l.resources.fuel_used_kg is not None]
         if fuel:
             burn=median(l.resources.fuel_used_kg for l in fuel)
             add("fuel",f"По замеренным кругам расход топлива — {burn:.2f} кг на круг.",
-                "Median measured fuel use per lap.",fuel)
+                "Median measured fuel use per lap.",fuel,signature=("metric","fuel",burn))
         wear=[l for l in resource if l.resources.wear_delta_pp is not None]
         if wear:
             delta=median(sum(l.resources.wear_delta_pp)/4 for l in wear)
             add("wear",f"Средний износ шин по замеренным кругам — {delta:.1f} процента за круг.",
-                "Measured mean four-tyre wear gain, median across laps.",wear)
+                "Measured mean four-tyre wear gain, median across laps.",wear,signature=("metric","wear",delta))
         if not choices:
             reasons={r for l in laps for r in l.exclusions}
             detail=[]
@@ -959,9 +1087,13 @@ class LiveSetupCore:
         novel=[]
         for a in choices:
             topic=a.code.rsplit(":",1)[-1]
-            key=(a.setup_id,self.setup_aux,topic,a.region_m)
-            signature=(all(e[-1]==CLEAR for e in a.measured_events)
-                       if topic.startswith("driving_") or topic=="local_pace" else a.text)
+            driving=driver_topic(a.code)
+            if driving:
+                key,signature=_driver_identity(a.setup_id,self.setup_aux,driving,a.region_m,a.location,
+                    _driver_rank(a))
+            else:
+                key=(a.setup_id,self.setup_aux,topic,a.region_m)
+                signature=report_signatures.get(topic,a.text)
             if not self._already_seen(key,signature):
                 novel.append((a,key,signature))
         if not novel:
@@ -1015,11 +1147,12 @@ class LiveSetupCore:
                     previous_hypotheses=[dict(code=n.code,region=n.region_m,support=n.support,effect=n.effect,stage=n.stage)
                       for n in self.memory.notes[-4:] if n.setup_id==self.setup_id] if self.memory_ready else [])
 
-    def _location(self,region,phase=None,sector=None):
-        return locate_laps(self.context,self.collector.length,region,phase,sector,self.collector.laps[-3:])
+    def _location(self,region,phase=None,sector=None,*,laps=None):
+        return locate_laps(self.context,self.collector.length,region,phase,sector,
+                           self.collector.laps[-3:] if laps is None else laps)
 
-    def _where(self,region,phase=None,sector=None):
-        loc=self._location(region,phase,sector)
+    def _where(self,region,phase=None,sector=None,*,laps=None):
+        loc=self._location(region,phase,sector,laps=laps)
         return loc.text if loc else ""
 
     def _maybe_briefing(self,now):
@@ -1059,14 +1192,14 @@ class LiveSetupCore:
         rule=RULES[t.parameter]
         title=CONTROLS[t.parameter].title.lower()
         action="увеличить" if t.direction=="increase" else "уменьшить"
-        where=self._where(t.region_m,t.phase,t.sector)
+        where=self._where(t.region_m,t.phase,t.sector,laps=window)
         # Test text is a conditional invitation: physical editability and
         # numeric grid are not implied by UDP. No automatic game write.
         text=where+" "+t.rationale
         if trial:
-            text+=f" В гараже, если разрешено, попробуем {action} {title}. Проверим тот же участок."
+            text+=f" В конце круга вернись в боксы: если разрешено, попробуем {action} {title}. Затем три зачётных круга."
         else:
-            text+=" Повтори траекторию и темп на этом участке, проверим причину."
+            text+=" На следующем зачётном круге повтори траекторию и скорость входа, не меняя настройки."
         support=tuple(o.lap for o in t.observations)
         refs=("live_raw_setup",d.code,t.code,f"region:{t.region_m[0]}-{t.region_m[1]}m")+tuple(
             f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
@@ -1078,7 +1211,7 @@ class LiveSetupCore:
             "test" if trial else "observation",d.code,t.region_m,support,text,refs,t.rationale,
             measured,t.parameter,t.direction if trial else None,t.alternatives,t.phase,t.sector,(t.code,rule.metric,rule.guard),
             candidate_from_diagnosis(window,d,t.parameter,owner=self.owner) if trial else None,
-            self._location(t.region_m,t.phase,t.sector))
+            self._location(t.region_m,t.phase,t.sector,laps=window))
 
     def _diagnostic_advice(self,d,window,now,*,strong=False):
         if strong:
@@ -1087,11 +1220,11 @@ class LiveSetupCore:
                   "Повтори плавное открытие газа. Проверяем причины и допустимый эксперимент.")
         else:
             kind="observation"
-            texts={"steering_response":"Повторяется рост угла руля без роста боковой нагрузки. Пока продолжай, проверим баланс на следующем выезде.",
-                   "loaded_steering_reversal":"Повторяются коррекции рулём под нагрузкой. Пока продолжай, проверим стабильность.",
-                   "exit_throttle_lift":"Повторяется сброс газа на разгоне. Пока продолжай, причину ещё проверяем.",
-                   "brake_reapplication":"Повторяется дополнительное нажатие тормоза в одной зоне. Проверим торможение.",
-                   "vertical_load_change":"В одной зоне повторяется резкое изменение вертикальной нагрузки. Проверим траекторию."}
+            texts={"steering_response":"Повторяется рост угла руля без роста боковой нагрузки. На следующем круге повтори скорость входа и траекторию.",
+                   "loaded_steering_reversal":"Повторяются коррекции рулём под нагрузкой. На следующем круге повтори траекторию с плавным рулением.",
+                   "exit_throttle_lift":"Повторяется сброс газа на разгоне. На следующем свободном круге плавно открывай газ на выходе.",
+                   "brake_reapplication":"Повторяется второе нажатие тормоза. На следующем круге повтори точку торможения и плавное отпускание педали.",
+                   "vertical_load_change":"Повторяется резкое изменение вертикальной нагрузки. На следующем круге повтори траекторию без лишнего наезда на поребрики."}
             if d.code.startswith(("tyre_surface_","tyre_wear_")):
                 axle,side=d.code.split("_")[-2:]
                 side_word={"left":"Левая","right":"Правая"}[side]
@@ -1108,15 +1241,15 @@ class LiveSetupCore:
                 if surface:
                     unit=("градус","градуса","градусов")[form]
                     text=(f"{side_word} {axle_word} шина на одном участке горячее "
-                          f"{opposite} примерно на {delta} {unit}. Проверим, сохраняется ли разница по кругу.")
+                          f"{opposite} примерно на {delta} {unit}. Проедь ещё два зачётных круга на том же комплекте, сравним температуру.")
                 else:
                     unit=("процентный пункт","процентных пункта","процентных пунктов")[form]
                     text=(f"{side_word} {axle_word} шина изношена сильнее "
-                          f"{opposite} примерно на {delta} {unit}. Сохрани стабильный темп, сравним износ за следующую серию.")
+                          f"{opposite} примерно на {delta} {unit}. Проедь ещё три зачётных круга на том же комплекте и сетапе, сравним темп износа.")
             elif d.code.startswith("wheel_rotation_drop_"):
-                text="Повторяется падение скорости вращения колеса при торможении. Проверим торможение."
+                text="Повторяется падение скорости вращения колеса при торможении. На следующем круге повтори точку торможения и плавное отпускание педали."
             elif d.code.startswith("rear_rotation_excess_"):
-                text="Повторяется ускоренное вращение заднего колеса. Пока продолжай, проверим причину."
+                text="Повторяется ускоренное вращение заднего колеса. На следующем свободном круге плавно открывай газ на выходах; причину ещё проверяем."
             else:
                 text=texts.get(d.code)
             if not text:
@@ -1128,7 +1261,7 @@ class LiveSetupCore:
         phase=next(iter(phases)) if len(phases)==1 else None
         sector=next(iter(sectors)) if len(sectors)==1 else None
         if not d.code.startswith("tyre_wear_"):
-            text=self._where(region,phase,sector)+" "+text
+            text=self._where(region,phase,sector,laps=window)+" "+text
         refs=("live_raw_setup",d.code,f"region:{region[0]}-{region[1]}m")+tuple(
             f"lap:{l.lap}@{l.start_sequence}-{l.end_sequence}" for l in window)
         if d.corroboration:
@@ -1145,7 +1278,7 @@ class LiveSetupCore:
                        for e in (d.evidence+d.corroboration)[:6])
         return LiveSetupAdvice(self.owner,self.setup_id,window[-1].lap,now,kind,d.code,region,support,text,refs,
                                d.interpretation,measured,alternatives=d.alternatives,phase=phase,sector=sector,
-                               location=self._location(region,phase,sector))
+                               location=None if d.code.startswith("tyre_wear_") else self._location(region,phase,sector,laps=window))
 
     def state(self):
         if self.owner is None or self.last_at is None:
@@ -1359,16 +1492,19 @@ def _deep_advice(state,selection,decision):
     where=loc.text+" " if loc and "tyre_wear_" not in selected.code else ""
     reason=(f"Причина пока не подтверждена. Проверим: {alternative}. " if result.status=="insufficient"
             else f"Возможная причина — {alternative.lower()}. ")
-    if selected.code==state.advice.code and (action in state.advice.text or result.test_id=="compare_pace"
-            or (selected.code.endswith(":local_pace") and result.test_id=="repeat_conditions")):
+    if selected.code==state.advice.code and (action in state.advice.text
+            or _check_already_requested(state.advice,result.test_id)
+            or (selected.code.endswith(":local_pace") and result.test_id in ("repeat_conditions","compare_pace"))):
         return state  # preserve the AI judgement without repeating the factual driving check
     text=where+reason+action
-    if selected.code==state.advice.code and selected.kind=="observation" and result.test_id in ("observe_wear","observe_temperature","observe_fuel"):
-        return state  # factual report already states the next measurement
     if selected.code!=state.advice.code and selected.kind not in ("test","result") and len(selected.text)+len(reason)+len(action)<=400:
         text=selected.text+" "+reason+action
+    if len(text)>400:
+        text=where+"Причина пока не подтверждена. "+action
+    if len(text)>400:
+        return state
     extra=replace(selected,kind="observation",direction=None,candidate=None,
-        code="ai:"+selected.code.rsplit(":",1)[-1]+":"+result.test_id,text=text[:400],
+        code="ai:"+selected.code.rsplit(":",1)[-1]+":"+result.test_id,text=_driver_action(text,loc),
         evidence=selected.evidence+proof)
     return replace(state,ai_advice=extra)
 
@@ -1474,9 +1610,10 @@ class LiveSetupWorker:
             # Keep the factual primary stable while queued/playing. A model
             # may add a distinct follow-up, never replace or revoke it.
             if selected.code==state.advice.code:
-                if selected.code.startswith("progress:") and any(x in state.advice.text.lower() for x in ("следующ","сравним","проверим","повтори")):
+                if _check_already_requested(state.advice,check):
                     return state
-                text=action
+                where=selected.location.text+" " if selected.location and selected.region_m else ""
+                text=where+_driver_action(action,selected.location) if action else ""
             else:
                 text=selected.text+(" "+action if action and action not in selected.text else "")
             if not text or text in state.advice.text:

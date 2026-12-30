@@ -170,17 +170,17 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     garage=data.get("speed")==0 and data.get("driver_status")==0
     on_track=data.get("driver_status") in (1,4)
     location=None
-    if h.region_m:
+    if h.region_m and h.primary_metric!="wear_delta_pp_per_lap":
         from setup_corner_phases import locate_laps
         location=locate_laps(data["weekend"],old.track_length_m or old.conditions.track_length_m,
             h.region_m,h.phase,h.sector,p.baseline)
-    where=(location.text+" ") if location and location.corner else ""
+    where=(location.text+" ") if location else ""
     refs=("practice_experiment",h.parameter,h.signal,p.stage)+tuple(
         f"lap:{n}@{a}-{b}" for n,a,b in p.source_ranges)+p.review_evidence
     phase=p.stage; kind="test"
     alternative=(" Возможная другая причина: "+p.review_alternative.lower()+".") if p.review_alternative else ""
     if p.stage=="result":
-        text=p.result
+        text=(where if location and h.primary_metric!="wear_delta_pp_per_lap" else "")+p.result
         kind="result"
     elif p.stage=="baseline":
         if state.setup_id!=old.setup_id or not (garage or on_track):
@@ -254,7 +254,7 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         if alternative and alternative in text:
             text=text.replace(alternative,"",1)
         # Remove location qualifier next, never truncate the driver's action.
-        if where and text.startswith(where):
+        if len(text)>400 and where and text.startswith(where):
             text=text[len(where):]
         if len(text)>400:
             return replace(state,advice=None,ai_advice=None)

@@ -561,20 +561,72 @@ def _game_corners(p,bounds,region,sector):
     return tuple(numbers),True
 
 
-def _game_segment(p,bounds,region):
-    """Name a verified inter-corner interval, including the timing line."""
+def _game_segment(p,bounds,region,phase=None):
+    """An actual gap, not a nearest-corner guess. Preserve the phase when
+    it describes braking approaching or accelerating away from that gap."""
     a,b=region
-    spans=sorted((_to_live(start,p,bounds),_to_live(end,p,bounds),n)
-                 for n,start,end,_ in p[6] if start<=end)
-    if len(spans)!=len(p[6]):
-        return None
+    spans=[]
+    for n,start,end,_ in p[6]:
+        for lo,hi in (((start,end),) if start<=end else ((0,end),(start,p[2]))):
+            spans.append((_to_live(lo,p,bounds),_to_live(hi,p,bounds),n))
+    spans.sort()
     if b<=spans[0][0] or a>=spans[-1][1]:
-        return (f"Прямая старт-финиш, перед поворотом {spans[0][2]}" if p[0]=="hungaroring"
-                else f"У линии старт-финиш, перед поворотом {spans[0][2]}")
+        return f"Прямая старт-финиш, перед поворотом {spans[0][2]}"
     for (_,end,n),(start,_,following) in zip(spans,spans[1:]):
-        if end<=a<b<=start:
+        if end<=a<b<=start and n!=following:
+            if phase=="approach_braking" and 0<=start-b<=100:
+                return f"Торможение перед поворотом {following}"
+            if phase in ("turn_exit","exit_acceleration") and 0<=a-end<=100:
+                return f"Разгон после поворота {n}"
             return f"Между поворотами {n} и {following}"
     return None
+
+
+def _phase_transition(p,bounds,region,phase,observations):
+    """A measured timing window may include a tail of a numbered turn and
+    the adjacent straight. Anchor the transition, not a nearest apex.
+    Require the same compact one-turn geometry and samples on both sides
+    of its boundary in two independently completed laps.
+    """
+    if phase not in ("turn_exit","exit_acceleration","approach_braking","turn_entry"):
+        return None
+    a,b=region
+    if b-a>250:
+        return None
+    spans=sorted((_to_live(lo,p,bounds),_to_live(hi,p,bounds),n)
+        for n,start,end,_ in p[6]
+        for lo,hi in (((start,end),) if start<=end else ((0,end),(start,p[2]))))
+    intersected=[(lo,hi,n) for lo,hi,n in spans if min(b,hi)>max(a,lo)]
+    if len(intersected)!=1:
+        return None
+    lo,hi,n=intersected[0]
+    exit_phase=phase in ("turn_exit","exit_acceleration")
+    if exit_phase:
+        if not lo+.35*(hi-lo)<=a<=hi-15 or not hi<b<=hi+200:
+            return None
+        boundary=hi;label=f"Выход из поворота {n} и разгон после него"
+    else:
+        if not lo-200<=a<lo or not lo+15<=b<=lo+.65*(hi-lo):
+            return None
+        boundary=lo;label=f"Торможение и вход в поворот {n}"
+    before=set();after=set()
+    for o in observations:
+        if (not isinstance(o,TrackObservation) or not a<=o.distance<b
+                or _distance_sector(o.distance,bounds)!=o.sector):
+            continue
+        (before if o.distance<boundary else after).add(o.lap)
+    return label if len(before&after)>=2 else None
+
+
+def _distance_sector(distance,bounds):
+    if not 0<=distance<bounds[-1]:
+        return None
+    return 1 if distance<bounds[1] else 2 if distance<bounds[2] else 3
+
+
+def _crossing(region,bounds):
+    return tuple(i for i in (1,2,3)
+                 if min(region[1],bounds[i])>max(region[0],bounds[i-1]))
 
 
 def _reference_corners(p,bounds,region,sector,observations):
@@ -629,11 +681,11 @@ def _landmark_name(circuit,numbers):
     return min(options)[1] if options else None
 
 
-def _local_metrics(observations,region,sector):
+def _local_metrics(observations,region,sector,sector_span=()):
     from statistics import median
     grouped={}
     for o in observations:
-        if (isinstance(o,TrackObservation) and o.sector==sector
+        if (isinstance(o,TrackObservation) and (o.sector==sector or o.sector in sector_span)
                 and region[0]<=o.distance<region[1] and all(_finite(v) for v in
                     (o.speed,o.steer,o.lateral_g,o.brake,o.throttle))):
             grouped.setdefault(o.lap,[]).append(o)
@@ -662,6 +714,11 @@ class TrackLocation:
     vicinity: bool=False
     measured: tuple=()
     segment: str | None=None
+    sector_span: tuple=()
+
+    @property
+    def identified(self):
+        return bool(self.corner or self.segment)
 
     @property
     def text(self):
@@ -672,20 +729,28 @@ class TrackLocation:
             parts.append(label+self.corner+(f" ({self.name})" if self.name else ""))
         elif self.segment:
             parts.append(self.segment)
-        elif self.direction:
-            parts.append(self.direction+" поворот")
-        if self.sector:
+        # Measured steering direction is evidence, not a pilot-facing
+        # replacement for a numbered corner. Keep it in the structured data.
+        if self.sector_span:
+            parts.append("граница секторов "+" и ".join(map(str,self.sector_span)))
+        elif self.sector:
             parts.append(f"сектор {self.sector}")
-        if self.phase in PHASES and not self.segment:
-            parts.append(PHASES[self.phase])
-        return ", ".join(parts).capitalize()+"." if parts else "Точное место не подтверждено."
+        if self.phase in PHASES:
+            if not self.segment:
+                parts.append(PHASES[self.phase])
+            elif self.segment.startswith(("Между поворотами", "Прямая старт-финиш")):
+                parts.append("руление под нагрузкой" if self.phase=="cornering" else PHASES[self.phase])
+        if not self.identified:
+            parts.append("номер поворота не подтверждён")
+        text=", ".join(parts)
+        return text[0].upper()+text[1:]+"."
 
     @property
     def topic(self):
         return ("corner",self.corner,self.phase) if self.corner else ("segment",self.segment) if self.segment else ("distance",self.region,self.phase)
 
 
-def locate(context,length,region,phase=None,sector=None,direction=None,*,observations=()):
+def locate(context,length,region,phase=None,sector=None,direction=None,*,observations=(),sector_span=()):
     if (not isinstance(region,tuple) or len(region)!=2 or
             any(type(x) not in (int,float) or not math.isfinite(x) for x in region)
             or not 0<=region[0]<region[1]<=30000):
@@ -693,15 +758,43 @@ def locate(context,length,region,phase=None,sector=None,direction=None,*,observa
     sector=sector if sector in (1,2,3) else None
     corner=None;name=None;confidence="distance_only";vicinity=False;segment=None
     layout=_layout(context,length)
+    verified_span=()
     if layout:
         p,bounds=layout
         # Last 50 m bin may extend a few metres beyond the timing line.
         clipped=(region[0],min(region[1],bounds[-1]))
-        if clipped[0]<clipped[1] and region[1]<=bounds[-1]+50 and _observed_sector(clipped,bounds,sector,8. if p[5]=="game" else 1.):
+        valid=clipped[0]<clipped[1] and region[1]<=bounds[-1]+50
+        fits=valid and _observed_sector(clipped,bounds,sector,8. if p[5]=="game" else 1.)
+        # Two observed adjacent sectors may establish a corner which
+        # genuinely crosses a timing split (e.g. Bahrain T5). Do not infer
+        # a sector span from a broad region or arbitrary caller assertion.
+        if valid and p[5]=="game" and sector_span in ((1,2),(2,3)) and clipped[1]-clipped[0]<=250:
+            seen={o.sector for o in observations if isinstance(o,TrackObservation)
+                  and clipped[0]<=o.distance<clipped[1]
+                  and _distance_sector(o.distance,bounds)==o.sector}
+            if seen==set(sector_span) and _crossing(clipped,bounds)==sector_span:
+                verified_span=sector_span
+                sector=None
+        # A distance bin can overhang a split even with a single observed
+        # sector. Narrow only its spatial projection, not source evidence;
+        # require repeat observations and at least half the original window.
+        projected=clipped
+        clipped_projection=False
+        if valid and not fits and not verified_span and p[5]=="game" and sector in (1,2,3):
+            lo=max(clipped[0],bounds[sector-1]);hi=min(clipped[1],bounds[sector])
+            local=[o for o in observations if isinstance(o,TrackObservation)
+                   and clipped[0]<=o.distance<clipped[1]]
+            if (hi-lo>=.5*(clipped[1]-clipped[0]) and clipped[1]-clipped[0]<=250
+                    and len({o.lap for o in local})>=2
+                    and all(o.sector==sector and lo<=o.distance<hi for o in local)):
+                projected=(lo,hi);fits=True;clipped_projection=True
+        if fits or verified_span:
             if p[5]=="game":
-                numbers,vicinity=_game_corners(p,bounds,clipped,sector)
+                numbers,vicinity=_game_corners(p,bounds,projected,sector)
+                vicinity=vicinity or clipped_projection or bool(verified_span)
                 if not numbers:
-                    segment=_game_segment(p,bounds,clipped)
+                    segment=(_phase_transition(p,bounds,projected,phase,observations)
+                             or _game_segment(p,bounds,projected,phase))
                 confidence="game_aligned" if numbers else confidence
             else:
                 numbers=_reference_corners(p,bounds,region,sector,observations)
@@ -724,7 +817,7 @@ def locate(context,length,region,phase=None,sector=None,direction=None,*,observa
         if corner:
             confidence="local_recording"
     return TrackLocation(region,sector,phase,corner,direction if direction in ("левый","правый") else None,
-        name,confidence,vicinity,_local_metrics(observations,region,sector),segment)
+        name,confidence,vicinity,_local_metrics(observations,region,sector,verified_span),segment,verified_span)
 
 
 def locate_laps(context,length,region,phase,sector,laps):
@@ -738,6 +831,8 @@ def locate_laps(context,length,region,phase,sector,laps):
         return locate({},length,region,phase,sector)
     if any(a.end_sequence>b.start_sequence for a,b in zip(laps,laps[1:])):
         return locate({},length,region,phase,sector)
+    layout=_layout(context,length)
+    bounds=layout[1] if layout else None
     for lap in laps:
         if {"pit_or_non_flying","caution","caution_or_unknown","partial_start","partial_finish",
             "distance_regression"}.intersection(lap.exclusions):
@@ -747,15 +842,26 @@ def locate_laps(context,length,region,phase,sector,laps):
         if context.get("sector_starts_m") is not None and (ls!=context["sector_starts_m"]
                 or getattr(lap,"track_length_m",None)!=length):
             return locate({},length,region,phase,sector)
+        if layout and (not lap.context or len(lap.context)!=13 or
+                (lap.context[0],lap.context[1],lap.context[10])!=
+                (context.get("packet_format"),context.get("game_build"),context.get("circuit_id"))):
+            return locate({},length,region,phase,sector)
         signs=set()
         for sample in lap.samples:
             if not _valid(sample,lap) or not region[0]-35<=sample.distance_m<region[1]+35:
                 continue
             v=data_for(sample,lap)[0].get("sector")
-            if v not in (0,1,2):
+            geometric=_distance_sector(sample.distance_m,bounds) if bounds else None
+            actual=int(v)+1 if v in (0,1,2) else geometric
+            if actual is None:
                 continue
-            actual=int(v)+1
             inside=region[0]<=sample.distance_m<region[1]
+            # The distance plus verified timing splits independently give
+            # the sector. An explicit contradictory measurement is not
+            # overwritten, except the small timing-line sampling tolerance.
+            if inside and bounds and geometric!=actual and not (
+                    bounds[actual-1]-8<=sample.distance_m<=bounds[actual]+8):
+                return locate({},length,region,phase,None)
             if inside:
                 sectors.add(actual)
                 sector_counts[actual]=sector_counts.get(actual,0)+1
@@ -765,21 +871,23 @@ def locate_laps(context,length,region,phase,sector,laps):
                 sample.steer,sample.lateral_g,sample.brake,sample.throttle,actual))
         if len(signs)==1:
             bend.append(next(iter(signs)))
+    if not sectors:
+        return locate({},length,region,phase,sector)
     if sector is None:
         sector=next(iter(sectors)) if len(sectors)==1 else None
-    elif sectors and sectors!={sector}:
+    elif sectors!={sector}:
+        # Caller-supplied phase sector can be stale or refer to just one
+        # side of a combined measured region. Never use a wrong singleton.
         sector=None
-    # A bin can overhang the measured split by a few metres. Only recover
-    # the majority sector if the game-aligned geometry agrees with it.
+    span=tuple(sorted(sectors)) if len(sectors)==2 else ()
     if sector is None and len(sectors)==2 and sector_counts:
         candidate=max(sector_counts,key=sector_counts.get)
-        layout=_layout(context,length)
         if (layout and layout[0][5]=="game"
                 and sector_counts[candidate]>=.9*sum(sector_counts.values())
                 and _observed_sector((region[0],min(region[1],length)),layout[1],candidate,8.)):
-            sector=candidate
+            sector=candidate;span=()
     direction=("правый" if bend[0]>0 else "левый") if len(bend)>=2 and len(set(bend))==1 else None
-    return locate(context,length,region,phase,sector,direction,observations=tuple(observations))
+    return locate(context,length,region,phase,sector,direction,observations=tuple(observations),sector_span=span)
 
 
 

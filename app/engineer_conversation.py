@@ -79,7 +79,7 @@ def radio_seconds(value, *, accusative=False):
 
 # Speech-only rendering. Journal, UI and evidence remain numeric.
 
-_NUM=r"[−-]?\d+(?:[.,]\d+)?"
+_NUM=r"[+−-]?\d+(?:[.,]\d+)?"
 _UNITS={
     "секунда":(("секунда","секунды","секунд"),True),
     "минута":(("минута","минуты","минут"),True),
@@ -104,25 +104,25 @@ _ALIASES={
 _DENOM=(("десятая","десятых"),("сотая","сотых"),("тысячная","тысячных"))
 _ORD=("нулевой","первый","второй","третий","четвёртый","пятый","шестой","седьмой","восьмой","девятый","десятый","одиннадцатый","двенадцатый","тринадцатый","четырнадцатый","пятнадцатый","шестнадцатый","семнадцатый","восемнадцатый","девятнадцатый","двадцатый","двадцать первый","двадцать второй","двадцать третий","двадцать четвёртый","двадцать пятый","двадцать шестой","двадцать седьмой")
 
-def _words(n,*,feminine=False):
+def _words(n,*,feminine=False,accusative=False):
     if n<=999:
-        return _cardinal(n,feminine=feminine)
+        return _cardinal(n,feminine=feminine,accusative=accusative)
     if n<1000000:
         k,rest=divmod(n,1000)
-        return radio_count(k,("тысяча","тысячи","тысяч"),feminine=True)+(" "+_cardinal(rest,feminine=feminine) if rest else "")
+        return radio_count(k,("тысяча","тысячи","тысяч"),feminine=True)+(" "+_cardinal(rest,feminine=feminine,accusative=accusative) if rest else "")
     return " ".join(_cardinal(int(d)) for d in str(n))
 
 def _decimal(raw,unit=None,*,accusative=False):
     raw=raw.replace(",",".").replace("−","-")
-    sign="минус " if raw.startswith("-") else ""
-    whole,_,fraction=raw.lstrip("-").partition(".")
+    sign="минус " if raw.startswith("-") else "плюс " if raw.startswith("+") else ""
+    whole,_,fraction=raw.lstrip("+-").partition(".")
     n=int(whole)
     fraction=fraction.rstrip("0")
     forms,feminine=_UNITS.get(unit,((),False))
     if not fraction:
         if feminine and accusative:
             forms=("секунду" if unit=="секунда" else "минуту",*forms[1:])
-        return sign+(radio_count(n,forms,feminine=feminine,accusative=accusative) if forms and n<=999 else _words(n,feminine=feminine))
+        return sign+_words(n,feminine=feminine,accusative=accusative)+(" "+forms[_plural_index(n)] if forms else "")
     if unit=="килограмм" and len(fraction)<=3:
         grams=int(fraction.ljust(3,"0"))
         return sign+(radio_count(n,forms)+" " if n else "")+radio_count(grams,_UNITS["грамм"][0])
@@ -135,7 +135,7 @@ def _decimal(raw,unit=None,*,accusative=False):
     frac_words=_cardinal(f,feminine=True,accusative=accusative)
     ending=(den[0][:-2]+"ую" if accusative else den[0]) if singular else den[1]
     frac=frac_words+" "+ending
-    text=(_words(n,feminine=True)+(" целая " if n%10==1 and n%100!=11 else " целых ") if n else "")+frac
+    text=(_words(n,feminine=True,accusative=accusative)+((" целую " if accusative else " целая ") if n%10==1 and n%100!=11 else " целых ") if n else "")+frac
     return sign+text+(" "+forms[1] if forms else "")
 
 def _ordinal(n,case):
@@ -148,6 +148,9 @@ def _ordinal(n,case):
     if case=="prep":
         if word.endswith("третий"): return word[:-6]+"третьем"
         return word[:-2]+("ем" if word.endswith("ий") else "ом")
+    if case=="ins":
+        if word.endswith("третий"): return word[:-6]+"третьим"
+        return word[:-2]+("им" if word.endswith("ий") else "ым")
     return word
 
 def normalize_radio_speech(text):
@@ -160,13 +163,23 @@ def normalize_radio_speech(text):
         low=label.lower()
         case="gen" if low.endswith(("поворота","поворотов")) else "nom"
         if b:
-            return label+" "+_ordinal(a,case)+" и "+_ordinal(int(b),case)
+            return label+" с "+_ordinal(a,"gen")+" по "+_ordinal(int(b),"nom")
         return label+" "+_ordinal(a,case)
     # "поворот 1" reads more naturally as "поворот первый", not "поворот один".
     text=re.sub(r"\b((?:район |связка )?поворот(?:а|ов)?|сектор)\s+(\d+)(?:[–-](\d+))?\b",turns,text,flags=re.I)
+    text=re.sub(r"\b(граница секторов)\s+(\d+)\s+и\s+(\d+)\b",
+        lambda m:m[1]+" "+_ordinal(int(m[2]),"gen")+" и "+_ordinal(int(m[3]),"gen"),text,flags=re.I)
     text=re.sub(r"\b(между поворотами)\s+(\d+)\s+и\s+(\d+)\b",
-        lambda m:"между поворотами номер "+_words(int(m[2]))+" и "+_words(int(m[3])),text,flags=re.I)
-    text=re.sub(r"\b(перед поворотом)\s+(\d+)\b",lambda m:m[1]+" номер "+_words(int(m[2])),text,flags=re.I)
+        lambda m:"между "+_ordinal(int(m[2]),"ins")+" и "+_ordinal(int(m[3]),"ins")+" поворотами",text,flags=re.I)
+    text=re.sub(r"\b(перед поворотом)\s+(\d+)\b",lambda m:"перед "+_ordinal(int(m[2]),"ins")+" поворотом",text,flags=re.I)
+    stages=("первая","вторая","третья")
+    preps=("первой","второй","третьей")
+    text=re.sub(r"\bв (FP|SQ|Q)([123])\b",
+        lambda m:"в "+preps[int(m[2])-1]+(" практике" if m[1].upper()=="FP" else " части спринт-квалификации" if m[1].upper()=="SQ" else " части квалификации"),text,flags=re.I)
+    text=re.sub(r"\b(FP|SQ|Q)([123])\b",
+        lambda m:stages[int(m[2])-1]+(" практика" if m[1].upper()=="FP" else " часть спринт-квалификации" if m[1].upper()=="SQ" else " часть квалификации"),text,flags=re.I)
+    text=re.sub(r"\b130R\b","сто тридцать эр",text,flags=re.I)
+    text=re.sub(r"\b(Лесмо)[–-]([12])\b",lambda m:m[1]+" "+_ordinal(int(m[2]),"nom"),text,flags=re.I)
     # Lap time: "одна минута, двадцать одна секунда и пятьдесят четыре
     # сотых" is easier to hear than a long decimal in the cockpit.
     def lap_time(m):

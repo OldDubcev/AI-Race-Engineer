@@ -242,7 +242,7 @@ class LocalAI095Tests(unittest.TestCase):
         self.assertTrue(decision.context["measured_laps"])
         self.assertTrue(decision.choices[0]["measured_events"])
         gate=Event()
-        backend=Backend(choice=Assessment(0,"repeat_line"),gate=gate)
+        backend=Backend(choice=Assessment(0,"smooth_steering"),gate=gate)
         ai=self.ready(backend,wait=WAIT_SECONDS)
         worker=SimpleNamespace(_lock=Lock(),_owner=OWNER,_latest=state,ai=ai)
         ai.offer(decision)
@@ -255,8 +255,14 @@ class LocalAI095Tests(unittest.TestCase):
         enriched=LiveSetupWorker.latest(worker,state.updated_at,OWNER)
         self.assertEqual(enriched.advice,state.advice)
         self.assertIn("local_ai_selection",enriched.ai_advice.evidence)
-        self.assertIn("траекторию",enriched.ai_advice.text)
+        self.assertIn("плавность руления",enriched.ai_advice.text)
         self.assertNotEqual(enriched.ai_advice.key,state.advice.key)
+        # An accepted Qwen repeat of the primary action is not a second
+        # radio call; a genuinely different check above still gets through.
+        with patch.object(ai,"resolve",return_value=Selection(index=0,assisted=True,check="repeat_line")):
+            repeated=LiveSetupWorker.latest(worker,state.updated_at,OWNER)
+            self.assertEqual(repeated.advice,state.advice)
+            self.assertIsNone(repeated.ai_advice)
         self.assertIsNone(LiveSetupWorker.latest(worker,state.updated_at,OWNER[:3]+(2,)))
 
     def test_measured_schema_single_observation_and_cross_topic_rejected(self):
