@@ -55,7 +55,11 @@ def practice_display(state, *, context_stage=None, simulation=False):
         return ("Инженер · ожидание свежих данных практики",
                 "Анализ начнётся автоматически с поступлением телеметрии.", "")
     program = state.program
-    focus = "Инженер · " + (program.label if program else "Сбор телеметрии")
+    from weekend_intelligence import LABELS,STAGE_NAMES
+    focus = "Инженер · " + ((STAGE_NAMES.get(program.stage,"Практика")+" · "+program.label)
+                            if program else "Сбор телеметрии")
+    if program and program.focus!=program.nominal:
+        focus+=" · Выезд: "+LABELS[program.focus]
     progress = (f"Обработано кругов практики: {getattr(state,'practice_completed',state.completed)}. "
                 f"С текущим сетапом: {state.completed}.")
     profile=getattr(state,"track_profile",None)
@@ -63,6 +67,8 @@ def practice_display(state, *, context_stage=None, simulation=False):
         kind=("игровые ориентиры сопоставлены по UDP" if profile["source"]=="game_recorded"
               else "ориентиры FIA · номера только при совпадении локальных замеров")
         progress+=f"\nТрасса: {profile['circuit']} · {profile['turns']} пов. · {kind}."
+    if program:
+        progress+="\n"+program.objective
     if state.analysis_summary:
         progress += "\n"+state.analysis_summary
     if state.ai_activity:
@@ -75,12 +81,28 @@ def practice_display(state, *, context_stage=None, simulation=False):
         why = {"long_fuel": "по измеренному расходу и запасу топлива",
                "low_fuel": "по измеренному малому запасу топлива"}.get(program.observed_run)
         if why:
-            progress += " Фокус изменён " + why + "."
+            progress += " Фокус изменён для текущего выезда " + why + "; цель практики сохранена."
     if state.previous_notes:
         effects=sum(bool(n.effect) for n in state.previous_notes)
         progress += f" Из предыдущих практик: {len(state.previous_notes)} наблюдений."
         if effects:
             progress += f" Измеренных эффектов сетапа: {effects}."
+    previous=getattr(state,"previous_experiments",())
+    prior_laps=getattr(state,"previous_laps",())
+    if previous or prior_laps:
+        from setup_knowledge import CONTROLS
+        stages=sorted({n.stage for n in (*previous,*prior_laps)})
+        progress+="\nПамять уик-энда: "+", ".join(STAGE_NAMES.get(stage,"Практика") for stage in stages)+"."
+        if prior_laps:
+            progress+=f" Замеренных кругов: {len(prior_laps)}."
+        if previous:
+            completed=sum(n.status=="result" and n.confirmed_after is not None for n in previous)
+            pending=sum(n.status!="result" or n.outcome in ("inconclusive","compromise","not_tested","local_only") for n in previous)
+            progress+=f" Проверок с подтверждённым изменением: {completed}; нерешённых вопросов: {pending}."
+            n=previous[-1]
+            progress+=" Последний вопрос: "+CONTROLS[n.parameter].title.lower()+". "+(
+                n.detail if n.status=="result" else "Эффект не установлен.")
+        progress+=" Ревизия машины между сессиями не подтверждена; новое сравнение требует свежих данных."
     if state.advice:
         advice = state.advice.text
         if "local_ai_selection" in state.advice.evidence:

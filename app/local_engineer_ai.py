@@ -224,7 +224,7 @@ def engineering_prompt_context(context,hypotheses):
     Slot numbers are local to the selected hypothesis, not global raw IDs.
     """
     reviews=engineering_reviews(hypotheses)
-    allowed=("stage","focus","observed_run","previous_practice_notes","evidence_quality",
+    allowed=("stage","focus","programme","observed_run","previous_practice_notes","evidence_quality","weekend_history",
              "measured_laps","setup","build","formula","circuit","assist","track_temp","air_temp",
              "menu_verified","track_profile","prior_effect","previous_effect","previous_hypotheses","schema",
              "pace","delta_ms","wear","local_counts","changes")
@@ -296,6 +296,7 @@ def parse_engineering(content,hypotheses):
 ENGINEERING_SYSTEM=(
     "F1 practice engineering analysis. Compare the measured hypotheses against the programme, actual "
     "setup, phase, traffic, prior A/B and tradeoff. Pick the hypothesis with the most useful next experiment. "
+    "Programme is the session objective (FP1 balance, FP2 resources and race pace, FP3 fast-lap consistency, sprint combined); focus is the observed run adaptation. Prior-session history is descriptive, not A/B authority. "
     "A trial is a reversible hypothesis, not a diagnosis or proof of causation. If a repeated matched "
     "one-control A/B has a clear favourable tested value and no guard conflict, prefer its qualified trial. "
     "A direct qualified repeated signal can also justify a conditional trial; if other explanations dominate, "
@@ -323,6 +324,10 @@ ANALYSIS_SYSTEM=(
 PRACTICE_SYSTEM=(
     "You are the F1 practice engineer. Compare the competing measured questions, "
     "current setup, session objective, lap conditions, local traffic and previous test outcomes. "
+    "Programme is the stage goal: balance prioritizes car response, race prioritizes sustainable pace and tyre/fuel rates, "
+    "qualifying prioritizes repeatable fast-lap local braking/traction, combined balances all. Focus adapts to measured fuel, not proven driver intent. "
+    "Weekend history is historical only: unresolved questions deserve fresh evidence, tested ones are follow-ups, "
+    "requested_after is not confirmed_after. Prior session summaries may mix conditions; wheel order is rear left/right, front left/right. Do not transfer a cause, edit permission, or A/B result across sessions. "
     "Choose the most useful next controlled experiment. A qualified directional question permits "
     "only its given direction; an experimental sensitivity question has no proven direction. "
     "Choose one allowed adjacent direction to test the mechanism, not a prediction of improvement. "
@@ -514,7 +519,10 @@ def practice_question_context(review):
             e["wheel"]=h.signal.removeprefix("repeated_wear_rate_")
         hypotheses.append(e)
     context=dict(schema="practice-analysis-v3",stage=review.context.get("session_type"),
-        focus=review.focus,build=review.context.get("game_build"),circuit=review.context.get("circuit_id"),
+        focus=review.focus,programme=review.programme.nominal if review.programme else review.focus,
+        observed_run=review.programme.observed_run if review.programme else "unconfirmed",
+        weekend_history=review.weekend_history or {},
+        build=review.context.get("game_build"),circuit=review.context.get("circuit_id"),
         weather=first.weather,assist=first.conditions.environment[2:],
         temperature_c=first.conditions.temperature_range,setup=dict(zip(FIELDS,map(_rounded,first.conditions.setup_values))),
         tyre_order=PRACTICE_WHEELS,menu_verified=False,
@@ -523,8 +531,8 @@ def practice_question_context(review):
              fuel_used_kg=_rounded(l.resources.fuel_used_kg),
              wear_delta_pp=tuple(_rounded(v) for v in l.resources.wear_delta_pp),
              exclusions=l.exclusions) for l in review.baseline),
-        previous_tests=tuple(dict(parameter=r.parameter,signal=r.signal,before=r.before,after=r.after,
-            outcome=r.outcome) for r in review.previous_results[-3:]),
+        previous_tests=tuple(dict(parameter=r.parameter,signal=r.signal,before=r.before,
+            requested_after=r.after,confirmed_after=r.after if r.confirmed else None,outcome=r.outcome) for r in review.previous_results[-3:]),
         practice_hypotheses=tuple(hypotheses))
     _validate_questions(context["practice_hypotheses"])
     return context
@@ -532,7 +540,7 @@ def practice_question_context(review):
 
 def practice_prompt_context(context):
     """Project only the bounded engineering payload, excluding owner metadata."""
-    keys=("schema","stage","focus","build","circuit","weather","assist","temperature_c",
+    keys=("schema","stage","focus","programme","observed_run","weekend_history","build","circuit","weather","assist","temperature_c",
           "setup","tyre_order","menu_verified","measured_laps","previous_tests","practice_hypotheses")
     programme={k:context[k] for k in keys if k in context}
     reviews=practice_reviews(context["practice_hypotheses"])

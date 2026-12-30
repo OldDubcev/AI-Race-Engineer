@@ -3,6 +3,10 @@ from dataclasses import replace
 import struct
 import unittest
 
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+
 from live_setup_advisor import LiveSetupCore
 from production_live_090 import directed_practice
 from setup_recommendation_gate import (directional_evidence,build_practice_probe,

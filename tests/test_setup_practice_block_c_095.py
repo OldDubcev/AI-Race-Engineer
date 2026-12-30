@@ -6,6 +6,10 @@ import time
 import unittest
 from unittest.mock import patch
 
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"app"))
+
 from live_protocol_090 import LiveAccumulator090
 from live_setup_advisor import LiveSetupCore, LiveSetupWorker, decision_for, practice_owner
 from live_setup_evaluation import PracticeCycleTracker, practice_review_current

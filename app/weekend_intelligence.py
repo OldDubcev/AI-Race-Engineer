@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 from setup_traffic import CLEAR
 from statistics import median
+import math
 from weekend_engineering import PRACTICE, SPRINT_QUALIFYING, weekend_key
 
 LABELS = {
@@ -10,6 +11,13 @@ LABELS = {
     "qualifying": "Подготовка быстрого круга",
     "combined": "Комбинированная подготовка",
 }
+OBJECTIVES = {
+    "balance": "Проверяем баланс на входе, в повороте и на выходе; ищем повторяемые реакции машины.",
+    "race": "Проверяем устойчивость темпа, расход топлива и темп износа шин в серии.",
+    "qualifying": "Проверяем повторяемость быстрых кругов и потери на конкретных участках.",
+    "combined": "Совмещаем баланс, темп и ресурс шин; приоритет полезной проверке за оставшееся время.",
+}
+STAGE_NAMES={1:"FP1",2:"FP2",3:"FP3",4:"Короткая практика"}
 # These are ARE priorities, not FIA practice rules or mandatory driver plans.
 def practice_program(context, laps=()):
     stage = context.get("session_type")
@@ -23,7 +31,9 @@ def practice_program(context, laps=()):
     # threshold. A short run with low fuel is not proof of qualifying intent.
     from setup_corner_phases import matched_run
     try:
-        clean = matched_run(tuple(laps)[-3:], live_observation=True, local_traffic=True)
+        from setup_diagnostics import diagnostic_baseline
+        window=tuple(laps)[-3:]
+        clean = matched_run(window, live_observation=True, local_traffic=True) or diagnostic_baseline(window)
     except (ValueError, TypeError):
         clean = ()
     mode = "unconfirmed"
@@ -48,20 +58,66 @@ class PracticeProgram:
 
     @property
     def label(self):
-        return LABELS[self.focus]
+        # The programme is a distinct session objective; observed fuel
+        # only adapts the task, never turns FP1/FP3 into FP2.
+        return LABELS[self.nominal]
+
+    @property
+    def objective(self):
+        return OBJECTIVES[self.nominal]
 
     def diagnosis_order(self,d):
-        # Corroborated actionable observations always outrank weak ones.
         tyre=d.code.startswith("tyre_")
-        if self.focus=="race":
+        if self.nominal=="race":
             preferred=tyre
-        elif self.focus=="qualifying":
+        elif self.nominal=="qualifying":
             preferred=not d.code.startswith("tyre_wear_")
-        elif self.focus=="balance":
+        elif self.nominal=="balance":
             preferred=not tyre
         else:
-            preferred=True
+            preferred=(tyre if self.observed_run=="long_fuel" else not tyre
+                       if self.observed_run=="low_fuel" else True)
         return (not bool(d.corroboration),not preferred,-len(d.evidence),d.first_bin,d.code)
+
+    def hypothesis_priority(self,h):
+        wear=h.primary_metric=="wear_delta_pp_per_lap"
+        thermal=h.signal.startswith("tyre_surface_")
+        driving=not (wear or thermal)
+        brake_exit=h.phase in ("approach_braking","turn_entry","turn_exit","exit_acceleration")
+        if self.nominal=="balance":
+            return 0 if driving else 1 if thermal else 2
+        if self.nominal=="race":
+            return 0 if wear else 1 if thermal else 2
+        if self.nominal=="qualifying":
+            return 0 if driving and brake_exit else 1 if driving else 2 if thermal else 3
+        if self.observed_run=="long_fuel":
+            return 0 if wear else 1
+        if self.observed_run=="low_fuel":
+            return 0 if driving else 1
+        return 0 # combined: independently stronger evidence first
+
+    def progress_priority(self,topic):
+        if topic=="setup_pace":
+            return 0
+        if self.nominal=="race":
+            return 1 if topic in ("fuel","wear") else 2 if topic=="pace" else 3
+        if self.nominal=="qualifying":
+            return 1 if topic=="local_pace" else 2 if topic=="pace" else 3
+        if self.nominal=="balance":
+            return 1 if topic.startswith("driving_") else 2 if topic=="local_pace" else 3
+        return 1 if topic.startswith("driving_") or topic=="local_pace" else 2
+
+
+def time_for_new_experiment(context,laps):
+    """Only a positive observed timer constrains planning. A fresh test
+    needs an inlap, an outlap, three timed laps and a small garage margin.
+    It is a planning estimate, not a prediction of the session end."""
+    left=context.get("time_left_s")
+    times=[l.lap_time_ms for l in laps[-3:] if l.lap_time_ms and not
+           {"pit_or_non_flying","partial_start","partial_finish","invalid_or_unknown",
+            "caution","caution_or_unknown"}.intersection(l.exclusions)]
+    return not (type(left) in (int,float) and left>0 and times
+                and left<5*median(times)/1000+30)
 
 
 @dataclass(frozen=True)
@@ -77,37 +133,115 @@ class PracticeNote:
     effect: tuple = ()
 
 
-class WeekendMemory:
-    """Session-limited evidence cache; no disk, no cross-weekend matching.
+@dataclass(frozen=True)
+class WeekendLap:
+    uid: str
+    stage: int
+    session_link: int
+    lap: int
+    source_end: int
+    setup_id: str | None
+    auxiliary: tuple | None
+    lap_time_ms: int | None
+    eligible: bool
+    exclusions: tuple
+    weather: int | None
+    compound: int | None
+    fuel_start_kg: float | None
+    tyre_age: int | None
+    fuel_used_kg: float | None
+    wear_delta_pp: tuple | None
+    temperature: tuple | None
 
-    Prior sessions inform the current UI/context, not a new live diagnosis or
-    a comparison of different car/track conditions. A rewind invalidates
-    current-session notes, never earlier verified practice-session notes.
+
+@dataclass(frozen=True)
+class WeekendExperiment:
+    uid: str
+    stage: int
+    session_link: int
+    opening_sequence: int
+    generation: int
+    setup_id: str
+    variant_id: str | None
+    auxiliary: tuple
+    parameter: str
+    signal: str
+    region: tuple
+    status: str
+    before: float | None
+    requested_after: float | None
+    confirmed_after: float | None
+    outcome: str
+    weather: int | None
+    compound: int | None
+    temperature: tuple
+    assists: tuple
+    source_ends: tuple
+    game_seconds: float
+    detail: str
+    alternative: str = ""
+
+    @property
+    def identity(self):
+        return (self.uid,self.session_link,self.generation,self.opening_sequence,
+                self.setup_id,self.parameter,self.signal,self.region)
+
+
+class WeekendMemory:
+    """Bounded, verified-weekend history, not cross-session A/B authority.
+
+    Store compact completed laps and immutable experiment transitions. The
+    running engineer does not carry an executable plan to another session.
+    Unknown identity suspends access instead of erasing verified history.
     """
     def __init__(self):
         self.key=None
         self.notes=[]
+        self.laps=[]
+        self.experiments=[]
+        self.active=False
+        self._layout=None
 
     def bind(self, profile, context, team):
         key=weekend_key(profile,context,team)
-        if key != self.key:
-            self.notes.clear()
+        self.active=key is not None
+        if key is None:
+            return False
+        length=context.get("track_length_m")
+        sectors=context.get("sector_starts_m")
+        old=self._layout
+        layout_changed=(old is not None and ((length is not None and old[0] is not None
+            and length!=old[0]) or (sectors is not None and old[1] is not None
+            and any(abs(a-b)>2 for a,b in zip(sectors,old[1])))))
+        if key!=self.key or layout_changed:
+            self.notes.clear();self.laps.clear();self.experiments.clear()
             self.key=key
+            self._layout=None
+        old=self._layout or (None,None)
+        self._layout=(length if length is not None else old[0],
+                      sectors if sectors is not None else old[1])
+        return True
+
+    def _current(self,uid,context):
+        return (self.active and self.key is not None and context.get("session_uid",uid)==uid
+                and context.get("session_type") in PRACTICE and context.get("session_link")
+                and weekend_key(self.key[0],context,self.key[1])==self.key)
 
     def invalidate_session(self,uid,link=None):
-        self.notes[:]=[n for n in self.notes if not
-                      (n.uid==uid and (link is None or n.session_link==link))]
+        for rows in (self.notes,self.laps,self.experiments):
+            rows[:]=[n for n in rows if not (n.uid==uid and (link is None or n.session_link==link))]
 
-    def rewind(self,uid,link,retained_ends):
-        # Notes from completed measurements strictly before the native target
-        # remain valid. Unknown legacy ranges fail closed in this session.
-        self.notes[:]=[n for n in self.notes if n.uid!=uid or
-                       (link is not None and n.session_link!=link) or
-                       n.source_end in retained_ends]
+    def rewind(self,uid,link,retained_ends,*,target=None):
+        def other(n):
+            return n.uid!=uid or (link is not None and n.session_link!=link)
+        self.notes[:]=[n for n in self.notes if other(n) or n.source_end in retained_ends]
+        self.laps[:]=[n for n in self.laps if other(n) or n.source_end in retained_ends]
+        self.experiments[:]=[n for n in self.experiments if other(n) or
+            (target is not None and n.game_seconds<target and
+             all(e in retained_ends for e in n.source_ends))]
 
     def remember_effect(self,uid,context,setup_id,outcome):
-        if (self.key is None or not context.get("session_link") or outcome.status!="observed"
-                or not outcome.source_ranges):
+        if not self._current(uid,context) or outcome.status!="observed" or not outcome.source_ranges:
             return
         m=outcome.parameter_effect
         effect=(outcome.pace_status,outcome.wear_status,
@@ -115,28 +249,152 @@ class WeekendMemory:
         note=PracticeNote(uid,context["session_type"],context["session_link"],setup_id,
             "effect:"+str(outcome.change_sequence),m.region_m if m else (),
             len(outcome.variant_laps),max(r[-1] for r in outcome.source_ranges),effect)
-        self.notes[:]=[n for n in self.notes if (n.uid,n.session_link,n.code)!=(uid,note.session_link,note.code)]
+        self.notes[:]=[n for n in self.notes if (n.uid,n.session_link,n.code,n.source_end)!=(uid,note.session_link,note.code,note.source_end)]
         self.notes.append(note)
-        del self.notes[:-24]
+        del self.notes[:-64]
 
     def remember(self,uid,context,setup_id,code,region,support,*,source_end=None):
-        if self.key is None or not context.get("session_link") or len(support)<3:
+        if not self._current(uid,context) or len(support)<3:
             return
         note=PracticeNote(uid,context["session_type"],context["session_link"],
                           setup_id,code,region,len(support),source_end)
         self.notes[:]=[n for n in self.notes if
-                      (n.uid,n.session_link,n.setup_id,n.code,n.region_m)!=
-                      (note.uid,note.session_link,note.setup_id,note.code,note.region_m)]
+                      (n.uid,n.session_link,n.setup_id,n.code,n.region_m,n.source_end)!=
+                      (note.uid,note.session_link,note.setup_id,note.code,note.region_m,note.source_end)]
         self.notes.append(note)
-        del self.notes[:-24]
+        del self.notes[:-64]
+
+    @staticmethod
+    def _lap_context_matches(lap,context):
+        fields=("packet_format","game_build","formula","game_mode","rule_set","equal_car",
+                "season_link","weekend_link","session_link","session_type","circuit_id","spectating","network_game")
+        return (lap.context==tuple(context.get(k) for k in fields)
+                and lap.track_length_m==context.get("track_length_m"))
+
+    def remember_lap(self,uid,context,lap):
+        if not self._current(uid,context) or lap.source!="LIVE_RAW" or (
+                lap.profile_id,lap.session_uid)!=(self.key[0],uid) or not self._lap_context_matches(lap,context):
+            return
+        blocked={"partial_start","partial_finish","distance_regression","pit_or_non_flying",
+                 "invalid_or_unknown","lap_time","caution","caution_or_unknown"}
+        if blocked.intersection(lap.exclusions) or not lap.lap_time_ms:
+            return
+        c,r=lap.conditions,lap.resources
+        if c is not None and c.team_id!=self.key[1]:
+            return
+        note=WeekendLap(uid,context["session_type"],context["session_link"],lap.lap,
+            lap.end_sequence,lap.setup_id,c.auxiliary_setup if c else None,lap.lap_time_ms,
+            lap.eligible,lap.exclusions,lap.weather,lap.compound,lap.fuel_start_kg,lap.tyre_age_start,
+            r.fuel_used_kg if r else None,r.wear_delta_pp if r else None,c.temperature_range if c else None)
+        if not any((l.uid,l.session_link,l.source_end)==(uid,note.session_link,note.source_end) for l in self.laps):
+            self.laps.append(note)
+            del self.laps[:-240]
+
+    def remember_review(self,owner,context,review,game):
+        if review is None or review.owner!=owner or not self._current(owner[1],context):
+            return
+        from live_setup_evaluation import PracticeCycle
+        for option in review.options:
+            h=option.hypothesis
+            # An analytical question is not a command: no target or edit.
+            question=PracticeCycle(owner,h,review.baseline,"question",review.created_at,review.created_at,
+                review.baseline[-1].end_sequence,source_ranges=h.source_ranges)
+            self.remember_experiment(owner,context,question,game)
+
+    def remember_experiment(self,owner,context,plan,game):
+        if (plan is None or plan.owner!=owner or not self._current(owner[1],context)
+                or not plan.baseline or not math.isfinite(game)):
+            return
+        h=plan.hypothesis;first=plan.baseline[0];c=first.conditions
+        if (c is None or c.team_id!=self.key[1] or not plan.source_ranges
+                or (first.profile_id,first.session_uid)!=(owner[0],owner[1])
+                or not all(self._lap_context_matches(l,context) for l in plan.baseline)):
+            return
+        after=plan.probe.after if plan.probe else None
+        # A provisional garage candidate is not actual flying confirmation.
+        confirmed=bool(plan.confirmed and plan.variant_id is not None)
+        note=WeekendExperiment(owner[1],context["session_type"],context["session_link"],
+            plan.opening_sequence,owner[3],first.setup_id,plan.variant_id if confirmed else None,
+            c.auxiliary_setup,h.parameter,h.signal,h.region_m,plan.stage,
+            plan.probe.before if plan.probe else None,after,after if confirmed else None,
+            plan.outcome,first.weather,first.compound,c.temperature_range,c.environment[2:],
+            tuple(end for _,_,end in plan.source_ranges),game,plan.result or h.rationale,plan.review_alternative)
+        prior=next((n for n in reversed(self.experiments) if n.identity==note.identity),None)
+        if prior is None or replace(prior,game_seconds=game)!=note:
+            self.experiments.append(note)
+            del self.experiments[:-96]
+
+    def _previous(self,rows,uid,context):
+        stage=context.get("session_type")
+        if not self._current(uid,context) or stage not in (2,3):
+            return ()
+        # Distinct links AND a known earlier practice stage. Repeated FP1 or
+        # an ambiguous link does not make another session a valid history.
+        return tuple(n for n in rows if n.stage<stage and n.session_link!=context.get("session_link"))
 
     def previous(self,uid,context):
-        stage=context.get("session_type")
-        if self.key is None or stage not in (2,3):
-            return ()
-        return tuple(n for n in self.notes if n.stage<stage
-                     and n.session_link!=context.get("session_link")
-                     and (n.uid!=uid or n.session_link!=context.get("session_link")))
+        latest={}
+        for n in self._previous(self.notes,uid,context):
+            latest[n.uid,n.session_link,n.setup_id,n.code,n.region_m]=n
+        return tuple(sorted(latest.values(),key=lambda n:(n.stage,n.source_end or 0)))
+
+    def previous_laps(self,uid,context):
+        return self._previous(self.laps,uid,context)
+
+    def previous_experiments(self,uid,context):
+        latest={}
+        for n in self._previous(self.experiments,uid,context):
+            latest[n.identity]=n
+        return tuple(sorted(latest.values(),key=lambda n:(n.stage,n.game_seconds)))
+
+    def context_for(self,uid,context,setup_id,aux):
+        """Anonymised summaries; historical observations only. Prior
+        conditions remain explicitly separate, car revision unconfirmed."""
+        rows=self.previous_experiments(uid,context)
+        def same(n):
+            return bool(setup_id and aux is not None and aux==n.auxiliary
+                        and setup_id in (n.setup_id,n.variant_id))
+        recent=sorted(rows,key=lambda n:(same(n),n.stage,n.game_seconds))[-3:]
+        tests=tuple(dict(stage=n.stage,parameter=n.parameter,signal=n.signal,region_m=n.region,
+            status="finished" if n.status=="result" else "unfinished",outcome=n.outcome or "unresolved",
+            before=n.before,requested_after=n.requested_after,confirmed_after=n.confirmed_after,
+            same_configuration=same(n),configuration_role=("variant" if same(n) and setup_id==n.variant_id
+                else "baseline" if same(n) else "different_or_unknown"),
+            measured_result=n.detail[:180] if n.status=="result" else None,weather=n.weather,compound=n.compound,
+            temperature_c=n.temperature,assists=n.assists)
+            for n in recent)
+        lap_notes=self.previous_laps(uid,context)
+        summaries=[]
+        for stage in sorted({n.stage for n in lap_notes}):
+            group=[n for n in lap_notes if n.stage==stage]
+            # Descriptive; no cross-session tempo differences/causality.
+            exact=[n for n in group if setup_id and n.setup_id==setup_id and n.auxiliary==aux and aux is not None]
+            fuel=[n.fuel_used_kg for n in group if n.fuel_used_kg is not None]
+            wear=[n.wear_delta_pp for n in group if n.wear_delta_pp is not None]
+            summaries.append(dict(stage=stage,timed_laps=len(group),clean_laps=sum(n.eligible for n in group),
+                best_ms=min(n.lap_time_ms for n in group),same_configuration_laps=len(exact),
+                fuel_samples=len(fuel),median_fuel_kg=round(median(fuel),3) if fuel else None,
+                wear_samples=len(wear),median_wear_pp=tuple(round(median(w[i] for w in wear),3)
+                    for i in range(4)) if wear else None))
+        observations=tuple(dict(stage=n.stage,code=n.code,region_m=n.region_m,support=n.support,
+            effect=n.effect,same_visible_setup=bool(setup_id and n.setup_id==setup_id))
+            for n in self.previous(uid,context)[-2:])
+        return dict(prior_experiments=tests,prior_sessions=tuple(summaries[-2:]),prior_observations=observations,
+                    cross_session_comparable=False,car_revision_confirmed=False)
+
+    def hypothesis_history_priority(self,uid,context,setup_id,aux,h):
+        if not setup_id or aux is None:
+            return 1
+        matching=[n for n in self.previous_experiments(uid,context)
+            if n.parameter==h.parameter and n.signal==h.signal and n.region==h.region_m
+            and n.auxiliary==aux and setup_id in (n.setup_id,n.variant_id)]
+        if not matching:
+            return 1
+        # Reinvestigate a genuinely unresolved question on fresh evidence;
+        # do not prioritize the same finished experiment as if it were new.
+        previous=matching[-1]
+        return (2 if previous.status=="result" and previous.confirmed_after is not None and
+            previous.outcome in ("keep_for_check","revert_for_check") else 0)
 
 
 def race_resource_observation(laps):
@@ -265,7 +523,8 @@ def plan_status(state):
                   "result":"Проверка завершена: "+p.result}[p.stage]
         origin=("ИИ: выбран проверочный тест. " if "practice_model_v3" in p.review_evidence else
                 "Без ИИ: проверка по измеренным правилам. " if "practice_rule_fallback" in p.review_evidence else "")
-        return f"Эксперимент · {name}. {origin}{progress}"
+        return f"Эксперимент · {name}. {origin}"+(
+            "Повторная проверка вопроса предыдущей практики. " if p.historical_review else "")+progress
     if state.effect and state.effect.status=="collecting":
         return "Проверка нового сетапа: три сопоставимых круга."
     if getattr(state,"practice_results",()):
@@ -278,7 +537,7 @@ def plan_status(state):
         return "Готов проверочный эксперимент: один параметр, три сопоставимых круга."
     if state.effect and state.effect.status=="observed":
         return "Эффект измерен: оцениваем показатели и компромиссы."
-    focus=getattr(state.program,"focus",None)
+    focus=getattr(state.program,"nominal",None)
     return {"balance":"Баланс: стабильные точки торможения и прохождение поворотов.",
             "race":"Гоночная серия: темп, расход топлива, состояние шин.",
             "qualifying":"Быстрые круги: повторяемость торможений и выходов.",

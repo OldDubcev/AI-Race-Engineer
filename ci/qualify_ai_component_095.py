@@ -183,6 +183,16 @@ def practice_cases():
     d=decision_for(core.state())
     yield "local_directional_and_sensitivity",d,("directional_trial","sensitivity_trial")
 
+    # Previous FP1 actually tested a different pressure. FP2 must reason
+    # on the fresh repeated wear evidence, not inherit an edit or its result.
+    from test_setup_practice_block_d_095 import weekend_review
+    core,d=weekend_review()
+    history=d.context["weekend_history"]
+    if (d.context["programme"]!="race" or history["cross_session_comparable"]
+            or not any(x["confirmed_after"]==23.6 for x in history["prior_experiments"])):
+        raise ValueError("Missing verified FP1 history in FP2 practice question")
+    yield "fp2_fresh_evidence_after_fp1_trial",d,("sensitivity_trial","controlled_baseline")
+
 
 def analyze_practice_matrix(backend):
     from local_engineer_ai import validate_practice,PracticeAssessment
@@ -204,7 +214,7 @@ def analyze_practice_matrix(backend):
                  runtime_ms=dict(backend.last_timing))
         rows.append(row)
         print("ARE_PRACTICE_V3_CASE "+json.dumps(row,ensure_ascii=True),flush=True)
-    if len(rows)!=3:
+    if len(rows)!=4:
         raise RuntimeError("Incomplete practice v3 qualification")
     print("ARE_PRACTICE_V3_MATRIX_PASS",flush=True)
     return rows

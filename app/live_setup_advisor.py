@@ -19,7 +19,7 @@ from setup_diagnostics import diagnose_run, observe_lap, practice_hypotheses
 from setup_telemetry import configuration_id
 from setup_traffic import CLEAR, UNKNOWN
 from weekend_engineering import PRACTICE, decode_weekend
-from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation
+from weekend_intelligence import practice_program, WeekendMemory, race_resource_observation, time_for_new_experiment
 from live_setup_evaluation import LiveEvaluationTracker, LiveEffect, PracticeCycleTracker, practice_review_current
 from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECONDS, validate_engineering
 from local_engineer_ai import practice_question_context
@@ -112,6 +112,8 @@ class LiveSetupStatus:
     practice_plan: object = None
     practice_results: tuple = ()
     practice_review: object = None
+    previous_experiments: tuple = ()
+    previous_laps: tuple = ()
 
 
 def practice_owner(snapshot,profile_id):
@@ -146,6 +148,7 @@ class LiveSetupCore:
         self.context={}
         self.program=None
         self.memory_ready=False
+        self._memory_plan=self._memory_review=None
         self.seq=0
         self.last_game=None
         self.last_frame=None
@@ -202,7 +205,7 @@ class LiveSetupCore:
         keep={m[0] for m in self.lap_marks}
         self.progress_seen={k:v for k,v in self.progress_seen.items() if v[1] in keep}
         self.progress_regions={k:v for k,v in self.progress_regions.items() if v[1] in keep}
-        self.memory.rewind(owner[1],self.context.get("session_link"),keep)
+        self.memory.rewind(owner[1],self.context.get("session_link"),keep,target=target)
         if self.driver_check and self.driver_check.opening_sequence not in keep:
             self.driver_check=None
         self.briefing=""
@@ -255,6 +258,7 @@ class LiveSetupCore:
         self.traffic_at=None
         self.program=practice_program(self.context)
         self.memory_ready=False
+        self._memory_plan=self._memory_review=None
         self.evaluation=LiveEvaluationTracker()
         self.advice=None
         self.options=()
@@ -310,13 +314,16 @@ class LiveSetupCore:
             if context is not None:
                 old_sectors=self.context.get("sector_starts_m")
                 new_sectors=context.get("sector_starts_m")
-                layout_changed=(old_sectors is not None and new_sectors is not None and
-                    max(abs(a-b) for a,b in zip(old_sectors,new_sectors))>2)
+                old_length=self.context.get("track_length_m")
+                new_length=context.get("track_length_m")
+                layout_changed=((old_length is not None and new_length is not None and old_length!=new_length)
+                    or (old_sectors is not None and new_sectors is not None and
+                    max(abs(a-b) for a,b in zip(old_sectors,new_sectors))>2))
                 if self.context and any(context.get(k)!=self.context.get(k) for k in
                         ("session_type","session_link","weekend_link","season_link","circuit_id","game_build",
                          "game_mode","rule_set","formula","equal_car","network_game","steering_assist","braking_assist")):
                     # A reused UID with a new session link cannot inherit an open lap.
-                    self.reset(owner)
+                    self.reset(owner,invalidate=context.get("session_link")==self.context.get("session_link"))
                     self.last_game,self.last_at,self.last_frame=game,now,frame
                     self.seq=1
                 elif layout_changed:
@@ -391,9 +398,16 @@ class LiveSetupCore:
             fresh=setup_cache is not None and 0<=game-setup_cache[0]<=1.
             self.practice_cycle.observe_garage(now,self.seq,
                 fresh and speed==0 and status==0,self.setup_id,self.collector.setup_values,self.setup_aux)
-        if self.context and self.collector.team_id is not None:
-            self.memory.bind(profile,self.context,self.collector.team_id)
-            self.memory_ready=self.memory.key is not None
+        roster=self.collector.roster
+        team=self.collector.team_id
+        from setup_traffic import ROSTER_TTL
+        old_memory_key=self.memory.key
+        was_memory_ready=self.memory_ready
+        self.memory_ready=self.memory.bind(profile,self.context,team if roster and
+            0<=game-roster[0]<=ROSTER_TTL else None)
+        if (was_memory_ready and not self.memory_ready) or old_memory_key!=self.memory.key:
+            self.analysis_context=None
+            self.practice_cycle.cancel_review()
         current=self.collector.current
         if current is not None and row.packet_id==2:
             self.lap=current["lap"]
@@ -411,27 +425,63 @@ class LiveSetupCore:
                      and not SETUP_UNCERTAIN.intersection(lap.exclusions))
             self.lap_marks.append((lap.end_sequence,game,counted))
             del self.lap_marks[:-MAX_LAP_MARKS]
+            if self.memory_ready:
+                self.memory.remember_lap(self.owner[1],self.context,lap)
             self._completed_lap(now)
             # For production C, direct and exploratory questions compete in
             # one review. Keep independently calibrated legacy A/B targets
             # and existing result reporting on their verified path.
             defer=self.defer_practice_reviews and not any(
                 a.candidate is not None and a.candidate.target is not None for a in self.trial_options)
+            enough_time=time_for_new_experiment(self.context,self.collector.laps)
+            if not enough_time and self.practice_cycle.plan is None:
+                self.trial_options=()
+                if self.advice and self.advice.kind=="test":
+                    self.advice=None
+                    self.options=()
+            history=self._weekend_history()
             self.practice_cycle.completed_lap(self.collector.laps,self.experiment_questions,
-                self.owner,self.context,now,allow_open=not (
+                self.owner,self.context,now,allow_open=enough_time and not (
                     self.evaluation.effect and self.evaluation.effect.status=="collecting")
                 and (defer or not self.trial_options)
                 and not (self.advice and (self.advice.kind=="result" or
                     self.advice.kind=="test" and not defer)),
-                defer=defer,focus=self.program.focus if self.program else "combined")
+                defer=defer,focus=self.program.focus if self.program else "combined",
+                programme=self.program,history=history,allow_probe=enough_time,
+                history_priority=(lambda h:self.memory.hypothesis_history_priority(
+                    self.owner[1],self.context,self.setup_id,self.setup_aux,h)) if self.memory_ready else None)
             del self.collector.laps[:-KEEP_LAPS]
         self.evaluation.expire(now)
         self.practice_cycle.expire(now)
+        if self.trial_options and not time_for_new_experiment(self.context,self.collector.laps):
+            # A legacy recommendation must not start a fresh test near session
+            # end either. Existing owned B experiment remains intact.
+            self.trial_options=()
+            if self.advice and self.advice.kind=="test":
+                self.advice=None; self.options=()
+        self.sync_practice_memory()
         if self.advice and (now-self.advice.created_at>PLAN_SECONDS
                  or self.lap is None or self.lap>self.advice.lap+PLAN_LAPS+1):
             self.advice=None
             self.options=()
             self.trial_options=()
+
+    def _weekend_history(self):
+        return (self.memory.context_for(self.owner[1],self.context,self.setup_id,self.setup_aux)
+                if self.memory_ready else {})
+
+    def sync_practice_memory(self):
+        # Single analysis writer. Do not record every packet, only transitions.
+        if not self.memory_ready or self.last_game is None:
+            return
+        p=self.practice_cycle.plan
+        review=self.practice_cycle.pending
+        if review is not self._memory_review:
+            self.memory.remember_review(self.owner,self.context,review,self.last_game)
+            self._memory_review=review
+        if p is not self._memory_plan:
+            self.memory.remember_experiment(self.owner,self.context,p,self.last_game)
+            self._memory_plan=p
 
     def current_practice_review(self,now):
         review=self.practice_cycle.pending
@@ -444,6 +494,7 @@ class LiveSetupCore:
                        for k in (1,5))
                 or not self.collector.roster
                 or not 0<=self.last_game-self.collector.roster[0]<=15.
+                or not time_for_new_experiment(self.context,review.baseline)
                 or not practice_review_current(review,self.owner,self.setup_id,self.setup_aux,
                             self.context,self.collector.environment,self.collector.team_id,self.lap,now)):
             self.practice_cycle.cancel_review()
@@ -612,7 +663,7 @@ class LiveSetupCore:
         if self.advice and self.advice.kind=="test":
             return
         choices=[]
-        if self.program.focus=="race":
+        if self.program.nominal=="race" or self.program.focus=="race":
             from setup_corner_phases import matched_run
             clean=matched_run(window,live_observation=True,local_traffic=True)
             resource=race_resource_observation(clean)
@@ -920,9 +971,9 @@ class LiveSetupCore:
             def priority(item):
                 a,key,_=item
                 topic=a.code.rsplit(":",1)[-1]
-                if topic.startswith("driving_") or topic in ("setup_pace","local_pace"):
-                    return 0
-                return 1 if key not in self.progress_seen else 2
+                if topic=="setup_pace":
+                    return (-1,0)
+                return (key in self.progress_seen,self.program.progress_priority(topic))
             novel.sort(key=priority)
         self.advice,key,signature=novel[0]
         self._remember_observation(key,signature)
@@ -955,11 +1006,12 @@ class LiveSetupCore:
                     self.context.get("braking_assist")],track_temp=c.environment[0] if c else None,
                     air_temp=c.environment[1] if c else None,menu_verified=False,
                     schema="analysis-context-v1",setup_identity=(self.setup_id if values is not None else None),
+                    weekend_history=self._weekend_history(),
                     prior_effect=(dict(status=self.evaluation.effect.status,
                         changes=self.evaluation.effect.changes,pace=self.evaluation.effect.pace_status,
                         wear=self.evaluation.effect.wear_status) if self.evaluation.effect else None),
-                    previous_hypotheses=[dict(code=n.code,region=n.region_m,support=n.support,effect=n.effect)
-                      for n in self.memory.notes[-4:] if n.setup_id==self.setup_id])
+                    previous_hypotheses=[dict(code=n.code,region=n.region_m,support=n.support,effect=n.effect,stage=n.stage)
+                      for n in self.memory.notes[-4:] if n.setup_id==self.setup_id] if self.memory_ready else [])
 
     def _location(self,region,phase=None,sector=None):
         return locate_laps(self.context,self.collector.length,region,phase,sector,self.collector.laps[-3:])
@@ -1081,7 +1133,7 @@ class LiveSetupCore:
             refs+=("exit_throttle_lift",)
         if self.memory_ready:
             if any(n.setup_id==self.setup_id and n.code==d.code
-                    and n.region_m[0]<region[1] and n.region_m[1]>region[0]
+                    and n.region_m and n.region_m[0]<region[1] and n.region_m[1]>region[0]
                     for n in self.memory.previous(self.owner[1],self.context)):
                 text+=" Это повторялось на прошлой практике."
             self.memory.remember(self.owner[1],self.context,self.setup_id,d.code,region,support,
@@ -1107,6 +1159,8 @@ class LiveSetupCore:
             track_profile=track_profile(self.context,self.collector.length),
             practice_plan=self.practice_cycle.plan,practice_results=self.practice_cycle.results,
             practice_review=self.practice_cycle.pending,
+            previous_experiments=self.memory.previous_experiments(self.owner[1],self.context) if self.memory_ready else (),
+            previous_laps=self.memory.previous_laps(self.owner[1],self.context) if self.memory_ready else (),
             experiment_questions=self.experiment_questions if self.setup_id is not None
                 and not (self.evaluation.effect and self.evaluation.effect.status=="collecting")
                 and self.experiment_window==tuple((l.setup_id,l.end_sequence) for l in self.collector.laps[-3:])
@@ -1218,7 +1272,7 @@ def decision_for(state):
     if any(a.owner!=state.owner or a.setup_id!=state.setup_id or a.kind!=state.advice.kind
            or a.kind not in ("observation","result") or len(a.text)>400 for a in state.options):
         return None
-    context=dict(stage=state.program.stage,focus=state.program.focus,
+    context=dict(stage=state.program.stage,focus=state.program.focus,programme=state.program.nominal,
                  observed_run=state.program.observed_run,previous_practice_notes=len(state.previous_notes),
                  evidence_quality=state.analysis_summary,
                  measured_laps=state.measured_laps)
@@ -1246,7 +1300,7 @@ def decision_for(state):
         import hashlib,json
         material={k:context.get(k) for k in ("stage","focus","build","formula","circuit",
                     "setup","assist","track_temp","air_temp","track_profile","prior_effect","previous_effect",
-                    "analysis_hypotheses")}
+                    "analysis_hypotheses","programme","weekend_history")}
         signature+=(hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False,
                                    allow_nan=False).encode("utf-8")).hexdigest(),)
     token=(a.owner,a.setup_id,a.lap,signature,a.created_at,a.kind) if deep else (
@@ -1464,6 +1518,8 @@ class LiveSetupWorker:
                             core.memory=WeekendMemory()
                         elif owner[1]==last_owner[1] and rewind_count>last_rewind:
                             core.memory.invalidate_session(owner[1],last_link)
+                    if last_owner==owner:
+                        core.memory.invalidate_session(owner[1],last_link)
                     core.reset(owner)
                     if last_owner!=owner:
                         last_link=None
@@ -1496,6 +1552,7 @@ class LiveSetupWorker:
                     elif not ai_ready or (previous_decision==review.token and
                             phase in ("rejected","runtime_error","timeout","expired")):
                         fallback=core.practice_cycle.resolve_review(review,None,now,fallback=True)
+                core.sync_practice_memory()
                 state=core.state()
                 if core.context.get("session_link") is not None:
                     last_link=core.context["session_link"]
@@ -1503,7 +1560,7 @@ class LiveSetupWorker:
                 last_timeline=timeline_epoch
                 last_ordinal=rewinds[-1][0] if rewinds else 0
             except (ValueError,TypeError,RuntimeError,OverflowError,struct.error):
-                core.reset(owner)
+                core.reset(owner,invalidate=True)
                 state=None
                 self.error="Анализ сброшен: неполная или несогласованная телеметрия."
             with self._lock:
@@ -1535,6 +1592,7 @@ class LiveSetupWorker:
                                 self._decision=None
                                 if review is not None and core.current_practice_review(now) is review:
                                     fallback=core.practice_cycle.resolve_review(review,None,now,fallback=True)
+                                    core.sync_practice_memory()
                                     state=core.state()
                                     review,plan=state.practice_review,state.practice_plan
                         phase_fn=getattr(self.ai,"decision_phase",None)

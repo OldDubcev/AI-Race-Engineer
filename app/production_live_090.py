@@ -240,6 +240,10 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                       f"Проверим один шаг настройки «{title}», затем три зачётных круга.")
         else:
             return replace(state,advice=None,ai_advice=None)
+    if p.historical_review and phase in ("box","baseline"):
+        prefix="В прошлой практике уже отслеживали этот признак. "
+        if len(prefix)+len(text)<=400:
+            text=prefix+text
     # Stable code per stage/experiment; no per-tick/per-lap re-announcement.
     # Results carry the actual present setup ID (including a cancelled change).
     code=f"practice_cycle:{p.tag}:{phase}"

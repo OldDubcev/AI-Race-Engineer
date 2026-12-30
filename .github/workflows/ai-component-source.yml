@@ -7,8 +7,10 @@ on:
       - 'app/local_engineer_ai.py'
       - 'app/live_setup_advisor.py'
       - 'app/live_setup_evaluation.py'
+      - 'app/weekend_intelligence.py'
       - 'app/setup_recommendation_gate.py'
       - 'tests/test_setup_practice_block_c_095.py'
+      - 'tests/test_setup_practice_block_d_095.py'
       - 'ci/qualify_ai_component_095.py'
       - 'ci/scan_defender.ps1'
   workflow_dispatch:
