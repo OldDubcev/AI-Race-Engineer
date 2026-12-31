@@ -55,8 +55,8 @@ def select_data_directory(localappdata):
     return data_directory(localappdata)
 
 
-def _probe_voice_component():
-    from engineer_voice import PiperClient
+def _probe_voice_component(*,practice=False):
+    from engineer_voice import PiperClient, PRACTICE_SYNTH_TIMEOUT
     from voice_component import provision
     command = provision(None, lambda *_: None, offline=True)
     client = PiperClient(command)
@@ -66,6 +66,15 @@ def _probe_voice_component():
         if not 0.1 <= reply["duration_s"] <= 20:
             raise RuntimeError("Ruslan component synthesis failed")
         client.request("discard")
+        if practice:
+            # Test the representative numerical analytical call, not just
+            # the short greeting; real pinned Piper IPC, no speaker access.
+            reply=client.request("synth",text="Лучший из последних замеренных кругов — 1 мин. 24.10 сек. Разброс времени — 1.35 сек. Повтори точки торможения.",
+                                 timeout=PRACTICE_SYNTH_TIMEOUT)
+            if not .1<=reply["duration_s"]<=20 or not 0<reply["synthesis_s"]<=PRACTICE_SYNTH_TIMEOUT:
+                raise RuntimeError("Ruslan practice-report synthesis failed")
+            client.request("discard")
+            print("ARE_095_PRACTICE_VOICE_SYNTH_PASS")
     finally:
         client.stop()
     print("ARE_093_INSTALLED_VOICE_COMPONENT_PASS")
@@ -104,7 +113,7 @@ def main(argv=None):
     metadata = _validated_metadata(app_root)
     version = metadata["version"]
     if args.probe_voice_component:
-        _probe_voice_component()
+        _probe_voice_component(practice=version=="0.9.5")
         return 0
     if args.healthcheck:
         print("ARE_090_PRODUCTION_BOOTSTRAP_OK", version)
@@ -147,7 +156,7 @@ def main(argv=None):
     base = os.environ.get("LOCALAPPDATA")
     if not base:
         raise RuntimeError("LOCALAPPDATA is required for the Windows application")
-    if version in ("0.9.1", "0.9.4") and metadata.get("candidate_only") is True:
+    if version in ("0.9.1", "0.9.4", "0.9.5") and metadata.get("candidate_only") is True:
         base = str(Path(base) / ("AI Race Engineer " + version + " QA"))
         # Scope legacy modules before they resolve paths at import time.
         os.environ["LOCALAPPDATA"] = base
@@ -181,12 +190,16 @@ def main(argv=None):
             root.update_idletasks()
             if host.shell.current_section != "live_race" or host.live is not None:
                 raise RuntimeError("Candidate host failed to mount offline LIVE RACE")
-            if version == "0.9.4":
+            if version in ("0.9.4","0.9.5"):
                 host.shell.select("setup_lab")
                 panel=host.setup_lab.panel
                 for tab in ("history","weekend","current"):
                     panel.show(tab)
                     root.update_idletasks()
+                    if version=="0.9.5" and tab=="weekend":
+                        panel._generate_briefing()
+                        if "подтверждённом LIVE" not in panel.briefing_text.cget("text"):
+                            raise RuntimeError("SETUP LAB offline briefing guard failed")
                 if len(panel.values)!=20:
                     raise RuntimeError("SETUP LAB frozen view incomplete")
                 print("ARE_094_FROZEN_SETUP_LAB_OK")
@@ -254,7 +267,9 @@ def main(argv=None):
         # Only real application startup provisions the voice package. CI probes
         # and previews must not initiate network traffic.
         from voice_component import enable_runtime
+        from ai_component import enable_runtime as enable_ai_runtime
         enable_runtime(base)
+        enable_ai_runtime(base)
         host = G1IntegratedHost090(
             root, store=store, identity=identity,
             app_version="v" + version, shell_label="LIVE RACE")
@@ -270,3 +285,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

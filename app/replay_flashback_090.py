@@ -83,8 +83,8 @@ class FlashbackCleaner090:
     rewind only with an explicit FLBK event. FLBK target comes from the
     official event payload '<If' at byte 33. When FLBK occurs, all previously
     retained packet refs with game time >= target are dropped, as in the
-    signed v0.8.4 snapshot algorithm. Until the source reports a game time
-    <= target+1, the temporary pre-rewind packets are not published.
+    signed v0.8.4 snapshot algorithm. Until a non-event packet reports a game
+    time <= target+1, the temporary pre-rewind packets are not published.
 
     Strict design: if a packet jumps backwards unexpectedly or later game
     time overlaps already retained history, fail instead of silently
@@ -150,7 +150,12 @@ class FlashbackCleaner090:
             self._untimed += 1
             return
         if self._pending_target is not None:
-            if game > self._pending_target + 1.0:
+            # A paused FLBK transition can emit BUTN/event headers with the
+            # old game clock and the rewound frame ID. For a short rewind,
+            # even that old clock can be inside target+1. Only a non-event
+            # packet can prove that the simulator has resumed the new branch.
+            # A subsequent FLBK above still supersedes the pending target.
+            if raw[6] == 3 or game > self._pending_target + 1.0:
                 self._discarded += 1
                 return
             self._pending_target = None

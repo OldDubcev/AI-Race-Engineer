@@ -91,6 +91,7 @@ jobs:
             echo "Immutable launcher-v1.8.4 already exists; refusing overwrite"
             exit 1
           fi
+          python3 ci/scan_delivery.py "out/launcher-184/AI-Race-Launcher-v1.8.4-Windows.zip"
           gh release create launcher-v1.8.4 \
             out/launcher-184/AI-Race-Launcher-v1.8.4-Windows.zip \
             out/launcher-184/AI-Race-Launcher-v1.8.4-Windows.zip.sha256 \

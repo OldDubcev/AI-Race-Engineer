@@ -10,7 +10,7 @@ from tkinter import ttk, messagebox
 from profiles import (PERSONAS, PERSONA_DESCRIPTIONS, PERSONA_EXAMPLES,
                       ProfileError)
 from ui.theme import COLORS
-from ui.profile_transfer import export_pilot, import_pilot
+from ui.profile_transfer_095 import export_pilot, import_pilot
 
 
 def initial_engineer_name(existing):
@@ -392,3 +392,4 @@ def choose_profile(root, store, initial=False, protected_profile_id=None):
     dialog.focus_force()
     root.wait_window(dialog)
     return answer['value']
+

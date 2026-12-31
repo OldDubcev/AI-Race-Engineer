@@ -64,6 +64,25 @@ class FlashbackCleanerTests(unittest.TestCase):
         self.assertEqual([x.sequence for x in clean.finish().references],
                          [1, 8, 9])
 
+    def test_short_rewind_button_event_does_not_confirm_return(self):
+        clean = FlashbackCleaner090()
+        clean.ingest(frame(1, .1, 10.0))
+        clean.ingest(frame(2, .2, 10.8))
+        clean.ingest(frame(3, .3, 10.8, target=10.1))
+        # During the paused flashback, button events retain the previous
+        # clock, which is within target+1. Do not retain these or end pending.
+        for n in (4, 5):
+            raw = bytearray(packet(10.8, flashback_target=10.1))
+            raw[29:33] = b"BUTN"
+            clean.ingest(ReplayRawFrame090(n, n / 10, bytes(raw)))
+        self.assertTrue(clean.finish().unresolved_flashback)
+        clean.ingest(frame(6, .6, 10.12))
+        clean.ingest(frame(7, .7, 10.2))
+        result = clean.finish()
+        self.assertEqual([r.sequence for r in result.references], [1, 6, 7])
+        self.assertEqual(result.discarded_references, 3)
+        self.assertFalse(result.unresolved_flashback)
+
     def test_missing_return_path_disclosed_as_unresolved(self):
         clean = FlashbackCleaner090()
         for row in (frame(1, 0, 1), frame(2, .1, 2),

@@ -159,6 +159,10 @@ jobs:
           $sha = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
           Write-Host "ARE_LAUNCHER_182_PACKAGE_OK SHA256=$sha"
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Launcher-v1.8.2-Windows.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-launcher-182
@@ -199,6 +203,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 ci/scan_delivery.py "out/launcher-182/AI-Race-Launcher-v1.8.2-Windows.zip"
           gh release create launcher-v1.8.2 \
             out/launcher-182/AI-Race-Launcher-v1.8.2-Windows.zip \
             out/launcher-182/AI-Race-Launcher-v1.8.2-Windows.zip.sha256 \

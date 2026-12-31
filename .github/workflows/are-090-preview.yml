@@ -19,6 +19,8 @@ on:
       - 'tests/test_090_visual_assets_staging.py'
       - 'tests/test_090_simulated_udp.py'
       - '.github/workflows/are-090-preview.yml'
+      - 'ci/scan_delivery.py'
+      - 'ci/scan_defender.ps1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -130,6 +132,10 @@ jobs:
             throw 'Preview unexpectedly created a pilot profile database'
           }
           Write-Host 'ARE 0.9 WINDOWS EXE + PNG + LOOPBACK UDP SMOKE: PASS'
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/windows-preview-090/dist/AI Race Engineer 0.9 Preview"
       - name: Upload unsigned preview for manual visual QA
         if: success()
         uses: actions/upload-artifact@v6

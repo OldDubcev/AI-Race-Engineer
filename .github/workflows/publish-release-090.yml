@@ -95,6 +95,10 @@ jobs:
           $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name" | Set-Content -Path "$name.sha256" -Encoding ASCII
           Write-Host "ARE_090_PORTABLE_OK $name SHA256=$hash"
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Engineer-v0.9.0-Windows-portable.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: approved-are-090-portable
@@ -121,6 +125,10 @@ jobs:
           ARE_RELEASE_SIGNING_KEY_B64: ${{ secrets.ARE_RELEASE_SIGNING_KEY_B64 }}
           ARE_RELEASE_090_STAGED: '1'
         run: python ci/build_release.py
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "out/AI-Race-Engineer.bundle.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: approved-are-090-signed-update
@@ -209,4 +217,5 @@ jobs:
             echo "::error::Release notes required: $NOTES"
             exit 1
           fi
+          python3 ci/scan_delivery.py "out/release-090/AI-Race-Engineer.bundle.zip" "out/release-090/AI-Race-Engineer-v0.9.0-Windows-portable.zip"
           gh release create "$TAG" out/release-090/AI-Race-Engineer.bundle.zip out/release-090/are-release.json out/release-090/AI-Race-Engineer-v0.9.0-Windows-portable.zip out/release-090/AI-Race-Engineer-v0.9.0-Windows-portable.zip.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Race Engineer $TAG" --notes-file "$NOTES"

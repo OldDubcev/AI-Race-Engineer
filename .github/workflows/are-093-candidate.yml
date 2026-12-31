@@ -96,6 +96,10 @@ jobs:
             }
           }
           Write-Host 'ARE_093_FROZEN_WINDOWS_UI_QA_PASS'
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/voice-pack-093/component"
       - uses: actions/upload-artifact@v6
         with:
           name: ARE-093-Voice-Component
@@ -120,6 +124,10 @@ jobs:
           Compress-Archive -Path 'out/windows-093-candidate/dist/AI Race Engineer' -DestinationPath $name -CompressionLevel Optimal
           $sha=(Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $name" | Set-Content "$name.sha256" -Encoding ASCII
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Engineer-v0.9.3-Windows-Candidate-Unsigned.zip"
       - uses: actions/upload-artifact@v6
         with:
           name: ARE-v0.9.3-Windows-Candidate-Unsigned

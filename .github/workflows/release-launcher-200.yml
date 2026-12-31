@@ -23,6 +23,10 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install "pyinstaller==6.16.0" "cryptography>=43,<47" "Pillow>=10,<13"
       - run: python ci/build_windows_launcher_185.py
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/windows-launcher-185/dist/AI Race Launcher"
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-185-unsigned
@@ -61,6 +65,10 @@ jobs:
           (cd transition && sha256sum AI-Race-Launcher-v1.8.5-Windows.zip > AI-Race-Launcher-v1.8.5-Windows.zip.sha256)
           cd package
           sha256sum AI-Race-Launcher-v2.0.0-Windows.zip > AI-Race-Launcher-v2.0.0-Windows.zip.sha256
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "package" "transition"
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-200-signed-release
@@ -125,6 +133,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/launcher-v1.8.5" --jq 'map(select(.ref == "refs/tags/launcher-v1.8.5")) | length')" = 0
           (cd transition && sha256sum --check AI-Race-Launcher-v1.8.5-Windows.zip.sha256)
+          python3 ci/scan_delivery.py "transition"
           gh release create launcher-v1.8.5 transition/* \
             --target "$GITHUB_SHA" --title "AI Race Launcher v1.8.5" \
             --notes-file docs/release-notes/launcher-v1.8.5.md --prerelease --latest=false
@@ -150,6 +159,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/launcher-v2.0.0" --jq 'map(select(.ref == "refs/tags/launcher-v2.0.0")) | length')" = 0
           (cd package && sha256sum --check AI-Race-Launcher-v2.0.0-Windows.zip.sha256)
+          python3 ci/scan_delivery.py "package"
           gh release create launcher-v2.0.0 package/* \
             --target "$GITHUB_SHA" --title "AI Race Launcher v2.0.0" \
             --notes-file docs/release-notes/launcher-v2.0.0.md --latest=false

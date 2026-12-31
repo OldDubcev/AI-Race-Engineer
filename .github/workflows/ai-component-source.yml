@@ -1,0 +1,62 @@
+name: ARE · AI component source qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ai-component-source.yml'
+      - 'app/ai_component.py'
+      - 'app/local_engineer_ai.py'
+      - 'app/live_setup_advisor.py'
+      - 'app/live_setup_evaluation.py'
+      - 'app/weekend_intelligence.py'
+      - 'app/setup_recommendation_gate.py'
+      - 'app/setup_diagnostics.py'
+      - 'app/setup_run_evidence.py'
+      - 'app/production_live_090.py'
+      - 'tests/are_practice_wire_fixtures.py'
+      - 'tests/test_setup_practice_block_a_095.py'
+      - 'tests/test_setup_practice_block_b_095.py'
+      - 'tests/test_setup_engineering_block_b_095.py'
+      - 'tests/test_setup_practice_block_c_095.py'
+      - 'tests/test_setup_practice_block_d_095.py'
+      - 'ci/qualify_ai_component_095.py'
+      - 'ci/scan_defender.ps1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model-manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Resolve exact official Qwen3 manifest (no model execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 30 -o manifest.json 'https://registry.ollama.ai/v2/library/qwen3/manifests/4b-instruct'
+          python - <<'PY'
+          import hashlib,json,pathlib
+          raw=pathlib.Path('manifest.json').read_bytes()
+          d=hashlib.sha256(raw).hexdigest()
+          assert d=='0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0', 'Official model changed; owner review required'
+          print('ARE_MODEL_MANIFEST_SHA256='+d)
+          print('ARE_MODEL_MANIFEST='+raw.decode())
+          m=json.loads(raw)
+          assert m['schemaVersion']==2 and 2_000_000_000 <= sum(x['size'] for x in m['layers']) <= 3_000_000_000
+          PY
+
+  managed-windows:
+    needs: model-manifest
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Verify, antivirus scan and run exact managed AI Engine on clean Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python ci/qualify_ai_component_095.py --cache (Join-Path $env:RUNNER_TEMP 'ARE-AI-ENGINE-QUALIFICATION')
+          if ($LASTEXITCODE -ne 0) { throw 'AI Engine source qualification failed' }
+

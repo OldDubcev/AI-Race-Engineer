@@ -58,6 +58,32 @@ def setup(clock, diff=60, uid=UID):
     return bytes(b)
 
 
+def setup_observation(clock, diff=60, *, driver=0, pit=1, speed=0, player=PLAYER, uid=UID):
+    """Actual packet shapes for setup confirmation, owned driving context."""
+    base=bytearray(setup(clock,diff,uid))
+    if player!=PLAYER:
+        base=bytearray(sample(player=player,uid=uid))
+        base[29+50*player+2]=diff
+        struct.pack_into("<f",base,15,clock)
+    lap=bytearray(1399)
+    telemetry=bytearray(1448)
+    for kind,b in ((2,lap),(6,telemetry)):
+        b[:29]=base[:29]
+        b[6]=kind
+    o=29+57*player
+    lap[o+34]=pit
+    lap[o+44]=driver
+    struct.pack_into("<H",telemetry,29+59*player,speed)
+    return bytes(lap),bytes(telemetry),bytes(base)
+
+
+def confirmed_change(clock,diff):
+    return tuple(p for t,driver,pit,speed in
+                 ((clock-1.5,0,1,0),(clock-1.,0,1,0),
+                  (clock-.5,1,0,150),(clock,1,0,150))
+                 for p in setup_observation(t,diff,driver=driver,pit=pit,speed=speed))
+
+
 def flbk(clock,target):
     b=bytearray(45)
     b[:2]=b"\xea\x07"
@@ -140,14 +166,14 @@ class WeekendTests(unittest.TestCase):
         packets=[session(clock=1),team(clock=1),setup(1,60),
                  setup(2,60),setup(3,55),flbk(3,2.5),
                  session(clock=2.5),team(clock=2.5),setup(2.5,65),
-                 setup(4,65),setup(5,70)]
+                 setup(4,65),*confirmed_change(6,70)]
         with tempfile.TemporaryDirectory() as td:
             path=Path(td)/"practice.sqlite"
             with closing(sqlite3.connect(path)) as db:
                 db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
                 db.execute("CREATE TABLE packets(t REAL,b BLOB)")
                 db.executemany("INSERT INTO packets VALUES (?,?)",
-                    [(i*.1,zlib.compress(p)) for i,p in enumerate(packets)])
+                    [(i*.2,zlib.compress(p)) for i,p in enumerate(packets)])
                 db.commit()
             before=path.read_bytes()
             allowed=[True]
@@ -169,6 +195,30 @@ class WeekendTests(unittest.TestCase):
                 with self.assertRaises(ReplayTimelineError090):
                     read_setup_history(c,idx,**kwargs)
             self.assertEqual(path.read_bytes(),before)
+
+    def test_archive_filters_garage_and_outlap_transient_without_losing_verified_edit(self):
+        packets=[session(clock=0),team(clock=0),setup(0,60)]
+        for t,diff,driver,pit,speed in (
+                (7.5,90,0,1,0),(8.,90,0,1,0),
+                (23.,90,3,1,80),(36.5,90,3,0,150),
+                (37.,60,3,0,152),(114.,60,1,0,250),
+                (115.,60,1,0,250),(596.,60,0,1,0)):
+            packets.extend(setup_observation(t,diff,driver=driver,pit=pit,speed=speed))
+        packets.extend(confirmed_change(610,55))
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"practice.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE snapshots(t REAL,state TEXT)")
+                db.execute("CREATE TABLE packets(t REAL,b BLOB)")
+                db.executemany("INSERT INTO packets VALUES (?,?)",
+                    [(i*.2,zlib.compress(p)) for i,p in enumerate(packets)])
+                db.commit()
+            guard=lambda pid,p: pid=="pilot" and p==path
+            idx=build_clean_index_090(path,profile_id="pilot",authorize=guard)
+            with ReplayPacketCursor090(path,profile_id="pilot",authorize=guard) as c:
+                result=read_setup_history(c,idx,recording_id="practice",
+                    session_uid=UID.hex(),player_index=PLAYER)
+            self.assertEqual([v.setup.as_dict()["on_throttle_diff"] for v in result.versions],[60,55])
 
 
 if __name__ == "__main__":

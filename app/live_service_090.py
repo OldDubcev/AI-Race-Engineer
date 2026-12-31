@@ -27,6 +27,8 @@ class LiveTelemetryService090:
         if on_receiver_stopped is not None and not callable(on_receiver_stopped):
             raise TypeError("on_receiver_stopped must be callable")
         self.on_valid_packet = on_valid_packet
+        self.last_packet_accepted = False
+        self.last_confirmed_setup_change = False
         self.on_receiver_stopped = on_receiver_stopped
         self.host, self.port = host, port
         self._factory = socket_factory or (
@@ -84,6 +86,8 @@ class LiveTelemetryService090:
                     # Dashboard only consumes known telemetry packet types,
                     # but original Replay needs valid FLBK/SCAR event packets
                     # in RAW capture even when no display values change.
+                    self.last_packet_accepted=accepted
+                    self.last_confirmed_setup_change=self._accumulator.last_confirmed_setup_change
                     if (accepted or is_recordable_raw_packet(packet)):
                         if self.on_valid_packet is not None:
                             self.on_valid_packet(packet, time.monotonic())

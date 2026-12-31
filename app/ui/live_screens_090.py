@@ -3,6 +3,8 @@
 No network reads, no profile access and no Tk calls from background threads.
 The host owns the single polling timer and gives verified view models.
 """
+from collections import deque
+from dataclasses import replace
 import tkinter as tk
 import time
 from tkinter import ttk
@@ -12,6 +14,7 @@ from ui.section_registry_090 import Section090
 from engineer_conversation import EngineerConversation, RadioEntry
 from engineer_voice import LocalRadioVoice
 from live_race_context import LiveRaceContext
+from live_setup_advisor import safe_radio_window, practice_radio_context
 from ui.live_engineer_screen import LiveEngineerScreen
 from live_presenters_090 import project_live, _time
 from ui.car_schematic_090 import CarSchematic090, wheel_fields, text_value
@@ -324,13 +327,18 @@ class LiveScreens090:
         self._voice_enabled=self._voice.enabled
         self._voice_test_sequence=0
         self._voice_owner=None
+        self._setup_announced=deque(maxlen=128)
+        self._setup_pending=None
         self._race_context=LiveRaceContext()
         def engineer(parent):
             screen=LiveEngineerScreen(
                 parent, on_voice_change=self._change_voice,
-                on_voice_test=self._test_radio_voice)
+                on_voice_test=self._test_radio_voice,
+                on_ai_change=self._change_local_ai if not self.simulation else None)
             screen.set_voice(self._voice_enabled)
             screen.set_voice_backend(self._voice.backend)
+            read_ai=getattr(self.service,"local_ai_status",None)
+            screen.set_local_ai_status(read_ai() if callable(read_ai) else None)
             self._engineer_views.append(screen)
             return screen
         def race(parent):
@@ -348,6 +356,11 @@ class LiveScreens090:
         shell.add_section(Section090("peloton","Пелотон","profiles",peloton))
         shell.add_section(Section090("live_analytics", "LIVE ANALYTICS", "live_analytics", engineer), position=1)
 
+    def _change_local_ai(self,enabled):
+        setter=getattr(self.service,"set_local_ai_enabled",None)
+        if callable(setter) and not self.simulation:
+            setter(enabled)
+
     def _change_voice(self, enabled):
         self._voice_enabled=bool(enabled)
         self._voice.set_enabled(self._voice_enabled)
@@ -358,14 +371,134 @@ class LiveScreens090:
         # telemetry or written to user recording data.
         if self._closed or not self._voice.enabled or self.simulation:
             return False
-        if self._voice.retry_component():
-            return True
+        self._voice.retry_component()
         self._voice_test_sequence += 1
         return self._voice.submit(RadioEntry(
             sequence=self._voice_test_sequence, created_at=time.monotonic(),
             lap=None, session_key="LOCAL-TTS-TEST", profile_key="LOCAL-TTS-TEST",
             code="VOICE_TEST", text="Проверка связи. Инженер на связи.",
             evidence=(), priority=2, simulation=False))
+
+    def publish_setup_trial(self, proposal, validator):
+        """Explicit verified garage proposal; common transcript and existing voice."""
+        if self._closed or self.simulation or not callable(validator):
+            return False
+        try:
+            if validator() is not True:
+                return False
+            c=proposal.confirmation
+            from setup_recommendation_gate import trial_radio_payload
+            payload=trial_radio_payload(proposal)
+            if payload is None:
+                return False
+            text,evidence=payload
+            entry=self._radio.setup_trial(profile_id=c.profile_id,session_uid=c.session_uid,
+                player_index=c.player_index,generation=c.generation,now=time.monotonic(),
+                text=text,evidence=evidence,
+                validator=validator)
+            if entry is None:
+                return False
+            capture=getattr(self.service,"capture_radio",None)
+            if callable(capture):
+                capture(entry)
+            self._voice.submit(entry,validator=validator)
+            return True  # transcript accepted; playing audio is not guaranteed
+        except (ValueError,TypeError,RuntimeError,OSError):
+            return False
+
+    def _maybe_setup_check(self,now,facts):
+        service=self.service
+        read=getattr(service,"latest_setup_status",None)
+        if self.simulation or not callable(read) or not facts:
+            return
+        state=read()
+        # The asynchronous worker can publish a newer timestamp between
+        # the UI's facts snapshot and this read. Use the latest observed
+        # time within one UI tick, not a negative traffic age.
+        if state is not None and 0<state.updated_at-now<=.25:
+            now=state.updated_at
+        if state is None:
+            # A transient unavailable snapshot cannot create a second
+            # transcript for the same observation when telemetry returns.
+            return state
+
+        def matches(current,advice):
+            if current is None:
+                return False
+            return any(a is not None and a.owner==advice.owner and a.key==advice.key and a.text==advice.text
+                       for a in (current.advice,current.ai_advice))
+
+        def guard_for(advice):
+            def valid():
+                # A late AI answer is a separate message, never supersedes a
+                # queued factual report. Real session/setup changes still revoke.
+                if self._closed or self.service is not service:
+                    return False
+                current=read(check_profile=False)
+                return matches(current,advice)
+            return valid
+
+        pending=getattr(self,"_setup_pending",None)
+        if pending is not None:
+            key,entry=pending
+            delivery=self._voice.setup_delivery(entry)
+            active=next((a for a in (state.advice,state.ai_advice)
+                         if a is not None and a.key==key and a.text==entry.text
+                         and a.owner==getattr(self,"_setup_pending_owner",a.owner)),None)
+            if delivery in ("played","uncertain"):
+                # A started request is NOT confirmation. An uncertain
+                # playback is terminal for deduplication, but not success.
+                self._setup_announced.append(key)
+                self._setup_pending=None
+            elif active is None:
+                self._setup_pending=None
+            else:
+                if delivery in (None,"dropped") and now>=getattr(self,"_setup_retry_at",0):
+                    # A verified pre-play failure can be retried, without
+                    # duplicating its transcript. Back off on a broken audio backend.
+                    if getattr(self,"_setup_retry_count",0)<3:
+                        self._setup_retry_count=getattr(self,"_setup_retry_count",0)+1
+                        self._setup_retry_at=now+8.
+                        self._voice.submit(replace(entry,created_at=now),validator=guard_for(active))
+                return state
+
+        choices=tuple(a for a in (state.advice,state.ai_advice)
+                      if a is not None and a.key not in self._setup_announced)
+        # A verified box/garage instruction or measured result is a driver
+        # action, not another ordinary progress report. Preserve an active
+        # transcript, but choose actions ahead of unspoken generic pace.
+        choices=sorted(choices,key=lambda a: (-2 if "practice_resource_box" in a.evidence else
+                     -1 if "practice_stint_box" in a.evidence else
+                     0 if ":garage:" in a.code else
+                     1 if a.kind in ("result","test") else
+                     2 if a.code in ("practice_briefing","qualifying_briefing") or a.code.startswith("driver_check:") or "practice_stint" in a.evidence else 3))
+        advice=next(iter(choices),None)
+        if advice is None:
+            return state
+        candidate=replace(state,advice=advice)
+        if not practice_radio_context(candidate,facts,now):
+            return state
+        # A factual observation may synthesize before the straight. Actual
+        # playback is still checked by voice against fresh driving controls.
+        if advice.kind=="test" and not safe_radio_window(candidate,facts,now):
+            advice=next((a for a in choices if a.kind!="test"),None)
+            if advice is None:
+                return state
+            candidate=replace(state,advice=advice)
+            if not practice_radio_context(candidate,facts,now):
+                return state
+        valid=guard_for(advice)
+        entry=self._radio.setup_check(advice,now=now,validator=valid)
+        if entry is not None:
+            self._setup_pending=(advice.key,entry)
+            self._setup_pending_owner=advice.owner
+            self._setup_retry_count=0
+            self._setup_retry_at=now+8.
+            capture=getattr(service,"capture_radio",None)
+            if callable(capture):
+                capture(entry)
+            self._voice.submit(entry,validator=valid)
+        return state
 
     def start(self):
         if self._closed:
@@ -400,12 +533,14 @@ class LiveScreens090:
             published=self._radio.update(
                 facts, now=now, context_state=context_state, simulation=self.simulation)
             self._voice.refresh(facts)
+            practice_state=None
             if not self.simulation:
                 capture_radio = getattr(self.service, "capture_radio", None)
                 for entry in published:
                     if callable(capture_radio):
                         capture_radio(entry)
                     self._voice.submit(entry)
+                practice_state=self._maybe_setup_check(now,facts)
             for view in self._engineer_views[:]:
                 if not view.winfo_exists():
                     self._engineer_views.remove(view)
@@ -416,6 +551,16 @@ class LiveScreens090:
                     view.set_voice_backend(self._voice.backend)
                     view.set_voice_error(self._voice.error)
                     view.set_component_status(self._voice.component_status)
+                    set_practice=getattr(view,"set_practice_status",None)
+                    if callable(set_practice):
+                        set_practice(practice_state)
+                    set_delivery=getattr(view,"set_practice_delivery",None)
+                    if callable(set_delivery):
+                        set_delivery(self._voice.practice_delivery(practice_state.owner if practice_state else None))
+                    read_ai=getattr(self.service,"local_ai_status",None)
+                    set_ai=getattr(view,"set_local_ai_status",None)
+                    if callable(set_ai):
+                        set_ai(read_ai() if callable(read_ai) else None)
             for view in self._widgets[:]:
                 if not view.winfo_exists():
                     self._widgets.remove(view)
@@ -429,6 +574,12 @@ class LiveScreens090:
                 if view.winfo_exists():
                     view.render_engineer(tuple(self._radio.entries), live=False,
                                          simulation=self.simulation)
+                    set_practice=getattr(view,"set_practice_status",None)
+                    if callable(set_practice):
+                        set_practice(None)
+                    set_delivery=getattr(view,"set_practice_delivery",None)
+                    if callable(set_delivery):
+                        set_delivery("")
             for view in self._widgets[:]:
                 if view.winfo_exists():
                     view.render({"source":"unavailable"},simulated=self.simulation)
@@ -445,4 +596,3 @@ class LiveScreens090:
         self._radio.reset()
         self._voice.close()
         self._race_context.reset("closed")
-

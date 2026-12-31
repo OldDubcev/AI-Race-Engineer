@@ -20,6 +20,7 @@ Some dated contracts include historical implementation status; current roadmap a
 - [ARE_094_DATA_CORE.md](ARE_094_DATA_CORE.md)
 - [ARE_094_WEEKEND_ENGINEERING.md](ARE_094_WEEKEND_ENGINEERING.md)
 - [ARE_094_SETUP_LAB_UI.md](ARE_094_SETUP_LAB_UI.md)
+- [ARE_095_INTELLIGENCE.md](ARE_095_INTELLIGENCE.md) — development contract
 - [ARE_094_QA.md](ARE_094_QA.md) — owner acceptance and signed release
 - [radio-realism-093.md](radio-realism-093.md)
 - [REPLAY_STUDIO_PERFORMANCE_BASELINE.md](REPLAY_STUDIO_PERFORMANCE_BASELINE.md)

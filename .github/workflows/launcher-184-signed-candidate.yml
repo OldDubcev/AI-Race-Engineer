@@ -146,6 +146,10 @@ jobs:
           }
           $sha = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "$sha  $archive" | Set-Content "$archive.sha256" -Encoding ascii
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Launcher-v1.8.4-Windows.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-184-complete-unsigned-candidate
@@ -185,6 +189,10 @@ jobs:
       - name: Public-key verification of detached signed manifest
         run: |
           python -c "import sys,pathlib; sys.path.insert(0,'client'); from launcher_binary_update import *; base=pathlib.Path('out/launcher-184'); signed=verify_manifest((base/MANIFEST_NAME).read_bytes(), embedded_trust('keys/release-public.json'),'launcher-v1.8.4'); assert (base/signed['filename']).stat().st_size == signed['size']; print('LAUNCHER_184_SIGNED_MANIFEST_OK')"
+      - name: Mandatory delivery antivirus gate
+        shell: bash
+        run: |
+          python3 ci/scan_delivery.py "out/launcher-184/AI-Race-Launcher-v1.8.4-Windows.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-184-authentic-signed-candidate
@@ -220,6 +228,6 @@ jobs:
           python ci/verify_launcher_184_signed_candidate.py --archive $archive --manifest $manifest --destination $dest
           if ($LASTEXITCODE -ne 0) { throw 'Signed Launcher 1.8.4 candidate verification failed' }
 
-# Main-branch-only signed candidate on workflow change or manual dispatch.
+# Main-branch-only signed candidate on relevant changes or manual dispatch.
 # NO GitHub Release publish job; NO automatic upload of candidate as stable.
 # Stable publication requires separate owner approval.

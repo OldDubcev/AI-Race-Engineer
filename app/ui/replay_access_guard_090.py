@@ -11,6 +11,36 @@ currently written sessions. Access is rechecked before each worker load.
 from pathlib import Path
 
 
+def recording_active_for_path(context, sink, store, path):
+    """Prove that a published profile archive is separate from the writer.
+
+    Completed-only recording writes exclusively under .pending, then seals
+    SQLite, moves to the profile root and registers the completed file.
+    Legacy writers do not have this isolation; keep blocking their reads.
+    Ownership/ledger membership is independently checked by ReplayAccessGuard.
+    """
+    if context is None or context._closed or context._failed:
+        return None
+    try:
+        if not context.is_recording():
+            return False
+        if context.archive.db is not None or sink is None or not sink.completed_only:
+            return True
+        if sink.identity.profile_id != context.identity.profile_id:
+            return True
+        home = Path(store.recording_dir(context.identity.profile_id, create=False)).resolve()
+        candidate = Path(path)
+        if (Path(sink.archive.root).resolve() == home / ".pending"
+                and candidate.suffix.lower() == ".sqlite"
+                and candidate.resolve().parent == home
+                and not candidate.is_symlink()
+                and not any(parent.is_symlink() for parent in candidate.parents)):
+            return False
+        return True
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
 class ReplayAccessGuard:
     def __init__(self, store, *, is_recording_active=None, require_active_profile=True):
         if store is None or not callable(getattr(store, "get", None)):
@@ -48,7 +78,7 @@ class ReplayAccessGuard:
                     return False
 
             # Only an explicit False from the host proves the recorder is
-            # idle. None/unknown/misconfigured states fail closed.
+            # not writing this candidate. None/unknown/misconfigured states fail closed.
             if self.is_recording_active(resolved) is not False:
                 return False
 

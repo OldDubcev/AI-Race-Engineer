@@ -95,3 +95,93 @@ def decode_setup(packet):
         return None
     return SetupSnapshot(fmt, packet[7:15].hex(), packet[27], frame, clock,
                          tuple(r[:16] + r[17:21]), r[22], r[16], r[21])
+
+
+class SetupSelection:
+    """Conservative applied-setup timeline, shared by LIVE and archive.
+
+    A CarSetup packet observes values; it does not report a garage edit.
+    In F1 25 the game can broadcast an alternate setup in the garage and
+    during an out-lap, then revert while driving. Only promote a changed
+    candidate observed repeatedly in the garage and again after the out-lap.
+    The first valid observation is the provisional baseline. Never invent
+    an applied change when the required evidence is unavailable.
+    """
+    def __init__(self):
+        self.active = None
+        self.clear_transient()
+
+    def clear_transient(self):
+        self.candidate = None
+        self.garage_since = None
+        self.garage_verified = False
+        self.track_since = None
+        self.motion = {}
+
+    def _clear_candidate(self):
+        self.candidate = None
+        self.garage_since = None
+        self.garage_verified = False
+        self.track_since = None
+
+    def motion_packet(self, packet, now):
+        """Only player LapData/CarTelemetry; both clocks bound freshness."""
+        if (len(packet)<29 or packet[:2]!=b"\xea\x07"
+                or packet[5]!=1 or packet[27]>=24):
+            return
+        kind=packet[6]
+        if kind not in (2,6) or len(packet)!={2:1399,6:1448}[kind]:
+            return
+        game=struct.unpack_from("<f",packet,15)[0]
+        if not math.isfinite(game) or game<0 or not math.isfinite(now):
+            return
+        offset=29+packet[27]*({2:57,6:59}[kind])
+        value=((packet[offset+44],packet[offset+34]) if kind==2
+               else struct.unpack_from("<H",packet,offset)[0])
+        self.motion[kind]=(now,game,value)
+
+    def _phase(self, now, game):
+        if not all(k in self.motion and 0<=now-self.motion[k][0]<=.5
+                   and -.25<=game-self.motion[k][1]<=.5 for k in (2,6)):
+            return "unknown"
+        driver,pit=self.motion[2][2]
+        speed=self.motion[6][2]
+        if driver==0 and speed<=2:
+            return "garage"
+        if driver in (1,4) and pit==0 and speed>=20:
+            return "flying"
+        return "transition"
+
+    def consider(self, signature, now, game):
+        if signature is None or not math.isfinite(now) or not math.isfinite(game) or game<0:
+            self._clear_candidate()
+            return False
+        if self.active is None or signature==self.active:
+            self.active=signature
+            self._clear_candidate()
+            return True
+        phase=self._phase(now,game)
+        if phase=="garage":
+            self.track_since=None
+            if self.candidate!=signature:
+                self.candidate=signature
+                self.garage_since=now
+                self.garage_verified=False
+            elif now-self.garage_since>=.49:
+                self.garage_verified=True
+            return False
+        if self.candidate!=signature or not self.garage_verified:
+            self._clear_candidate()
+            return False
+        if phase!="flying":
+            self.track_since=None
+            return False
+        if self.track_since is None:
+            self.track_since=(now,game)
+            return False
+        first_now,first_game=self.track_since
+        if now-first_now>=.49 and game-first_game>=.25:
+            self.active=signature
+            self._clear_candidate()
+            return True
+        return False

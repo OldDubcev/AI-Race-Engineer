@@ -95,6 +95,10 @@ jobs:
           $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name" | Set-Content "$name.sha256" -Encoding ASCII
           Write-Host "LAUNCHER_HOTFIX_READY $name SHA256=$hash"
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "AI-Race-Launcher-v1.8.1-Windows.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-launcher-181
@@ -131,6 +135,7 @@ jobs:
             echo "Delivery already published; refusing overwrite"
             exit 1
           fi
+          python3 ci/scan_delivery.py "out/hotfix/AI-Race-Launcher-v1.8.1-Windows.zip"
           gh release create "$TAG" \
             out/hotfix/AI-Race-Launcher-v1.8.1-Windows.zip \
             out/hotfix/AI-Race-Launcher-v1.8.1-Windows.zip.sha256 \

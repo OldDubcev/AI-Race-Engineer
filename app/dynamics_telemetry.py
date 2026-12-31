@@ -83,3 +83,70 @@ def decode_dynamics(packet):
         if packet[o+44] <= 4:
             out["driver_status"] = packet[o+44]
     return out
+
+
+# Additional measurement channels for SETUP Intelligence (2026).
+from aero_telemetry_090 import decode_active_aero_2026
+
+SETUP_SIGNAL_SIZES={6:1448,7:1445,10:1133,13:273,16:269}
+SETUP_SIGNAL_SCALARS={
+    6: (("drs_active","code",18,"B"),),
+    7: (("traction_control","code",0,"B"),("abs_enabled","code",1,"B"),
+        ("live_brake_bias","percent",3,"B"),("actual_compound","code",25,"B"),
+        ("engine_power","W",29,"f"),("electric_power","W",33,"f"),
+        ("ers_deploy_mode","code",41,"B")),
+    10: tuple((name,"percent",24+i,"B") for i,name in enumerate(
+        ("front_left_wing_damage","front_right_wing_damage","rear_wing_damage",
+         "floor_damage","diffuser_damage","sidepod_damage"))),
+    13: (("cog_height","wire",128,"f"),("angular_ax","rad/s2",156,"f"),
+        ("angular_ay","rad/s2",160,"f"),("angular_az","rad/s2",164,"f"),
+        ("front_aero_height","wire",188,"f"),("rear_aero_height","wire",192,"f"),
+        ("front_roll_angle","wire",196,"f"),("rear_roll_angle","wire",200,"f")),
+}
+SETUP_SIGNAL_ARRAYS={6:(("surface_type","code",55,"B"),),
+        13:(("wheel_lat_force","wire",96,"f"),("wheel_long_force","wire",112,"f"),
+            ("wheel_vert_force","wire",172,"f"),("wheel_camber_gain","rad",228,"f"))}
+SETUP_SIGNAL_UNITS={name:unit for fields in SETUP_SIGNAL_SCALARS.values() for name,unit,_,_ in fields}
+SETUP_SIGNAL_UNITS.update({name+"_"+w:unit for fields in SETUP_SIGNAL_ARRAYS.values() for name,unit,_,_ in fields for w in WHEELS})
+SETUP_SIGNAL_UNITS.update({"active_aero_mode":"code","active_aero_available":"code","active_aero_distance":"m"})
+SETUP_SIGNAL_CHANNELS={kind:tuple([name for name,_,_,_ in SETUP_SIGNAL_SCALARS.get(kind,())]+
+                      [name+"_"+w for name,_,_,_ in SETUP_SIGNAL_ARRAYS.get(kind,()) for w in WHEELS])
+          for kind in SETUP_SIGNAL_SIZES}
+SETUP_SIGNAL_CHANNELS[16]=("active_aero_mode","active_aero_available","active_aero_distance")
+CODE_LIMITS={"drs_active":1,"traction_control":2,"abs_enabled":1,"live_brake_bias":100,"ers_deploy_mode":3}
+
+def decode_setup_signals(packet):
+    if (not isinstance(packet,bytes) or len(packet)<29 or packet[:2]!=b"\xea\x07"
+            or packet[5]!=1 or packet[27]>=24 or not any(packet[7:15])
+            or len(packet)!=SETUP_SIGNAL_SIZES.get(packet[6])):
+        return {}
+    kind=packet[6]
+    clock=struct.unpack_from("<f",packet,15)[0]
+    if not math.isfinite(clock) or clock<0:
+        return {}
+    if kind==16:
+        a=decode_active_aero_2026(packet,capture_seconds=clock)
+        return ({"active_aero_mode":int(a.mode=="straight"),"active_aero_available":int(a.available),
+                 "active_aero_distance":a.activation_distance_m} if a else {})
+    o=29+packet[27]*{6:59,7:59,10:46,13:0}[kind]
+    result={}
+    def put(name,value):
+        if not math.isfinite(value):
+            return
+        if name in CODE_LIMITS and not 0<=value<=CODE_LIMITS[name]:
+            return
+        if name.endswith("_damage") and not 0<=value<=100:
+            return
+        # Keep unknown surface codes out of engineering gates. 0 is tarmac;
+        # other known/unknown codes are not a claim of grip.
+        if name.startswith("surface_type_") and not 0<=value<=11:
+            return
+        if name=="actual_compound" and value not in (7,8,16,17,18,19,20,21,22):
+            return
+        result[name]=value
+    for name,_,offset,fmt in SETUP_SIGNAL_SCALARS.get(kind,()):
+        put(name,struct.unpack_from("<"+fmt,packet,o+offset)[0])
+    for name,_,offset,fmt in SETUP_SIGNAL_ARRAYS.get(kind,()):
+        for w,v in zip(WHEELS,struct.unpack_from("<4"+fmt,packet,o+offset)):
+            put(name+"_"+w,v)
+    return result

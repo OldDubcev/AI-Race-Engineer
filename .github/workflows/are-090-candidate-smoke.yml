@@ -221,6 +221,10 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash
           Set-Content -Path (Join-Path $folder 'EXE-SHA256.txt') -Value "$hash  AI Race Engineer 0.9 Candidate.exe"
           Write-Host "ARE_090_CANDIDATE_EXE_SHA256=$hash"
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/windows-090-candidate/dist/AI Race Engineer 0.9 Candidate"
       - name: Publish isolated unsigned 0.9 test build
         uses: actions/upload-artifact@v4
         with:

@@ -2,6 +2,7 @@
 from collections import deque
 from dataclasses import dataclass
 import math
+import re
 
 from live_engineer_feed import LiveEngineerFeed
 from verified_facts import VerifiedFact
@@ -11,6 +12,10 @@ from verified_facts import VerifiedFact
 # model or the game's detection-line entitlement. A charge alone is not advice.
 ERS_TACTICAL = frozenset(("ERS_BUILD_ATTACK", "ERS_BUILD_DEFENCE", "ERS_ATTACK_READY"))
 ERS_CODES = ERS_TACTICAL | {"ENERGY_LIMITED"}
+RACE_ONLY = ERS_TACTICAL | {"DEFEND", "ATTACK", "CLOSING", "PIT_APPROACH", "FUEL_DEFICIT", "GREEN_FLAG", "PENALTY"}
+
+def race_context_confirmed(values):
+    return values.get("session_type_id") in (15, 16, 17)
 
 
 # Spoken cardinal numerals for measured radio values. The numeric evidence
@@ -72,6 +77,127 @@ def radio_seconds(value, *, accusative=False):
     return radio_count(whole, forms, feminine=True, accusative=accusative) + " и " + fraction
 
 
+# Speech-only rendering. Journal, UI and evidence remain numeric.
+
+_NUM=r"[+−-]?\d+(?:[.,]\d+)?"
+_UNITS={
+    "секунда":(("секунда","секунды","секунд"),True),
+    "минута":(("минута","минуты","минут"),True),
+    "процент":(("процент","процента","процентов"),False),
+    "процентный пункт":(("процентный пункт","процентных пункта","процентных пунктов"),False),
+    "градус":(("градус","градуса","градусов"),False),
+    "килограмм":(("килограмм","килограмма","килограммов"),False),
+    "грамм":(("грамм","грамма","граммов"),False),
+    "метр":(("метр","метра","метров"),False),
+    "фунт на квадратный дюйм":(("фунт на квадратный дюйм","фунта на квадратный дюйм","фунтов на квадратный дюйм"),False),
+}
+_ALIASES={
+    r"процентн(?:ый|ых|ого) пункт(?:а|ов)?":"процентный пункт",
+    r"%|процент(?:а|ов)?":"процент",
+    r"сек\.|секунд(?:а|ы|у)?":"секунда",
+    r"мин\.|минут(?:а|ы|у)?":"минута",
+    r"кг|килограмм(?:а|ов)?":"килограмм",
+    r"градус(?:а|ов)?|°":"градус",
+    r"psi":"фунт на квадратный дюйм",
+    r"м(?!\w)|метр(?:а|ов)?":"метр",
+}
+_DENOM=(("десятая","десятых"),("сотая","сотых"),("тысячная","тысячных"))
+_ORD=("нулевой","первый","второй","третий","четвёртый","пятый","шестой","седьмой","восьмой","девятый","десятый","одиннадцатый","двенадцатый","тринадцатый","четырнадцатый","пятнадцатый","шестнадцатый","семнадцатый","восемнадцатый","девятнадцатый","двадцатый","двадцать первый","двадцать второй","двадцать третий","двадцать четвёртый","двадцать пятый","двадцать шестой","двадцать седьмой")
+
+def _words(n,*,feminine=False,accusative=False):
+    if n<=999:
+        return _cardinal(n,feminine=feminine,accusative=accusative)
+    if n<1000000:
+        k,rest=divmod(n,1000)
+        return radio_count(k,("тысяча","тысячи","тысяч"),feminine=True)+(" "+_cardinal(rest,feminine=feminine,accusative=accusative) if rest else "")
+    return " ".join(_cardinal(int(d)) for d in str(n))
+
+def _decimal(raw,unit=None,*,accusative=False):
+    raw=raw.replace(",",".").replace("−","-")
+    sign="минус " if raw.startswith("-") else "плюс " if raw.startswith("+") else ""
+    whole,_,fraction=raw.lstrip("+-").partition(".")
+    n=int(whole)
+    fraction=fraction.rstrip("0")
+    forms,feminine=_UNITS.get(unit,((),False))
+    if not fraction:
+        if feminine and accusative:
+            forms=("секунду" if unit=="секунда" else "минуту",*forms[1:])
+        return sign+_words(n,feminine=feminine,accusative=accusative)+(" "+forms[_plural_index(n)] if forms else "")
+    if unit=="килограмм" and len(fraction)<=3:
+        grams=int(fraction.ljust(3,"0"))
+        return sign+(radio_count(n,forms)+" " if n else "")+radio_count(grams,_UNITS["грамм"][0])
+    if len(fraction)>3:
+        return sign+_words(n)+" запятая "+" ".join(_cardinal(int(d)) for d in fraction)+(" "+forms[1] if forms else "")
+    f=int(fraction)
+    den=_DENOM[len(fraction)-1]
+    # Explicit decimal fractions prevent misplaced stress and clipped digits.
+    singular=f%10==1 and f%100!=11
+    frac_words=_cardinal(f,feminine=True,accusative=accusative)
+    ending=(den[0][:-2]+"ую" if accusative else den[0]) if singular else den[1]
+    frac=frac_words+" "+ending
+    text=(_words(n,feminine=True,accusative=accusative)+((" целую " if accusative else " целая ") if n%10==1 and n%100!=11 else " целых ") if n else "")+frac
+    return sign+text+(" "+forms[1] if forms else "")
+
+def _ordinal(n,case):
+    if n>=len(_ORD):
+        return _words(n)
+    word=_ORD[n]
+    if case=="gen":
+        if word.endswith("третий"): return word[:-6]+"третьего"
+        return word[:-2]+("его" if word.endswith("ий") else "ого")
+    if case=="prep":
+        if word.endswith("третий"): return word[:-6]+"третьем"
+        return word[:-2]+("ем" if word.endswith("ий") else "ом")
+    if case=="ins":
+        if word.endswith("третий"): return word[:-6]+"третьим"
+        return word[:-2]+("им" if word.endswith("ий") else "ым")
+    return word
+
+def normalize_radio_speech(text):
+    """Expand game-specific numerals, units, timing and corner labels."""
+    if not isinstance(text,str):
+        return text
+    # Ordinal corner labels, including ranges, preserve the displayed numbers.
+    def turns(m):
+        label,a,b=m.group(1),int(m.group(2)),m.group(3)
+        low=label.lower()
+        case="gen" if low.endswith(("поворота","поворотов")) else "nom"
+        if b:
+            return label+" с "+_ordinal(a,"gen")+" по "+_ordinal(int(b),"nom")
+        return label+" "+_ordinal(a,case)
+    # "поворот 1" reads more naturally as "поворот первый", not "поворот один".
+    text=re.sub(r"\b((?:район |связка )?поворот(?:а|ов)?|сектор)\s+(\d+)(?:[–-](\d+))?\b",turns,text,flags=re.I)
+    text=re.sub(r"\b(граница секторов)\s+(\d+)\s+и\s+(\d+)\b",
+        lambda m:m[1]+" "+_ordinal(int(m[2]),"gen")+" и "+_ordinal(int(m[3]),"gen"),text,flags=re.I)
+    text=re.sub(r"\b(между поворотами)\s+(\d+)\s+и\s+(\d+)\b",
+        lambda m:"между "+_ordinal(int(m[2]),"ins")+" и "+_ordinal(int(m[3]),"ins")+" поворотами",text,flags=re.I)
+    text=re.sub(r"\b(перед поворотом)\s+(\d+)\b",lambda m:"перед "+_ordinal(int(m[2]),"ins")+" поворотом",text,flags=re.I)
+    stages=("первая","вторая","третья")
+    preps=("первой","второй","третьей")
+    text=re.sub(r"\bв (FP|SQ|Q)([123])\b",
+        lambda m:"в "+preps[int(m[2])-1]+(" практике" if m[1].upper()=="FP" else " части спринт-квалификации" if m[1].upper()=="SQ" else " части квалификации"),text,flags=re.I)
+    text=re.sub(r"\b(FP|SQ|Q)([123])\b",
+        lambda m:stages[int(m[2])-1]+(" практика" if m[1].upper()=="FP" else " часть спринт-квалификации" if m[1].upper()=="SQ" else " часть квалификации"),text,flags=re.I)
+    text=re.sub(r"\b130R\b","сто тридцать эр",text,flags=re.I)
+    text=re.sub(r"\b(Лесмо)[–-]([12])\b",lambda m:m[1]+" "+_ordinal(int(m[2]),"nom"),text,flags=re.I)
+    # Lap time: "одна минута, двадцать одна секунда и пятьдесят четыре
+    # сотых" is easier to hear than a long decimal in the cockpit.
+    def lap_time(m):
+        minutes=int(m[1]); sec,_,frac=m[2].replace(",",".").partition(".")
+        seconds=int(sec)
+        spoken=radio_count(minutes,_UNITS["минута"][0],feminine=True)+", "+radio_count(seconds,_UNITS["секунда"][0],feminine=True)
+        if frac and int(frac):
+            fraction=_decimal("0."+frac)
+            spoken+=" и "+fraction
+        return spoken+"."
+    text=re.sub(r"\b(\d+)\s*мин\.\s*(\d+(?:[.,]\d+)?)\s*сек\.",lap_time,text,flags=re.I)
+    for pattern,unit in _ALIASES.items():
+        text=re.sub(r"(?<!\w)(?:(на|в)\s+)?("+_NUM+r")\s*(?:"+pattern+r")(?!\w)",
+            lambda m:(m[1]+" " if m[1] else "")+_decimal(m[2],unit,accusative=bool(m[1])),text,flags=re.I)
+    text=re.sub(r"(?<!\w)("+_NUM+r")",lambda m:_decimal(m[1]),text)
+    return text
+
+
 def ers_tactic_valid(code, v, *, active=False):
     """Shared current-snapshot predicate for generation and speech freshness."""
     if v.get("safety_car") != 0 or v.get("pit_status") != 0:
@@ -85,6 +211,8 @@ def ers_tactic_valid(code, v, *, active=False):
         return False
     if code == "ENERGY_LIMITED":
         return charge <= (.08 if active else .05)
+    if not race_context_confirmed(v):
+        return False
     # Position is required to distinguish the adjacent rival before/after
     # a pass. Missing gap is unknown, not an empty track.
     if v.get("lap", 0) < 2 or not 1 <= v.get("position", 0) <= 24:
@@ -161,6 +289,75 @@ class EngineerConversation:
         self._last_spoke = now
         return entry
 
+    def setup_trial(self, *, profile_id, session_uid, player_index, generation,
+                    now, text, evidence, validator):
+        """Explicit garage experiment, same owned chronological transcript.
+
+        Producer must have a fresh verified generation and a revocable gate.
+        No automatic setup advice from ordinary race observations.
+        """
+        if (self._owner!=(profile_id,f"{session_uid}:{player_index}")
+                or self._generation!=f"{session_uid}:{player_index}:{generation}"
+                or not callable(validator) or not isinstance(text,str)
+                or type(now) not in (int,float) or not math.isfinite(now)
+                or not 1<=len(text)<=400 or not 0<=now-self._last.get("SETUP_TRIAL",-math.inf)
+                or now-self._last.get("SETUP_TRIAL",-math.inf)<30):
+            return None
+        try:
+            if validator() is not True:
+                return None
+        except Exception:
+            return None
+        return self._entry(now,None,False,"SETUP_TRIAL",3,text,evidence)
+
+    def setup_check(self, advice, *, now, validator):
+        """Proactive, bounded non-numerical LIVE practice observation."""
+        profile,uid,player,generation=advice.owner
+        briefing=advice.code=="qualifying_briefing" and "qualifying_briefing" in advice.evidence
+        from weekend_engineering import QUALIFYING,SPRINT_QUALIFYING
+        stages={1,2,3,4}|(QUALIFYING|SPRINT_QUALIFYING if briefing else set())
+        urgent="practice_resource_box" in advice.evidence
+        stint="practice_stint" in advice.evidence
+        action=(stint or advice.kind in ("test","result") or advice.code in ("practice_briefing","qualifying_briefing")
+                or advice.code.startswith("driver_check:") or ":garage:" in advice.code)
+        supplemental=not action and any(x in advice.evidence for x in ("local_ai_selection","local_ai_analysis"))
+        category=("PRACTICE_RESOURCE" if urgent else "PRACTICE_STINT" if stint else ("SETUP_GARAGE" if ":garage:" in advice.code else "SETUP_ACTION") if action
+                  else "SETUP_AI" if supplemental else "SETUP_PRIMARY")
+        cooldown=5 if urgent else 15 if action else 45
+        if (self._owner!=(profile,f"{uid}:{player}")
+                or self._generation!=f"{uid}:{player}:{generation}"
+                or self._previous.get("session_type_id") not in stages
+                or briefing and (self._previous.get("driver_status")!=0 or not 0<=self._previous.get("speed",-1)<=2)
+                or self._previous.get("result_status") in (3,4,5,6,7)
+                or not callable(validator) or not 1<=len(advice.text)<=400
+                or now-self._last_spoke<(2 if urgent else 8) or now-self._last.get(category,-math.inf)<cooldown
+                or supplemental and now-self._last.get("SETUP_PRIMARY",-math.inf)<12):
+            return None
+        try:
+            if validator() is not True:
+                return None
+        except Exception:
+            return None
+        # A separate optional follow-up never resets the primary report
+        # cooldown. Keep a short common radio gap for intelligibility.
+        self._last[category]=now
+        # Preserve the exact location and bounded observed facts in the
+        # existing journal (no schema change; old entries remain readable).
+        measured=[(k,v) for k,v in getattr(advice,"live_metrics",()) if
+            isinstance(k,str) and len(k)<=48 and type(v) in (float,int) and math.isfinite(v)]
+        region=getattr(advice,"region_m",())
+        if (len(region)==2 and all(type(v) in (int,float) and math.isfinite(v) for v in region)
+                and 0<=region[0]<region[1]<=30000):
+            measured.extend((("region_start_m",region[0]),("region_end_m",region[1])))
+        for lap,distance,speed,metrics,_traffic in getattr(advice,"measured_events",())[:3]:
+            values=(("distance_m",distance),("speed_kph",speed),*metrics)
+            for name,value in values:
+                if (type(lap) is int and 1<=lap<=255 and isinstance(name,str)
+                        and len(name)<=48 and type(value) in (int,float) and math.isfinite(value)):
+                    measured.append((f"lap_{lap}_{name}",value))
+        return self._entry(now,int(self._previous["lap"]) if "lap" in self._previous else None,False,"SETUP_CHECK",1 if urgent else 3,
+                           advice.text,advice.evidence,measurements=tuple(measured[:32]))
+
     def update(self, facts, *, now, context_state=None, simulation=False):
         if type(now) not in (int, float) or not math.isfinite(now):
             return ()
@@ -221,6 +418,8 @@ class EngineerConversation:
             return ()
         candidates = []
         def offer(code, priority, text, evidence, cooldown=90):
+            if code in RACE_ONLY and not race_context_confirmed(v):
+                return
             if now - self._last.get(code, -math.inf) >= cooldown:
                 candidates.append((priority, code, text, evidence))
         def sustained(code, active, seconds):
@@ -255,7 +454,7 @@ class EngineerConversation:
             if self._pit_count is None or stops < self._pit_count:
                 self._pit_count = stops
             elif stops > self._pit_count and pit == 0:
-                offer("PIT_COMPLETE", 2, "Пит-стоп завершён. Прогрей шины перед атакой.", ("pit_stops", "pit_status"), 30)
+                offer("PIT_COMPLETE", 2, "Пит-стоп завершён. Прогрей шины.", ("pit_stops", "pit_status"), 30)
         age, compound = v.get("age"), v.get("compound")
         if not green or wear is None or age is None or compound is None or lap is None:
             self._wear_laps.clear()
@@ -340,10 +539,10 @@ class EngineerConversation:
                 offer("TYRES_WORN", 2, f"Износ шин — {radio_count(wear, ('процент', 'процента', 'процентов'))}. Контролируй скольжение.", ("tyre_wear_max",), 90)
         if sustained("fuel", reserve is not None and reserve < -.15, 4):
             offer("FUEL_DEFICIT", 1, "По оценке игры не хватает топлива до финиша. Экономь на прямых.", ("reserve",), 120)
-        if not green:
+        if not green or not race_context_confirmed(v):
             self._since.pop("close_behind", None)
             self._since.pop("close_ahead", None)
-        if green and lap is not None and lap >= 2 and lap != self._lap_called:
+        if race_context_confirmed(v) and green and lap is not None and lap >= 2 and lap != self._lap_called:
             behind, ahead = v.get("gap_behind"), v.get("gap_ahead")
             own, peer = v.get("lastlap"), v.get("ahead_lastlap")
             if sustained("close_behind", behind is not None and .1 <= behind <= 1.2, 2):
@@ -384,3 +583,4 @@ class EngineerConversation:
         # Re-arm damage/wear for a newly repaired car or fresh set.
         return (self._entry(now, lap, simulation, code, priority, body, evidence,
                             ((k, v[k]) for k in evidence if k in v)),)
+

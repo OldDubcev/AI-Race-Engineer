@@ -22,7 +22,7 @@ from replay_flashback_090 import (
 from replay_stream_090 import ReplayTimelineError090
 
 MAGIC = b"AREG3I01"
-ALGORITHM = "flashback-clean-g3-c3-v1"
+ALGORITHM = "flashback-clean-g3-c3-v2"
 FORMAT = 1
 MAX_BYTES = MAX_CLEAN_REFERENCES * 21 + 8192
 MAX_META = 2048

@@ -6,7 +6,7 @@ release, opens a second ProfileStore, or migrates user data. The caller must
 explicitly provide an already verified store and identity. The next G2/G3
 integration will connect its single LIVE/recorder and complete Replay player.
 """
-from pathlib import Path
+import time
 import tkinter as tk
 
 from live_service_090 import LiveTelemetryService090
@@ -15,6 +15,7 @@ from production_live_090 import ProductionLive090
 from ui.app_shell_090 import AppShell090
 from ui.live_screens_090 import LiveScreens090
 from ui.owned_replay_host_090 import OwnedReplayHost090
+from ui.replay_access_guard_090 import recording_active_for_path
 from ui.setup_lab_screen import SetupLabHost
 
 
@@ -51,6 +52,7 @@ class G1IntegratedHost090:
         self._recording_badge = None
         self._recording_saved_count = 0
         self._recording_discarded_count = 0
+        self._recording_recovery_count = 0
         self._recording_popup = None
         try:
             self.shell = AppShell090(
@@ -69,7 +71,9 @@ class G1IntegratedHost090:
                 reset_live=self._reset_live,
                 reset_analysis=self._reset_analysis)
             self.setup_lab = SetupLabHost(self.shell, store,
-                                          is_recording_active=self._setup_recording_active)
+                                          is_recording_active=self._setup_recording_active,
+                                          live_provider=self._setup_live_snapshot,
+                                          send_setup=self.screens.publish_setup_trial)
             self.actions = self.context.mount_actions(
                 root=root, shell=self.shell, app_version=app_version)
             # Original profile modal may re-enter Tk. No live receiver is
@@ -84,40 +88,22 @@ class G1IntegratedHost090:
             raise
 
     def _is_recording_active(self, path):
-        """Return explicit idle proof only for a file not being written."""
-        if self.context is None or self.context._closed:
+        """Prove the particular Replay file is not being written."""
+        sink = self.live.sink if self.live is not None else None
+        return recording_active_for_path(self.context, sink, self.store, path)
+
+    def _setup_live_snapshot(self):
+        # Callable from voice worker: only the thread-safe receiver snapshot,
+        # never Tk nor a second UDP consumer.
+        live=self.live
+        if self._closed or live is None or live.error is not None:
             return None
-        if self.context._failed:
-            return None
-        try:
-            # The original Archive can switch SQLite file on session UID.
-            # Refuse any Replay load while it owns a SQLite writer.
-            if self.context.is_recording():
-                return True
-            return False
-        except (OSError, RuntimeError):
-            return None
+        snapshot=live.latest()
+        return live,snapshot,time.monotonic(),bool(self.screens.simulation)
 
     def _setup_recording_active(self, path):
-        """Allow published native records while the only writer uses .pending.
-
-        Never relax the existing general Replay guard. Setup history still
-        requires the active-profile ledger and the actual completed-only sink.
-        """
-        state = self._is_recording_active(path)
-        if state is not True:
-            return state
-        try:
-            sink = self.live.sink if self.live is not None else None
-            if (self.context.archive.db is None and sink is not None
-                    and sink.completed_only
-                    and sink.identity.profile_id == self.context.identity.profile_id
-                    and Path(path).parent == self.store.recording_dir(
-                        self.context.identity.profile_id, create=False).resolve()):
-                return False
-        except (AttributeError, OSError, RuntimeError, ValueError):
-            pass
-        return True
+        """Setup history and Replay use the same path-specific writer proof."""
+        return self._is_recording_active(path)
 
     def start_live(self, *, host="127.0.0.1", port=20777,
                    completed_only=False):
@@ -220,10 +206,17 @@ class G1IntegratedHost090:
             value, color = "● ЗАПИСЬ · ОЖИДАНИЕ", "#e7b770"
         self._recording_badge.configure(text=value, fg=color)
         if state["saved_count"] > self._recording_saved_count:
-            self._show_recording_notice("Гонка сохранена в Replay")
-        if state["discarded_count"] > self._recording_discarded_count:
+            self._show_recording_notice("Сессия сохранена в Replay")
+            if self.replay is not None:
+                self.replay.refresh_browser()
+        recovered=state.get("recovery_count",0)
+        if recovered > getattr(self,"_recording_recovery_count",0):
+            self._show_recording_notice(
+                "Завершение не подтверждено. Запись оставлена для восстановления.", error=True)
+        elif state["discarded_count"] > self._recording_discarded_count:
             self._show_recording_notice(
                 "Запись не сохранена. Проверьте диагностику QA.", error=True)
+        self._recording_recovery_count=recovered
         self._recording_saved_count = state["saved_count"]
         self._recording_discarded_count = state["discarded_count"]
 
@@ -292,3 +285,5 @@ class G1IntegratedHost090:
         if self.context is not None:
             self.context.close()
         self._closed = True
+
+

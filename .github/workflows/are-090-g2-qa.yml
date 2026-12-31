@@ -11,6 +11,8 @@ on:
       - 'tests/test_090_completed_only.py'
       - 'ci/simulate_g2_finish_090.py'
       - '.github/workflows/are-090-g2-qa.yml'
+      - 'ci/scan_delivery.py'
+      - 'ci/scan_defender.ps1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -142,6 +144,10 @@ jobs:
           print("G2_QA_FROZEN_UDP_PROFILE_ARCHIVE_PASS",count,frames,path)
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'Frozen original SQLite replay acceptance failed' }
+      - name: Mandatory delivery antivirus gate
+        shell: pwsh
+        run: |
+          python ci/scan_delivery.py "out/windows-g2-qa-090/dist/AI Race Engineer G4 QA"
       - name: Upload G4 QA portable bundle for Windows Replay acceptance
         if: success()
         uses: actions/upload-artifact@v6

@@ -41,7 +41,15 @@ def decode_weekend(packet):
     if (not schedule or any(s not in SESSION_TYPES or s == 18 for s in schedule)
             or stage not in schedule):
         schedule = ()
+    length = struct.unpack_from("<H", packet, 33)[0]
+    s2, s3 = struct.unpack_from("<ff", packet, 745)
+    # EA 2026 packed Session: sector starts are measured distances, not
+    # nominal FIA map lengths. Unknown/zero/NaN are never guessed.
+    sectors = (s2, s3) if (1000 <= length <= 30000 and
+        math.isfinite(s2) and math.isfinite(s3) and 0 < s2 < s3 < length) else None
     return {
+        "track_length_m": length if 1000 <= length <= 30000 else None,
+        "sector_starts_m": sectors,
         "session_uid": packet[7:15].hex(),
         "player_index": packet[27],
         "packet_format": 2026,
