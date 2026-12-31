@@ -609,6 +609,25 @@ def local_pace_gap(laps, *, descriptive=False):
     return max(possible,key=lambda p:p[0]) if possible else None
 
 
+def local_pace_interval(region,laps):
+    """The timing window is anchored at the first and LAST measured sample.
+    The final 50 m bin's far edge was not timed. Keep the full bin range
+    for provenance/traffic checks, and use measured endpoints for the
+    numbered corner/transition projection.
+    """
+    from setup_corner_phases import _valid
+    if not isinstance(region,tuple) or len(region)!=2 or len(laps)!=2:
+        return region
+    i=region[0]//50;j=region[1]//50-1
+    starts=[];ends=[]
+    for lap in laps:
+        points={p.bin_index:p for p in lap.samples if _valid(p,lap)}
+        if i not in points or j not in points:
+            return region
+        starts.append(points[i].distance_m);ends.append(points[j].distance_m)
+    return (min(starts),max(ends)) if max(ends)>min(starts) else region
+
+
 # Finite LIVE stint controller. Fuel/time estimates are independent of setup/traffic
 # validity; they are not guarantees or game writes. Kept in this practice module
 # to fit the published Launcher signed-source inventory without raising its cap.
@@ -666,6 +685,17 @@ def estimate_budget(fuel, left, laps):
     time_laps=max(0,math.floor((left-GARAGE_MARGIN_S)/seconds-RETURN_LAPS)) if seconds and left is not None else None
     return StintBudget(fuel,burn,seconds,left,fuel_laps,time_laps,
                        tuple((l.lap,l.start_sequence,l.end_sequence) for l in measured))
+
+
+def comparable_trial_fuel(laps):
+    """Can the pinned first timed-lap fuel support a repeat of three
+    measured laps plus the same conservative return reserve? This is only
+    an estimate from observed consumption; the actual sortie is checked
+    continuously and garage fuel must additionally cover the outlap.
+    """
+    if not laps:
+        return None
+    return estimate_budget(laps[0].fuel_start_kg,None,laps)
 
 
 @dataclass(frozen=True)
@@ -780,6 +810,11 @@ class PracticeStintPlanner:
             remaining=0
         fuel_short=(budget.fuel_laps is not None and budget.fuel_laps<max(1,remaining))
         time_short=(budget.time_laps is not None and budget.time_laps<max(1,remaining))
+        # One mandatory return remains outstanding until a confirmed garage.
+        # A time warning adds no action after a fuel warning. Fuel can still
+        # escalate an earlier time-only warning because it is the urgent risk.
+        if prior and prior.mandatory and (prior.phase=="fuel_box" or not fuel_short):
+            return
         if fuel_short:
             phase="fuel_box"
             text=("Топлива на продолжение задания с запасом на возвращение не хватает. "
@@ -788,8 +823,6 @@ class PracticeStintPlanner:
             phase="time_box"
             text=("Времени на продолжение задания и возвращение не хватает. "
                   "В конце этого круга вернись в боксы. Новую серию не начинай.")
-        elif prior and prior.mandatory:
-            return
         elif plan and plan.stage in ("box","trial","baseline"):
             self._task=None
             return

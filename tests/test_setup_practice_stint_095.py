@@ -92,6 +92,22 @@ class StintTests(unittest.TestCase):
         observe(p,fuel=None,left=120,rows=(lap(1),),number=2,seq=22)
         self.assertIsNone(p.task)
 
+    def test_mandatory_fuel_return_is_not_replaced_by_time_return(self):
+        p=PracticeStintPlanner()
+        rows=(lap(1),)
+        observe(p,fuel=1.5,left=1200,rows=rows,number=2,seq=21)
+        first=p.task
+        self.assertEqual(first.phase,"fuel_box")
+        # New fuel estimate no longer crosses the fuel threshold, but the
+        # time estimate now requires the same return. Do not repeat it.
+        observe(p,fuel=10.,left=100,rows=rows,number=2,seq=22)
+        self.assertIs(p.task,first)
+        other=PracticeStintPlanner()
+        observe(other,fuel=10.,left=100,rows=rows,number=2,seq=21)
+        self.assertEqual(other.task.phase,"time_box")
+        observe(other,fuel=1.5,left=90,rows=rows,number=2,seq=22)
+        self.assertEqual(other.task.phase,"fuel_box")
+
     def test_rewind_restores_only_prefix_and_game_boundary_independent_of_coverage(self):
         raw=list(stream(laps=3,neutral=True))
         core=LiveSetupCore()

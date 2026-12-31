@@ -145,6 +145,12 @@ class RaceEngineerD(unittest.TestCase):
         result=local_pace_gap((a,replace(b,samples=shifted)))
         self.assertIsNotNone(result)
         self.assertAlmostEqual(result[0],.3,places=4)
+        from weekend_intelligence import local_pace_interval
+        region=result[1];first=region[0]//50;last=region[1]//50-1
+        interval=local_pace_interval(region,(result[-2],result[-1]))
+        self.assertEqual(interval,(min(p.distance_m for l in result[-2:] for p in l.samples if p.bin_index==first),
+                                   max(p.distance_m for l in result[-2:] for p in l.samples if p.bin_index==last)))
+        self.assertLess(interval[1],region[1])
         self.assertIsNone(local_pace_gap((a,b)))
         near=replace(b,samples=shifted,traffic_bins=tuple((i,"near") for i,v in b.traffic_bins))
         self.assertIsNone(local_pace_gap((a,near)))

@@ -17,7 +17,7 @@ from test_setup_live_advisor_095 import OWNER,stream
 from test_setup_recommendation_gate_095 import live
 
 
-def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,other=False,laps=3):
+def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,other=False,laps=3,front_camber=None,fuel_start=24.):
     for raw,t in stream(neutral=True,laps=laps):
         if garage and t>1.:
             break
@@ -26,7 +26,11 @@ def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,ot
         if b[6]==1:b[2]=25
         if b[6]==5:
             struct.pack_into("<f",b,29+29+8,pressure)
+            if front_camber is not None:
+                struct.pack_into("<f",b,29+4,front_camber)
             if other:b[29]+=1
+        if b[6]==7:
+            struct.pack_into("<f",b,34,fuel_start-n*.05)
         if b[6]==10:
             struct.pack_into("<4f",b,29,2+n*.06,2+n*.06,2+n*wear_rate,2+n*.06)
         if b[6]==2:
@@ -82,6 +86,9 @@ class PracticeBlockB(unittest.TestCase):
         self.assertIn("было 23.5",gate.text)
         self.assertIn("попробуй 23.6",gate.text)
         self.assertIn("не гарантированное улучшение",gate.text)
+        self.assertIn("Тот же состав и близкий возраст шин",gate.text)
+        self.assertIn("На первом зачётном круге около",gate.text)
+        self.assertIn("учти топливо на выезд",gate.text)
         # Detect the requested step over several real garage packets.
         drive(core,offset=32.5,garage=True,pressure=23.6)
         p=core.practice_cycle.plan
@@ -93,6 +100,7 @@ class PracticeBlockB(unittest.TestCase):
         self.assertEqual(p.stage,"result",p.result)
         self.assertEqual(p.outcome,"keep_for_check",p.result)
         self.assertIn("Износ передней левой шины",p.result)
+        self.assertNotIn("Проедь ещё три",p.result)
         self.assertIn("оставим",p.result)
         self.assertEqual(len(p.source_ranges),6)
         self.assertEqual(len(core.state().practice_results),1)
@@ -174,6 +182,8 @@ class PracticeBlockB(unittest.TestCase):
                 p=core.practice_cycle.plan
                 self.assertEqual(p.stage,"result")
                 self.assertEqual(p.outcome,expected,p.result)
+                if expected=="inconclusive":
+                    self.assertIn("восстанови исходное значение",p.result)
 
     def test_all_twenty_adjacent_menu_steps_at_both_bounds(self):
         # Isolate the menu/gate, not the physical symptom detector. The
@@ -464,6 +474,40 @@ class PracticeBlockB(unittest.TestCase):
             snap.data["setup"]=saved
             restored=svc.latest_setup_status()
             self.assertEqual(restored.ai_advice.key,correct.ai_advice.key)
+
+    def test_low_fuel_raw_baseline_admits_only_control_task(self):
+        from live_setup_evaluation import PracticeCycleTracker
+        from local_engineer_ai import practice_question_context
+        from setup_recommendation_gate import build_practice_probes
+        core=LiveSetupCore();drive(core,fuel_start=5.)
+        window=tuple(core.collector.laps[-3:])
+        questions=practice_hypotheses(window)
+        self.assertTrue(any(h.status=="experimental" for h in questions))
+        self.assertFalse(build_practice_probes(window,questions,core.owner,core.context,
+                                               allow_directional=True))
+        for defer in (True,False):
+            tracker=PracticeCycleTracker()
+            tracker.completed_lap(window,questions,core.owner,core.context,core.last_at,defer=defer)
+            if defer:
+                review=tracker.pending
+                self.assertIsNotNone(review)
+                q=practice_question_context(review)["practice_hypotheses"]
+                self.assertTrue(all("probe" not in h["actions"] and not h["directions"] for h in q))
+                self.assertTrue(tracker.resolve_review(review,None,core.last_at,fallback=True))
+            self.assertEqual(tracker.plan.stage,"baseline")
+            self.assertIsNone(tracker.plan.probe)
+
+    def test_garage_does_not_start_edit_when_baseline_fuel_cannot_be_repeated(self):
+        core=self.started()
+        state=core.state()
+        p=state.practice_plan
+        # Independent synthetic insufficient-fuel premise; the baseline
+        # consumption itself is measured by the raw fixture.
+        low=(replace(p.baseline[0],fuel_start_kg=3.0),*p.baseline[1:])
+        state=replace(state,practice_plan=replace(p,baseline=low))
+        advice=directed_practice(state,snapshot(core,True),None,OWNER[0],state.updated_at).ai_advice
+        self.assertIn("на исходном запасе топлива нельзя",advice.text)
+        self.assertNotIn("попробуй",advice.text)
 
     def test_garage_does_not_start_edit_without_time_for_new_series(self):
         core=self.started()

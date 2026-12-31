@@ -25,6 +25,35 @@ def worn(laps, rates=(1.2,1.2,3.8,2.4)):
     return tuple(result)
 
 
+def planned_diff_fixture():
+    """Synthetic source-pinned fine-phase fixture, no driver recording."""
+    from test_setup_engineering_block_b_095 import stream
+    def ref_stream(*args,**kwargs):
+        for raw,t in stream(*args,**kwargs):
+            b=bytearray(raw)
+            if b[6]==1: b[2]=25
+            yield bytes(b),t
+    def finer(l):
+        # Three independently supplied synthetic anchors: this is a
+        # fixture, never a reconstruction of missing real measurements.
+        rows=[]
+        for n,src in enumerate(l.samples[4:7]):
+            distance=250.+10*n
+            blocks=tuple(replace(b,values=tuple(
+                (k,distance if k=="world_x" else v) for k,v in b.values))
+                for b in src.sensor_blocks)
+            rows.append(replace(src,bin_index=5,distance_m=distance,speed_kph=150.+n,
+                throttle=.8,brake=0.,steer=.18,sensor_blocks=blocks))
+        return replace(l,fine_samples=tuple(rows))
+    with patch("test_setup_engineering_block_b_095.stream",side_effect=ref_stream):
+        ls,core=collect()
+        variant,_=collect("on_throttle_diff")
+    a=tuple(finer(l) for l in ls[-3:])
+    b=tuple(finer(l) for l in variant[-3:])
+    h=next(h for h in practice_hypotheses(a) if h.signal=="planned_balance_on_throttle_diff")
+    return core,a,b,h
+
+
 class PracticeBlockA(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -166,33 +195,10 @@ class PracticeBlockA(unittest.TestCase):
 
     def test_planned_diff_sensitivity_is_not_a_fault_and_pins_fine_ab(self):
         from setup_diagnostics import compare_parameter
-        from test_setup_engineering_block_b_095 import stream
         from live_setup_evaluation import PracticeCycleTracker
         from local_engineer_ai import practice_question_context,practice_schema,parse_practice
         from setup_recommendation_gate import build_practice_probes
-        def ref_stream(*args,**kwargs):
-            for raw,t in stream(*args,**kwargs):
-                b=bytearray(raw)
-                if b[6]==1: b[2]=25
-                yield bytes(b),t
-        def finer(l):
-            # Explicit synthetic high-resolution fixture: three observed
-            # anchors during the same exit phase, not a reconstructed lap.
-            rows=[]
-            for n,src in enumerate(l.samples[4:7]):
-                distance=250.+10*n
-                blocks=tuple(replace(b,values=tuple(
-                    (k,distance if k=="world_x" else v) for k,v in b.values))
-                    for b in src.sensor_blocks)
-                rows.append(replace(src,bin_index=5,distance_m=distance,speed_kph=150.+n,
-                    throttle=.8,brake=0.,steer=.18,sensor_blocks=blocks))
-            return replace(l,fine_samples=tuple(rows))
-        with patch("test_setup_engineering_block_b_095.stream",side_effect=ref_stream):
-            ls,core=collect()
-            variant,_=collect("on_throttle_diff")
-        a=tuple(finer(l) for l in ls[-3:])
-        b=tuple(finer(l) for l in variant[-3:])
-        h=next(h for h in practice_hypotheses(a) if h.signal=="planned_balance_on_throttle_diff")
+        core,a,b,h=planned_diff_fixture()
         self.assertEqual(h.status,"experimental")
         self.assertIsNone(h.direction)
         self.assertEqual(h.symptom_laps,())

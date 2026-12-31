@@ -38,6 +38,33 @@ def model_response(content):
 
 
 class PracticeBlockC(unittest.TestCase):
+    def test_ai_qualification_harness_executes_actual_selected_step_with_test_double(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from ci.qualify_ai_component_095 import qualify_practice_closed_loop,practice_cases
+        class Selected:
+            def __init__(self,parameter,direction):
+                self.parameter,self.direction=parameter,direction
+            def choose(self,d,**kwargs):
+                q=d.context["practice_hypotheses"]
+                h=next(x for x in q if x["parameter"]==self.parameter)
+                return parse_practice(answer(h["id"],direction=self.direction),q)
+        for parameter,direction in (("front_left_pressure","increase"),
+                                    ("front_left_pressure","decrease"),("front_camber","increase")):
+            with self.subTest(parameter=parameter,direction=direction),redirect_stdout(StringIO()):
+                r=qualify_practice_closed_loop(Selected(parameter,direction))
+                self.assertFalse(r["actual_model"])
+                self.assertFalse(r["physical_driver"])
+                self.assertEqual(r["parameter"],parameter)
+                self.assertEqual(r["direction"],direction)
+                self.assertEqual(r["result"],"keep_for_check")
+        case=next(d for name,d,_ in practice_cases() if name=="planned_diff_fine_phase")
+        q=case.context["practice_hypotheses"]
+        self.assertEqual(q[0]["scope"],"planned_balance")
+        self.assertEqual(q[0]["fine_support"],(26,27))
+        self.assertTrue(all(e["metrics"]["gear"]==4 and e["metrics"]["throttle_after"]==.8 for e in q[0]["evidence"]))
+        self.assertEqual(parse_practice(answer(direction="decrease"),q).status,"sensitivity_trial")
+
     def test_wire_selects_competing_control_and_strictly_binds_evidence(self):
         core,d=review_fixture()
         q=d.context["practice_hypotheses"]

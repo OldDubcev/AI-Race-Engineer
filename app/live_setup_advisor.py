@@ -26,7 +26,7 @@ from local_engineer_ai import Decision, CHECK_TEXT, permitted_checks, WAIT_SECON
 from local_engineer_ai import practice_question_context
 from setup_knowledge import CONTROLS
 from setup_corner_phases import TrackLocation, locate, related, locate_laps, track_profile
-from weekend_intelligence import start_exit_check, check_exit, local_pace_gap
+from weekend_intelligence import start_exit_check, check_exit, local_pace_gap, local_pace_interval
 from setup_diagnostics import RULES
 from setup_recommendation_gate import (candidate_from_diagnosis, calibration_from_result,
                                        calibrated_candidate, directional_evidence)
@@ -1080,7 +1080,9 @@ class LiveSetupCore:
                 gap=local_pace_gap(timed,descriptive=True)
             if gap:
                 delta,region,phase,old,new,a,b=gap
-                location=self._location(region,phase,laps=(a,b))
+                # The timing comparison ends at the last sampled position,
+                # not at the far edge of its 50 m bin.
+                location=self._location(local_pace_interval(region,(a,b)),phase,laps=(a,b))
                 action=("Повтори точку торможения и плавно отпусти тормоз." if phase in ("approach_braking","turn_entry")
                         else "Повтори траекторию и скорость входа." if phase=="cornering"
                         else "Повтори плавное открытие газа на выходе." if phase in ("turn_exit","exit_acceleration")
@@ -1088,12 +1090,14 @@ class LiveSetupCore:
                 zone="этот участок" if location.identified else "измеренный отрезок"
                 text=f"{location.text} На последнем круге {zone} медленнее на {delta:.2f} секунды. "
                 if descriptive:
-                    text+="Причина не установлена: трафик и условия не исключены. На свободной трассе: "
+                    text+="Причина не установлена: трафик и условия не исключены. "
                 if not location.identified:
                     action=("На следующем зачётном круге повторяй привычные точки торможения и плавно отпускай тормоз." if phase in ("approach_braking","turn_entry")
                             else "На следующем зачётном круге плавно открывай газ на выходах из поворотов." if phase in ("turn_exit","exit_acceleration")
                             else "На следующем зачётном круге сохраняй привычную траекторию и скорость входа." if phase=="cornering"
                             else action)
+                if descriptive and location.identified:
+                    action="На свободной трассе "+action[0].lower()+action[1:]
                 text+=action
                 from setup_traffic import event_state,PRIORITY
                 events=tuple((l.lap,float(region[0]),next(p.speed_kph for p in l.samples if p.bin_index==region[0]//50),

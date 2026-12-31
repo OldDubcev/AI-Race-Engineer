@@ -185,6 +185,14 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     refs=("practice_experiment",h.parameter,h.signal,p.stage)+tuple(
         f"lap:{n}@{a}-{b}" for n,a,b in p.source_ranges)+p.review_evidence
     phase=p.stage; kind="test"
+    # Pin the next run's resources BEFORE the driver leaves the garage.
+    # The first timed lap (not the garage fuel gauge) must match the
+    # baseline; the outlap is extra and the return reserve is preserved.
+    from weekend_intelligence import comparable_trial_fuel
+    budget=comparable_trial_fuel(p.baseline)
+    repeatable_fuel=bool(budget and budget.fuel_laps is not None and budget.fuel_laps>=3)
+    preparation=(f"Тот же состав и близкий возраст шин. На первом зачётном круге около "
+                 f"{old.fuel_start_kg:.1f} кг; учти топливо на выезд.")
     planned=bool(h.fine_support)
     task=""
     if planned:
@@ -210,13 +218,19 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         if garage and type(left) in (int,float) and left>0 and left<4*median(l.lap_time_ms for l in p.baseline)/1000+30:
             phase="baseline_unavailable"
             text=f"{finding} До конца практики не хватает времени на контрольный выезд. Сетап оставь без изменений."
+        elif garage and not repeatable_fuel:
+            phase="baseline_garage"
+            text=(f"{finding} Сетап не меняй. Для контрольного выезда нужны тот же состав шин "
+                  "и запас топлива на три зачётных круга, выезд и возвращение. "
+                  + ("Исходный низкий запас не повторяй." if budget and budget.fuel_laps is not None else
+                     "Расход в исходной серии не подтверждён."))
         elif garage or p.garage_sequence is not None:
             phase="baseline_garage"
             # The actual garage transition is recorded separately. A driver
             # on the track cannot be credited for the requested controlled run
             # until that transition occurred.
             text=(f"{where}{finding}{alternative} Сетап не меняй. "
-                  f"Следующий выезд: тот же состав шин, на первом зачётном круге около {old.fuel_start_kg:.1f} кг. "
+                  f"Следующий выезд: {preparation} "
                   "Три зачётных круга в одном ритме; при помехе оставь запас до машины впереди.")
         else:
             phase="baseline_box"
@@ -233,8 +247,7 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         if variant and (garage or on_track):
             phase="trial"
             text=(f"Пробное изменение «{title}» обнаружено. Другие настройки не меняй. "
-                  f"Тот же состав и близкий возраст шин; на первом зачётном круге примерно {old.fuel_start_kg:.1f} кг топлива. "
-                  "Проедь три зачётных круга в одном ритме; я сравню результат.")
+                  "Сохраняй ритм, пока не наберём три сопоставимых зачётных круга; я сравню результат.")
             if planned:
                 text=f"{where}{text} {task}"
         elif p.stage=="box" and state.setup_id==old.setup_id and (garage or on_track):
@@ -250,6 +263,11 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                 phase="garage_unavailable"
                 text=(f"Проверку «{title}» перенесём: до конца практики не хватает времени "
                       "на выезд и три зачётных круга. Оставь сетап без изменений.")
+            elif garage and not repeatable_fuel:
+                phase="garage_unavailable"
+                text=(f"Проверку «{title}» переносим: на исходном запасе топлива нельзя "
+                      "обоснованно повторить три зачётных круга с резервом на возвращение. "
+                      "Сетап не меняй. Нужна новая исходная серия с достаточным запасом.")
             elif not admissible:
                 if not garage:
                     return replace(state,advice=None,ai_advice=None)
@@ -262,9 +280,7 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                       else " PSI" if h.parameter.endswith("_pressure") else "")
                 text=(f"Пробный тест, не гарантированное улучшение. Если значение доступно, {title}: "
                       f"было {probe.before:g}{unit}, попробуй {probe.after:g}{unit}. "
-                      "Только один параметр. Затем три сопоставимых зачётных круга; "
-                      + ("сравним темп износа и время круга." if h.primary_metric=="wear_delta_pp_per_lap"
-                         else "сравним реакцию машины и темп."))
+                      f"Только один параметр. {preparation} Затем три зачётных круга в одном ритме.")
                 if planned:
                     text=f"{where}{text} {task}"
             else:

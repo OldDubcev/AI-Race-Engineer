@@ -399,7 +399,10 @@ def _validate_questions(questions):
                     or any(type(i) is not int or not 0<i<3000 for i in support)
                     or any(b!=a+1 for a,b in zip(support,support[1:]))
                     or any(e.get("fine_index")!=support[0] or e.get("traffic")!="clear"
-                           or "symptom_observed" in e for e in evidence)):
+                           or "symptom_observed" in e
+                           or not {"speed_before_kph","throttle_before","throttle_after",
+                                   "brake_before","brake_after","gear"}.issubset(e.get("metrics",{}))
+                           for e in evidence)):
                 raise ValueError("Unqualified planned balance opportunity")
         recurrence=tuple(e.get("symptom_observed") for e in evidence)
         measured_recurrence=any(v is not None for v in recurrence)
@@ -543,6 +546,13 @@ def practice_question_context(review):
                     row["symptom_observed"]=lap.lap in h.symptom_laps
                 if h.fine_support:
                     row["fine_index"]=o.fine_index
+                    # A sensitivity question contains no symptom claim. Give
+                    # Qwen the actual controls defining the measured phase,
+                    # not just the response proxy and a location.
+                    row["metrics"].update(zip(
+                        ("speed_before_kph","throttle_before","throttle_after",
+                         "brake_before","brake_after","gear"),
+                        map(_rounded,(o.signature[2],*o.signature[6:10],o.signature[-1][1]))))
                 measured=dict(o.metrics)
                 for k in ("speed_kph","steer_before","steer_after","lateral_g_before","lateral_g_after"):
                     if k in measured and _rounded(measured[k]) is not None:

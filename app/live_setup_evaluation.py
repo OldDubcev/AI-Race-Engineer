@@ -473,17 +473,17 @@ def evaluate_practice_probe(p,variant):
             "guard_worse":"ухудшение контрольного показателя","inconclusive":"разница в пределах разброса"}[status]+"."
         compromised=wear in ("mixed","worse") or pace=="observed_slower"
     if status=="better" and not compromised:
-        action=("Пока оставим этот вариант. Проедь ещё три зачётных круга. Окончательный эффект не доказан."
+        action=("Пока оставим этот вариант: это результат данной серии, не окончательная оценка."
                 if clean else "Локально лучше; общий темп и износ не сопоставлены. Пока не закрепляем изменение.")
         outcome="keep_for_check" if clean else "local_only"
     elif status in ("worse","guard_worse") and pace!="observed_faster" and not (wear=="better" and h.region_m):
         action="Вернись в боксы и, если настройка доступна, восстанови прежнее значение. Остальное не меняй."
         outcome="revert_for_check"
     elif compromised or status=="mixed":
-        action="Есть компромисс. В боксы; не закрепляем вариант, нужна ещё одна контрольная серия."
+        action="Есть компромисс. В боксы; если настройка доступна, верни исходное значение. Не закрепляем вариант."
         outcome="compromise"
     else:
-        action="Выигрыш не подтверждён. Не меняем следующий параметр вслепую."
+        action="Выигрыш не подтверждён. При следующем возвращении в боксы, если настройка доступна, восстанови исходное значение."
         outcome="inconclusive"
     if pace=="observed_slower": label+=f" Темп хуже на {abs(pace_measure[1])/1000:.2f} с за круг."
     if pace=="observed_faster": label+=f" Темп лучше на {abs(pace_measure[1])/1000:.2f} с за круг."
@@ -736,7 +736,11 @@ class PracticeCycleTracker:
         if now-since>(PRACTICE_BOX_SECONDS if waiting_for_garage else PRACTICE_PLAN_SECONDS):
             self._finish(now,("Контрольный выезд не состоялся: " +
                 ("не подтверждён возврат в боксы." if p.garage_sequence is None else "не набрались сопоставимые круги."))
-                if p.stage=="baseline" else "Проверка не завершена вовремя. Эффект изменения не установлен.")
+                if p.stage=="baseline" else
+                ("Проверка не завершена вовремя. Эффект изменения не установлен. "
+                 "При следующем возвращении в боксы, если настройка доступна, восстанови исходное значение."
+                 if p.confirmed else
+                 "Проверка не завершена вовремя: пробное изменение не подтверждено. Эффект не установлен."))
 
     def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True,defer=False,focus="combined",
                       programme=None,history=None,history_priority=None,allow_probe=True):
@@ -847,7 +851,8 @@ class PracticeCycleTracker:
                             self._finish(now,result[1],result[0],_ranges(window))
                             return
                     if count>=PRACTICE_TRIAL_WAIT:
-                        self._finish(now,"После изменения не набралось трёх сопоставимых кругов. Не подтверждаю ни улучшения, ни ухудшения.")
+                        self._finish(now,"После изменения не набралось трёх сопоставимых кругов. Эффект не установлен. "
+                            "При следующем возвращении в боксы, если настройка доступна, восстанови исходное значение.")
                 elif count>=PRACTICE_BASELINE_WAIT:
                     self._finish(now,"Пробное изменение не подтверждено в гараже и на трассе. Сравнение отменено.")
                 return
@@ -874,7 +879,14 @@ class PracticeCycleTracker:
                 continue
             probe=build_practice_probe(window,h,owner,context) if h.status=="experimental" else None
             if h.status=="experimental" and probe is None:
-                continue
+                from weekend_intelligence import comparable_trial_fuel
+                budget=comparable_trial_fuel(window)
+                # Without AI the same resource-confounded baseline task
+                # remains available. Other missing edit authority is not
+                # bypassed by silently rescheduling the exact same probe.
+                if ((key[0],h.signal) in self.baseline_attempted
+                        or budget is not None and budget.fuel_laps is not None and budget.fuel_laps>=3):
+                    continue
             self.plan=PracticeCycle(owner,h,window,"box" if probe else "baseline",
                 now,now,last.end_sequence,probe=probe,source_ranges=h.source_ranges,historical_review=recalled(h))
             return

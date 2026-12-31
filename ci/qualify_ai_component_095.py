@@ -193,6 +193,19 @@ def practice_cases():
         raise ValueError("Missing verified FP1 history in FP2 practice question")
     yield "fp2_fresh_evidence_after_fp1_trial",d,("sensitivity_trial","controlled_baseline")
 
+    # A separately labelled synthetic fine-phase fixture; the same
+    # production planner independently qualifies the measured question.
+    from test_setup_practice_block_a_095 import planned_diff_fixture
+    core,baseline,_,h=planned_diff_fixture()
+    tracker=PracticeCycleTracker()
+    if not tracker._start_review(baseline,(h,),core.owner,core.context,core.last_at,"balance"):
+        raise ValueError("Planned balance fixture has no legal review")
+    review=tracker.pending
+    context=practice_question_context(review)
+    if context["practice_hypotheses"][0].get("scope")!="planned_balance":
+        raise ValueError("Missing measured planned balance scope")
+    yield "planned_diff_fine_phase",Decision(review.token,context,()),("sensitivity_trial",)
+
 
 def analyze_practice_matrix(backend):
     from local_engineer_ai import validate_practice,PracticeAssessment
@@ -214,10 +227,102 @@ def analyze_practice_matrix(backend):
                  runtime_ms=dict(backend.last_timing))
         rows.append(row)
         print("ARE_PRACTICE_V3_CASE "+json.dumps(row,ensure_ascii=True),flush=True)
-    if len(rows)!=4:
+    if len(rows)!=5:
         raise RuntimeError("Incomplete practice v3 qualification")
     print("ARE_PRACTICE_V3_MATRIX_PASS",flush=True)
     return rows
+
+
+def qualify_practice_closed_loop(backend):
+    """A real model chooses a trial which a SYNTHETIC driver then performs.
+
+    No owner recording, no game writes, no physical sound. Unlike a schema
+    smoke test, the chosen step must reach the actual accumulator, garage
+    gate, flying promotion, measured result and weekend memory. We execute
+    the returned direction, not a predetermined preferred answer.
+    """
+    sys.path.insert(0,str(ROOT/"tests"))
+    from test_setup_practice_block_b_095 import packets,OWNER
+    from live_protocol_090 import LiveAccumulator090
+    from live_setup_advisor import LiveSetupCore,decision_for,practice_owner,safe_radio_window
+    from production_live_090 import directed_practice
+    from engineer_conversation import EngineerConversation
+    from verified_facts import VerifiedFact
+    from local_engineer_ai import validate_practice
+    acc=LiveAccumulator090();core=LiveSetupCore();radio=EngineerConversation()
+    core.defer_practice_reviews=True
+    promotions=[]
+    def feed(**kwargs):
+        for raw,t in packets(**kwargs):
+            if acc.ingest(raw,t):
+                if acc.last_confirmed_setup_change:
+                    if raw[6]!=5:raise ValueError("Non-setup promotion")
+                    promotions.append(t)
+                core.ingest(raw,t,practice_owner(acc.snapshot(t),OWNER[0]),
+                            confirmed_setup_change=acc.last_confirmed_setup_change)
+    def advise(garage=False):
+        state=core.state();t=core.last_at
+        a=directed_practice(state,acc.snapshot(t),None,OWNER[0],t).ai_advice
+        if a is None:raise ValueError("No eligible driver advice")
+        # Controlled safe-window facts, explicitly not physical delivery.
+        v=dict(session_type_id=1,flashback_count=0,safety_car=0,speed=0 if garage else 150,
+               driver_status=0 if garage else 1,pit_status=0,steer=.03,brake=0,throttle=.5,lap=state.lap)
+        owner=state.owner
+        facts=tuple(VerifiedFact(k,float(val),"code","LIVE",f"{owner[1]}:0:{owner[3]}",
+                   owner[0],t,0.,"native-event-counter" if k=="flashback_count" else "packet")
+                   for k,val in v.items())
+        if not safe_radio_window(replace(state,advice=a),facts,t):
+            raise ValueError("No controlled radio window")
+        if not radio.entries:radio.update(facts,now=t-10.)
+        radio.update(facts,now=t)
+        if radio.setup_check(a,now=t,validator=lambda:True) is None:
+            raise ValueError("Conversation rejected stage")
+        return a
+
+    feed()
+    review=core.current_practice_review(core.last_at)
+    d=decision_for(core.state())
+    if review is None or d is None or d.token!=review.token:
+        raise ValueError("No current production review")
+    start=time.monotonic()
+    selected=validate_practice(backend.choose(d,timeout=DECISION_TIMEOUT),d.context["practice_hypotheses"])
+    latency=round((time.monotonic()-start)*1000)
+    if selected.status!="sensitivity_trial" or selected.parameter not in ("front_left_pressure","front_camber"):
+        raise ValueError("No admissible experiment selected on clean fixture")
+    if not core.practice_cycle.resolve_review(review,selected,core.last_at):
+        raise ValueError("Model result not committed")
+    core.sync_practice_memory()
+    plan=core.practice_cycle.plan;probe=plan.probe
+    if plan.stage!="box" or "вернись в боксы" not in advise().text:
+        raise ValueError("No experiment invitation")
+    for i in range(10):feed(offset=31.+i*1.5,garage=True)
+    parked=advise(True)
+    if (f"было {probe.before:g}" not in parked.text or f"попробуй {probe.after:g}" not in parked.text
+            or "На первом зачётном круге" not in parked.text):
+        raise ValueError("No exact garage instruction with resource preparation")
+    edit={"pressure":probe.after} if selected.parameter=="front_left_pressure" else {"front_camber":probe.after}
+    feed(offset=46.,garage=True,**edit)
+    if promotions or not acc.snapshot(core.last_at).setup_pending:
+        raise ValueError("Garage-only edit was not provisional")
+    feed(offset=47.5,lap_offset=5,wear_rate=.065,laps=4,**edit)
+    plan=core.practice_cycle.plan
+    if (len(promotions)!=1 or plan.stage!="result" or not plan.confirmed
+            or plan.outcome!="keep_for_check" or plan.variant_id==plan.baseline[0].setup_id):
+        raise ValueError("Selected experiment did not reach measured synthetic result")
+    report=advise()
+    if report.kind!="result" or "Износ передней левой шины" not in report.text:
+        raise ValueError("No measured result in conversation")
+    if len([e for e in radio.entries if e.code=="SETUP_CHECK"])!=3:
+        raise ValueError("Unexpected number of closed-loop messages")
+    if not any(e.status=="result" and e.parameter==selected.parameter and e.confirmed_after==probe.after
+               and e.outcome==plan.outcome for e in core.memory.experiments):
+        raise ValueError("Missing confirmed measured result in weekend memory")
+    row=dict(case="synthetic_driver_executes_model_step",parameter=selected.parameter,
+        direction=selected.direction,before=probe.before,after=probe.after,
+        result=plan.outcome,latency_ms=latency,actual_model=isinstance(backend,ManagedBackend),
+        physical_driver=False,physical_audio=False,stages=["box","garage","confirmed","result","weekend_memory"])
+    print("ARE_PRACTICE_CLOSED_LOOP_PASS "+json.dumps(row,ensure_ascii=True),flush=True)
+    return row
 
 
 def main():
@@ -272,6 +377,7 @@ def main():
             analyze_matrix(backend)
             print("ARE_ENGINEERING_ASSESSMENT_PASS",flush=True)
             analyze_practice_matrix(backend)
+            qualify_practice_closed_loop(backend)
             print("ARE_MANAGED_AI_COMPONENT_PASS",flush=True)
         except BaseException:
             output.flush()

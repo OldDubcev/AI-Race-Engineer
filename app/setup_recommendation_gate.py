@@ -844,6 +844,12 @@ def build_practice_probes(laps,questions,owner,context,*,allow_directional=False
             or context.get("formula")!=13 or context.get("network_game")!=0
             or context.get("parc_ferme_rules") not in (0,1)):
         return ()
+    from weekend_intelligence import comparable_trial_fuel
+    budget=comparable_trial_fuel(laps)
+    if budget is None or budget.fuel_laps is None or budget.fuel_laps<3:
+        # A fresh control baseline can still be selected, but not an edit
+        # whose requested comparison cannot be safely completed.
+        return ()
     verified=practice_hypotheses(laps)
     first=laps[0]; ctx=first.context; c=first.conditions
     temps=tuple(v for i in (0,2) for v in (
