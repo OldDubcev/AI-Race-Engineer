@@ -185,7 +185,17 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     refs=("practice_experiment",h.parameter,h.signal,p.stage)+tuple(
         f"lap:{n}@{a}-{b}" for n,a,b in p.source_ranges)+p.review_evidence
     phase=p.stage; kind="test"
-    alternative=(" Возможная другая причина: "+p.review_alternative.lower()+".") if p.review_alternative else ""
+    planned=bool(h.fine_support)
+    task=""
+    if planned:
+        task={
+            "on_throttle_diff":"На этом разгоне повтори передачу и подачу газа.",
+            "off_throttle_diff":"На входе повтори скорость, передачу и сброс газа.",
+            "brake_pressure":"Повтори точку и усилие торможения, передачи.",
+            "front_brake_bias":"Повтори точку и усилие торможения, передачи.",
+        }.get(h.parameter,"Повтори скорость входа и траекторию.")
+    alternative=((" Контролируем: " if planned else " Возможная другая причина: ")+
+                 p.review_alternative.lower()+".") if p.review_alternative else ""
     if p.stage=="result":
         text=(where if location and h.primary_metric!="wear_delta_pp_per_lap" else "")+p.result
         kind="result"
@@ -193,8 +203,9 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         if state.setup_id!=old.setup_id or not (garage or on_track):
             return replace(state,advice=None,ai_advice=None)
         from live_setup_evaluation import metric_label
-        finding=(wear_signal if h.primary_metric=="wear_delta_pp_per_lap" else
-            f"Повторяется отклонение: {metric_label(h.primary_metric)}.")
+        finding=("Есть сопоставимые проходы для плановой проверки баланса." if planned else
+                 wear_signal if h.primary_metric=="wear_delta_pp_per_lap" else
+                 f"Повторяется отклонение: {metric_label(h.primary_metric)}.")
         left=view.context.get("time_left_s")
         if garage and type(left) in (int,float) and left>0 and left<4*median(l.lap_time_ms for l in p.baseline)/1000+30:
             phase="baseline_unavailable"
@@ -210,7 +221,8 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         else:
             phase="baseline_box"
             text=(f"{where}{finding}{alternative} В конце круга вернись в боксы. "
-                  "Сетап не меняй. Подготовим короткий контрольный выезд и проверим этот признак.")
+                  "Сетап не меняй. Подготовим короткий контрольный выезд и "
+                  + ("подтвердим исходную серию." if planned else "проверим этот признак."))
     else:
         probe=p.probe
         values=data.get("setup")
@@ -223,6 +235,8 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
             text=(f"Пробное изменение «{title}» обнаружено. Другие настройки не меняй. "
                   f"Тот же состав и близкий возраст шин; на первом зачётном круге примерно {old.fuel_start_kg:.1f} кг топлива. "
                   "Проедь три зачётных круга в одном ритме; я сравню результат.")
+            if planned:
+                text=f"{where}{text} {task}"
         elif p.stage=="box" and state.setup_id==old.setup_id and (garage or on_track):
             manual=_manual_scope_for(scope,state,h.parameter)
             admissible=revalidate_practice_probe(probe,snapshot,profile_id=profile,
@@ -251,11 +265,15 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                       "Только один параметр. Затем три сопоставимых зачётных круга; "
                       + ("сравним темп износа и время круга." if h.primary_metric=="wear_delta_pp_per_lap"
                          else "сравним реакцию машины и темп."))
+                if planned:
+                    text=f"{where}{text} {task}"
             else:
                 from live_setup_evaluation import metric_label
                 phase="box"
                 # Keep this actionable and do not claim a root cause.
-                signal=(wear_signal
+                from setup_diagnostics import PLANNED_BALANCE
+                signal=(("Есть три сопоставимых прохода. Проверим "+PLANNED_BALANCE[h.parameter]+".")
+                        if planned else wear_signal
                         if h.primary_metric=="wear_delta_pp_per_lap" else {
                             "steering_response":"Угол руления растёт, боковая нагрузка не увеличивается.",
                             "loaded_steering_reversal":"Есть встречная коррекция рулём при боковой нагрузке.",
@@ -268,7 +286,8 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
                             "tyre_surface_rear_right":"Повторяется повышенная температура задней правой шины.",
                         }.get(h.signal,"Повторяется признак: "+h.rationale.split(". ")[0].rstrip(".")+"."))
                 if len(signal)>145:
-                    signal="Повторяется отклонение: "+metric_label(h.primary_metric)+"."
+                    signal=("Есть измеренная исходная серия." if planned else
+                            "Повторяется отклонение: "+metric_label(h.primary_metric)+".")
                 if len(h.symptom_laps)==2:
                     signal+=" На двух из трёх проходов."
                 text=(f"{where}{signal}{alternative} В конце круга вернись в боксы. "
@@ -276,7 +295,8 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
         else:
             return replace(state,advice=None,ai_advice=None)
     if p.historical_review and phase in ("box","baseline_box"):
-        prefix="В прошлой практике уже отслеживали этот признак. "
+        prefix=("В прошлой практике уже планировали такую проверку. " if planned else
+                "В прошлой практике уже отслеживали этот признак. ")
         if len(prefix)+len(text)<=400:
             text=prefix+text
     # Stable code per stage/experiment; no per-tick/per-lap re-announcement.

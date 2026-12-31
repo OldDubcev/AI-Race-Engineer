@@ -107,22 +107,48 @@ def local_proximity(slots,player,length,roster_count,now,previous,*,strict):
             or not isinstance(slots,tuple) or len(slots)!=24
             or type(roster_count) is not int):
         return NEAR
+    # A valid signed outlap/inlap distance is still physically located on
+    # the circuit. Cars far from this measurement cannot veto a local
+    # following-car assessment merely because they are on a different run.
+    # Near pit/outlap/inlap cars, invalid positions and unknown chronology
+    # remain conservative. This does NOT change strict comparison traffic.
+    def position(slot):
+        d,pos,pit,driver,result=slot
+        minimum=-length if driver in (2,3) else -100
+        return (type(d) in (int,float) and math.isfinite(d) and minimum<=d<=length+100
+                and 0<=pos<=24 and pit in (0,1,2) and driver in (1,2,3,4) and result==2)
+    own=slots[player]
+    if (not position(own) or not position(old[player]) or own[2:]!=old[player][2:]
+            or own[2]!=0 or own[3] not in (1,4)):
+        return NEAR
     occupied=0
-    for i,(d,pos,pit,driver,result) in enumerate(slots):
+    following=0
+    for i,slot in enumerate(slots):
+        d,pos,pit,driver,result=slot
         if result in (0,1) and pos==0 and driver==0 and pit==0:
             continue
         occupied+=1
         if i==player or driver==0 and result in (1,2):
             continue
-        if (result!=2 or pit!=0 or driver not in (1,4) or not math.isfinite(d)
-                or not -100<=d<=length+100):
+        if not position(slot):
             return NEAR
-        delta=(d-slots[player][0]+length/2)%length-length/2
+        delta=(d-own[0]+length/2)%length-length/2
         if abs(delta)>NEAR_METRES:
+            # At this snapshot the car is independently known to be far
+            # away; a previous nearby observation does not qualify as a
+            # steady following car. If its history is unknown, stay cautious.
+            if not position(old[i]):
+                return NEAR
+            before=(old[i][0]-old[player][0]+length/2)%length-length/2
+            if abs(before)<=NEAR_METRES:
+                return NEAR
             continue
-        if delta>=-100 or old[i][2:]!=slots[i][2:] or old[player][2:]!=slots[player][2:]:
+        if pit!=0 or driver not in (1,4) or delta>=-100 or old[i][2:]!=slot[2:]:
+            return NEAR
+        if not position(old[i]):
             return NEAR
         before=(old[i][0]-old[player][0]+length/2)%length-length/2
-        if not math.isfinite(before) or before>=-100 or (delta-before)/(now-old_time)>5:
+        if before>=-100 or before < -NEAR_METRES or (delta-before)/(now-old_time)>5:
             return NEAR
-    return CLEAR if occupied==roster_count else NEAR
+        following+=1
+    return CLEAR if following and occupied==roster_count else NEAR

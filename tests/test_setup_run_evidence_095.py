@@ -16,7 +16,7 @@ CTX = (2026,(26,1,0),0,1,1,0,1,1,1,2,7,0,0)
 OWNER = dict(profile_id="p",recording_id="fp",session_uid=UID,player_index=0)
 
 
-def fixture(*, bad=None):
+def fixture(*, bad=None, step=50, laps=2):
     rows = []
     def packet(kind, clock, data, setup=None, context=None, length=None, slots=None, roster=None):
         seq = len(rows)+1
@@ -24,11 +24,10 @@ def fixture(*, bad=None):
                                    f"clean-raw:fp:{seq}") for k,v in data.items())
         rows.append(CleanMeasurement("fp","p",UID,0,seq,kind,seq,clock,clock,
                                      False,facts,setup,context,length,traffic_slots=slots,roster_count=roster))
-    for n in range(42):
-        clock = n*.5
-        lap, distance = ((1,950) if n==0 else
-                         (2,(n-1)*50) if n<=20 else
-                         (3,(n-21)*50) if n<=40 else (4,0))
+    per=1000//step
+    for n in range(laps*per+2):
+        clock = n*.5*step/50
+        lap, distance = (1,1000-step) if n==0 else (2+(n-1)//per,((n-1)%per)*step)
         changed = bad == "setup" and n==10
         setup = SetupSnapshot(2026,UID,0,n,clock,
                tuple(40 if i!=0 or not changed else 41 for i in range(len(FIELDS))),
@@ -71,6 +70,34 @@ class SetupRunEvidence095Tests(unittest.TestCase):
         self.assertEqual(laps[1].samples[0].rear_slip_wire,(.1,.2))
         self.assertEqual(pace_observation(laps)["laps"],2)
         self.assertEqual(pace_observation(laps)["median_ms"],80000)
+
+    def test_fine_samples_are_actual_bounded_and_checkpoint_is_independent(self):
+        c=RunEvidenceCollector(**OWNER)
+        rows=fixture(step=10)
+        # stop inside lap 2, checkpoint then extend the abandoned prefix
+        boundary=8*36
+        c.feed(rows[:boundary])
+        checkpoint=c.checkpoint()
+        keep=len(checkpoint.current["fine_bins"])
+        c.feed(rows[boundary:boundary+8*20])
+        self.assertGreater(len(c.current["fine_bins"]),keep)
+        self.assertEqual(len(checkpoint.current["fine_bins"]),keep)
+        checkpoint.feed(rows[boundary:])
+        lap=next(l for l in checkpoint.laps if l.lap==2)
+        self.assertEqual(lap.coverage,1.)
+        self.assertEqual(len(lap.samples),20)
+        self.assertEqual(len(lap.fine_samples),100)
+        self.assertEqual([s.distance_m for s in lap.fine_samples],list(range(0,1000,10)))
+        self.assertTrue(all(s is lap.fine_samples[s.bin_index*5] for s in lap.samples))
+        self.assertTrue(all(lap.start_sequence<=s.sequence<lap.end_sequence for s in lap.fine_samples))
+        coarse=RunEvidenceCollector(**OWNER).feed(fixture())[1]
+        self.assertEqual(len(coarse.fine_samples),20) # no interpolation from 50 m raw
+        self.assertEqual(coarse.samples,coarse.fine_samples)
+        from setup_run_evidence import FINE_RETAIN_LAPS
+        many=RunEvidenceCollector(**OWNER).feed(fixture(laps=FINE_RETAIN_LAPS+2))
+        self.assertTrue(all(not l.fine_samples for l in many[:-FINE_RETAIN_LAPS]))
+        self.assertTrue(all(l.fine_samples and len(l.samples)==20 for l in many[-FINE_RETAIN_LAPS:]))
+        self.assertTrue(all(l.samples for l in many))
 
     def test_exclusion_reasons(self):
         for bad, reason in (("setup","setup_changed"),("invalid","invalid_or_unknown"),

@@ -9,9 +9,9 @@ from dataclasses import dataclass, replace
 import math
 from statistics import median
 
-from setup_corner_phases import classify_lap_phases, matched_run, _valid, _adjacent
+from setup_corner_phases import classify_lap_phases, matched_run, _valid, _adjacent, _turn
 from setup_knowledge import CONTROLS
-from setup_run_evidence import (LapEvidence, BIN_METRES, DistanceSample, SensorBlock, RUN_CHANNELS, TTL,
+from setup_run_evidence import (LapEvidence, BIN_METRES, FINE_BIN_METRES, DistanceSample, SensorBlock, RUN_CHANNELS, TTL,
     RESOURCE_MIN_COVERAGE, RESOURCE_MAX_GAP_SECONDS)
 from setup_telemetry import FIELDS
 from setup_wheel_rotation import RotationEpisode
@@ -465,6 +465,7 @@ class RegionObservation:
     signature: tuple
     primary: float
     guard: float
+    fine_index: int | None = None  # distinct measured subsegment
 
 @dataclass(frozen=True)
 class EngineeringTrial:
@@ -646,30 +647,83 @@ def _metric(rule,a,s,x,y):
     return (primary,guard) if finite(primary) and finite(guard) else None
 
 
-def region_observation(lap,parameter,index,*,phases=None,points=None,cache=None):
-    """Local measurement for one parameter, with actual phase and provenance."""
+def _fine_phase_pair(a,s,phase):
+    """Verify an actual short segment inside the measured coarse phase."""
+    if phase=="approach_braking":
+        return min(a.brake,s.brake)>=.15 and s.speed_kph<a.speed_kph
+    if phase=="turn_entry":
+        return _turn(s) and (s.brake>=.15 or s.speed_kph<a.speed_kph)
+    if phase=="cornering":
+        return (_turn(a) and _turn(s) and a.steer*s.steer>0 and a.lateral_g*s.lateral_g>0
+                and max(a.brake,s.brake)<.15
+                and not (s.speed_kph>a.speed_kph+2 and s.throttle>=.6 and abs(s.steer)<abs(a.steer)))
+    if phase in ("turn_exit","exit_acceleration"):
+        return (min(a.throttle,s.throttle)>=.6 and max(a.brake,s.brake)<.15
+                and s.speed_kph>=a.speed_kph and (_turn(a) or _turn(s) or phase=="exit_acceleration")
+                and (not _turn(a) or not _turn(s) or a.steer*s.steer>0))
+    return False
+
+
+def fine_points(lap):
+    """Unique source-bound subsegment anchors, not interpolation."""
+    result={}
+    if len(lap.fine_samples)>3000:
+        return result
+    last=-1
+    for s in lap.fine_samples:
+        if not _valid(s,lap):
+            continue
+        i=int(s.distance_m//FINE_BIN_METRES)
+        if i<=last:
+            return {}
+        last=i
+        result[i]=s
+    return result
+
+
+def region_observation(lap,parameter,index,*,phases=None,points=None,cache=None,fine_index=None):
+    """Local measurement with actual phase and provenance.
+
+    Finer measurements are separately identified; they never silently
+    replace a failed coarse comparison or weaken existing strict A/B.
+    """
     rule=RULES.get(parameter)
     if rule is None or type(index) is not int:
         return None
     # Strict regional setup comparison; traffic in other regions does not
     # invalidate this local measurement.
-    if event_state(lap.traffic_bins,index,radius=1)!=CLEAR:
+    if event_state(lap.traffic_bins,index,radius=2 if fine_index is not None else 1)!=CLEAR:
         return None
     phases=_phase_points(lap) if phases is None else phases
     phase=phases.get(index)
     if phase not in rule.phase:
         return None
-    points={s.bin_index:s for s in lap.samples} if points is None else points
-    a,s=points.get(index-1),points.get(index)
-    if not _valid(a,lap) or not _valid(s,lap) or not _adjacent(a,s) or min(a.speed_kph,s.speed_kph)<50:
+    if fine_index is None:
+        points={s.bin_index:s for s in lap.samples} if points is None else points
+        key=index
+    else:
+        if type(fine_index) is not int or fine_index<1 or fine_index*FINE_BIN_METRES//BIN_METRES!=index:
+            return None
+        points=fine_points(lap) if points is None else points
+        key=fine_index
+    a,s=points.get(key-1),points.get(key)
+    if not _valid(a,lap) or not _valid(s,lap) or min(a.speed_kph,s.speed_kph)<50:
         return None
-    x,xr=data_for(a,lap) if cache is None else cache[index-1]
-    y,yr=data_for(s,lap) if cache is None else cache[index]
+    if fine_index is None:
+        if not _adjacent(a,s):
+            return None
+    elif (int(a.distance_m//FINE_BIN_METRES)!=key-1 or int(s.distance_m//FINE_BIN_METRES)!=key
+            or s.bin_index!=index or not 0<s.distance_m-a.distance_m<=2*FINE_BIN_METRES
+            or not 0<s.game_seconds-a.game_seconds<=2. or a.sequence>=s.sequence
+            or phases.get(a.bin_index)!=phase or not _fine_phase_pair(a,s,phase)):
+        return None
+    x,xr=data_for(a,lap) if cache is None else cache[key-1]
+    y,yr=data_for(s,lap) if cache is None else cache[key]
     if not _compatible(x,y):
         return None
     xy=_vals(x,("world_x","world_z"))
     xy2=_vals(y,("world_x","world_z"))
-    if xy is None or xy2 is None or not 1<=math.dist(xy,xy2)<=110:
+    if xy is None or xy2 is None or not 1<=math.dist(xy,xy2)<=(25 if fine_index is not None else 110):
         return None
     # Actual tyre conditions and measured wheel geometry are required for
     # geometry/pressure hypotheses; unknown data is not a positive test.
@@ -712,16 +766,17 @@ def region_observation(lap,parameter,index,*,phases=None,points=None,cache=None)
              ("edge_height_before_wire",x.get(axle+"_aero_height")),("edge_height_after_wire",y.get(axle+"_aero_height"))):
             if finite(value): metrics.append((name,value))
     return RegionObservation(parameter,lap.lap,index,s.distance_m,phase,sector,
-        tuple(metrics),refs,signature,primary,guard)
+        tuple(metrics),refs,signature,primary,guard,fine_index)
 
 
 def comparable_inputs(a,b,*,setup_trial=False):
-    if a.phase!=b.phase or a.bin_index!=b.bin_index or a.signature[-1]!=b.signature[-1]:
+    if (a.phase!=b.phase or a.bin_index!=b.bin_index or a.signature[-1]!=b.signature[-1]
+            or a.fine_index!=b.fine_index):
         return False
     # Fixed distance and line, matched approach and control input. Steer at
     # the end is a response metric for some controls, not a matching feature.
     x,y=a.signature,b.signature
-    limits=(15,15,10,15,.15,.25,.15,.15,.15,.15,5,5,5,5)
+    limits=((4,4) if a.fine_index is not None else (15,15))+(10,15,.15,.25,.15,.15,.15,.15,5,5,5,5)
     return all(abs(u-v)<=lim for u,v,lim in zip(x[:-1],y[:-1],limits))
 
 
@@ -899,7 +954,7 @@ def _braking_guard(a,b):
     return None
 
 
-def compare_parameter(baseline,variant,parameter,region=(),*,regional_controls=False):
+def compare_parameter(baseline,variant,parameter,region=(),*,regional_controls=False,fine_index=None):
     """One-factor A/B on parameter-relevant, measured metric and guard.
     Select the baseline opportunity before inspecting variant outcome.
     Lower score is favourable; require effect larger than observed spreads.
@@ -923,22 +978,31 @@ def compare_parameter(baseline,variant,parameter,region=(),*,regional_controls=F
                 or any(max(l.conditions.temperature_range[i+1],r.conditions.temperature_range[i+1])-
                     min(l.conditions.temperature_range[i],r.conditions.temperature_range[i])>3 for i in (0,2))):
             return None
+    if fine_index is not None and (type(fine_index) is not int or fine_index<1 or not regional_controls
+            or not region or region!=(fine_index*FINE_BIN_METRES//BIN_METRES*BIN_METRES,
+                                      (fine_index*FINE_BIN_METRES//BIN_METRES+1)*BIN_METRES)):
+        return None
     rule=RULES[parameter]
     base_maps=[_phase_points(lap) for lap in baseline]
     var_maps=[_phase_points(lap) for lap in variant]
-    bpoints=[{s.bin_index:s for s in l.samples} for l in baseline]
-    vpoints=[{s.bin_index:s for s in l.samples} for l in variant]
+    bpoints=[fine_points(l) if fine_index is not None else {s.bin_index:s for s in l.samples} for l in baseline]
+    vpoints=[fine_points(l) if fine_index is not None else {s.bin_index:s for s in l.samples} for l in variant]
     indices=sorted(set.intersection(*(set(m) for m in base_maps)))
     if region:
         indices=[i for i in indices if region[0]<=i*50<region[1]]
     for i in indices:
-        aa=tuple(region_observation(l,parameter,i,phases=m,points=p) for l,m,p in zip(baseline,base_maps,bpoints))
+        aa=tuple(region_observation(l,parameter,i,phases=m,points=p,fine_index=fine_index)
+                 for l,m,p in zip(baseline,base_maps,bpoints))
         if any(o is None for o in aa) or not all(comparable_inputs(aa[0],o) for o in aa[1:]):
             continue
         # Do not try subsequent regions merely because the variant failed
         # or produced an unfavourable result in the preselected opportunity.
-        bb=tuple(region_observation(l,parameter,i,phases=m,points=p) for l,m,p in zip(variant,var_maps,vpoints))
+        bb=tuple(region_observation(l,parameter,i,phases=m,points=p,fine_index=fine_index)
+                 for l,m,p in zip(variant,var_maps,vpoints))
         if any(o is None for o in bb) or not all(comparable_inputs(a,b) for a,b in zip(aa,bb)):
+            return None
+        if fine_index is not None and not all(
+                comparable_inputs(x,y) for rows in (aa,bb) for j,x in enumerate(rows) for y in rows[j+1:]):
             return None
         a,b=[r.primary for r in aa],[r.primary for r in bb]
         ga,gb=[r.guard for r in aa],[r.guard for r in bb]
@@ -1027,6 +1091,7 @@ class PracticeHypothesis:
     observations: tuple = ()
     resource_sequences: tuple = ()  # per lap: boundary status/damage packet references
     symptom_laps: tuple = ()  # independent observed threshold crossings, not all measured baseline passes
+    fine_support: tuple = ()  # contiguous measured subsegments for a planned sensitivity test
     # Deliberately no target setting, confidence in causality or edit permission.
 
 
@@ -1157,7 +1222,7 @@ def _practice_regional(laps):
         yield parameter,code,index,tuple(rows),meaning,tuple(l.lap for l in laps if l.lap in by_lap)
 
 
-def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), region=(), direction=None, wear=(), symptom_laps=()):
+def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), region=(), direction=None, wear=(), symptom_laps=(),fine_support=()):
     r=RULES[parameter]
     guard="rear_yaw" if parameter=="front_camber" else r.guard
     primary="wear_delta_pp_per_lap" if wear else r.metric
@@ -1172,7 +1237,97 @@ def _practice_question(parameter, status, rationale, laps, *, signal, rows=(), r
         r.alternatives,CONTROLS[parameter].tradeoff,tuple(rows),
         tuple((l.lap,l.resources.start.status_sequence,l.resources.start.damage_sequence,
                l.resources.end.status_sequence,l.resources.end.damage_sequence) for l in laps) if wear else (),
-        symptom_laps)
+        symptom_laps,fine_support)
+
+
+# A controlled practice session is also for deliberate sensitivity tests,
+# not only finding defects. Limit these to the balance programme and a
+# reproducible, preselected measured phase. No universal ideal value.
+PLANNED_BALANCE={
+    "front_wing": "рулевой отклик в скоростном повороте",
+    "rear_wing": "стабильность в скоростном повороте",
+    "front_anti_roll_bar": "рулевой отклик в медленном повороте",
+    "rear_anti_roll_bar": "стабильность в медленном повороте",
+    "on_throttle_diff": "тягу и стабильность на разгоне",
+    "off_throttle_diff": "рулевой отклик на накате",
+    "brake_pressure": "замедление на торможении",
+    "front_brake_bias": "баланс вращения колёс на торможении",
+}
+
+
+def _planned_scope(parameter,r):
+    a,s=r.signature[2:4]
+    t=r.signature[6:8];b=r.signature[8:10]
+    if parameter.endswith("_wing"):
+        return min(a,s)>=180 and r.signature[-1][0]==0
+    if parameter.endswith("_anti_roll_bar"):
+        return max(a,s)<=160
+    if parameter=="on_throttle_diff":
+        return min(t)>=.6 and max(b)<.15
+    if parameter=="off_throttle_diff":
+        return max(t)<=.10 and max(b)<=.15
+    return min(b)>=.30 and max(t)<=.10
+
+
+def _planned_balance(laps,exclude=()):
+    """Bounded, independently measured non-directional sensitivity options.
+
+    At least two contiguous 10 m subsegments in the same measured phase
+    and corner window on each of three passes; same gear, modes, trajectory,
+    pedals and fresh primary/guard metrics. Select the first anchor of the
+    longest supported region BEFORE any variant is available.
+    Ordinary race traffic or a shift outside that subsegment cannot create
+    a false positive; local strict traffic and existing A/B gates remain.
+    """
+    if laps[0].context[9] not in (1,4) or not all(l.fine_samples for l in laps):
+        return
+    prepared=[]
+    for lap in laps:
+        points=fine_points(lap)
+        phases=_phase_points(lap)
+        windows={p.bin_index:w.first_bin for w in classify_lap_phases(lap).windows for p in w.points}
+        prepared.append((points,phases,windows))
+    common=set.intersection(*(set(p) for p,_,_ in prepared))
+    indices=sorted(common)
+    # An exact adjacent source pair is required. Sparse 50 m recordings
+    # therefore cannot accidentally be used as fine evidence.
+    indices=[i for i in indices if i-1 in common and all(
+        event_state(l.traffic_bins,i*FINE_BIN_METRES//BIN_METRES,radius=2)==CLEAR
+        for l in laps)]
+    if len(indices)<2 or not any(b==a+1 for a,b in zip(indices,indices[1:])):
+        return
+    keys=set(indices)|{i-1 for i in indices}
+    prepared=[(p,ph,w,{i:data_for(p[i],l) for i in keys})
+              for l,(p,ph,w) in zip(laps,prepared)]
+    for parameter,objective in PLANNED_BALANCE.items():
+        if parameter in exclude:
+            continue
+        rows={}
+        runs=[]
+        for i in indices:
+            index=i*FINE_BIN_METRES//BIN_METRES
+            group=tuple(region_observation(l,parameter,index,phases=ph,points=p,cache=c,fine_index=i)
+               for l,(p,ph,_,c) in zip(laps,prepared))
+            if (any(r is None or not _planned_scope(parameter,r) for r in group)
+                    or not all(comparable_inputs(a,b) for j,a in enumerate(group) for b in group[j+1:])):
+                continue
+            labels=tuple((ph.get(index),win.get(index)) for _,ph,win,_ in prepared)
+            if len({r.phase for r in group})!=1 or any(w is None for _,w in labels):
+                continue
+            rows[i]=group
+            if runs and i==runs[-1][0][-1]+1 and labels==runs[-1][1]:
+                runs[-1][0].append(i)
+            else:
+                runs.append(([i],labels))
+        eligible=[run for run,_ in runs if len(run)>=2]
+        if not eligible:
+            continue
+        support=tuple(min(eligible,key=lambda x:(-len(x),x[0]))[:12])
+        anchor=support[0];index=anchor*FINE_BIN_METRES//BIN_METRES
+        yield _practice_question(parameter,"experimental",
+            f"Три сопоставимых прохода. Проверим {objective} одним обратимым шагом; проблема не установлена.",
+            laps,signal="planned_balance_"+parameter,rows=rows[anchor],region=(index*50,(index+1)*50),
+            fine_support=support)
 
 
 def exploratory_wear_baseline(laps):
@@ -1227,6 +1382,8 @@ def practice_hypotheses(laps):
             result[p]=_practice_question(p,"experimental",
                 meaning+" Сравнить один параметр, остальное сохранить.",
                 laps,signal=code,rows=rows,region=(index*50,(index+1)*50),symptom_laps=support)
+    for question in _planned_balance(laps,exclude=result):
+        result.setdefault(question.parameter,question)
     exploratory=exploratory_wear_baseline(laps)
     rates=tuple(l.resources.wear_delta_pp for l in laps)
     for i,w in enumerate(PRACTICE_WHEELS):

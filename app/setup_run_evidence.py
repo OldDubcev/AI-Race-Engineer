@@ -3,7 +3,7 @@
 Consumes Data Core measurements; no database, receiver, UI, ML or garage writes.
 Distance bins avoid bias from packet rate. Missing evidence fails closed.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from copy import copy, deepcopy
 import math
 from statistics import median
@@ -15,6 +15,8 @@ from dynamics_telemetry import PACKET_CHANNELS
 from dynamics_telemetry import SETUP_SIGNAL_CHANNELS as SETUP_CHANNELS
 
 BIN_METRES = 50
+FINE_BIN_METRES = 10  # measured subsegments, no interpolation
+FINE_RETAIN_LAPS = 12  # bounded recent working set; RAW archive remains unchanged
 MAX_LAPS = 256
 # Game-clock age, not wall clock. Slow session/setup packets have their own
 # cadence. These limits are conservative engineering hypotheses, not physics.
@@ -242,6 +244,10 @@ class LapEvidence:
     sector_starts_m: tuple | None = None
     game_completed: bool = False  # observed consecutive LapData transition
     game_valid: bool | None = None  # observed validity independently of measurement quality
+    # Independently retained first actual sample in each 10 m interval.
+    # Its bin_index remains the owning 50 m bin; existing coverage and
+    # strict A/B are unchanged. Absent subsegments are not filled.
+    fine_samples: tuple[DistanceSample, ...] = ()
 
     @property
     def eligible(self):
@@ -296,7 +302,7 @@ class RunEvidenceCollector:
         c=self.current
         if c is not None:
             current=c.copy()
-            for key in ("bins","traffic","local_traffic","reasons","rotations"):
+            for key in ("bins","fine_bins","traffic","local_traffic","reasons","rotations"):
                 current[key]=copy(c[key])
             current["resources"]=deepcopy(c["resources"])
             current["ab"]=deepcopy(c["ab"])
@@ -326,7 +332,7 @@ class RunEvidenceCollector:
         self.current = dict(lap=lap, start=row.sequence, distance=distance,
                             setup=None, context=self.context, length=self.length, sectors=self.sector_starts_m,
                             weather=None, compound=None, fuel=None, age=None,
-                            wear=None, reasons=set(), bins={}, rotations=[], ab=None, ab_invalid=False,
+                            wear=None, reasons=set(), bins={}, fine_bins={}, rotations=[], ab=None, ab_invalid=False,
                             ab_initialized=False, traffic={}, local_traffic={}, resources=ResourceTracker(), initialized=False, game_valid=None)
         if not observed_boundary or not -20 <= distance <= 100:
             self.current["reasons"].add("partial_start")
@@ -424,7 +430,15 @@ class RunEvidenceCollector:
             c["setup"], c["context"], c["weather"], c["compound"], c["fuel"],
             c["age"], c["wear"], coverage,
             tuple(c["bins"][i] for i in sorted(c["bins"])), tuple(sorted(reasons)),
-            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source,tuple(sorted(c["local_traffic"].items())),c["length"],c["sectors"],True,c["game_valid"]))
+            tuple(c["rotations"]),conditions,tuple(sorted(c["traffic"].items())),resources,self.source,tuple(sorted(c["local_traffic"].items())),c["length"],c["sectors"],True,c["game_valid"],
+            tuple(c["fine_bins"][i] for i in sorted(c["fine_bins"]))))
+        # Keep only the recent fine-grained working set, not all 256 laps.
+        # Coarse evidence, resource measurements and original recordings
+        # remain unchanged. A pending/active experiment retains its own
+        # immutable baseline references independently.
+        if len(self.laps)>FINE_RETAIN_LAPS:
+            i=len(self.laps)-FINE_RETAIN_LAPS-1
+            self.laps[i]=replace(self.laps[i],fine_samples=())
 
     def feed(self, rows):
         for row in rows:
@@ -610,12 +624,13 @@ class RunEvidenceCollector:
                 r.add("controls_unknown")
                 continue
             i = int(distance // BIN_METRES)
-            if i not in c["bins"]:
+            fine_i = int(distance // FINE_BIN_METRES)
+            if i not in c["bins"] or fine_i not in c["fine_bins"]:
                 slip = tuple(motion.get("wheel_slip_ratio_"+w) for w in ("rl","rr"))
                 def wheels(data,channel):
                     values=tuple(data.get(channel+"_"+w) for w in ("rl","rr","fl","fr"))
                     return values if any(v is not None for v in values) else None
-                c["bins"][i] = DistanceSample(i, row.sequence, control["speed"],
+                sample = DistanceSample(i, row.sequence, control["speed"],
                     control["throttle"], control["brake"], control["steer"],
                     slip if None not in slip else None, distance, now,
                     self.cache[6][2], g_force.get("g_lateral"),
@@ -627,6 +642,11 @@ class RunEvidenceCollector:
                     wheels(damage,"tyre_wear"),self.cache[10][2] if damage else None,
                     tuple(SensorBlock(k,self.cache[k][2],self.cache[k][0],tuple(sorted(data.items())))
                           for k in (0,2,6,7,10,13,16) if (data:=self._get(k,now))))
+                # Reuse the identical immutable sample at the coarse anchor.
+                # The 30 km validated distance bound caps fine storage at
+                # 3,000 rows per lap (typically <600). No per-packet history.
+                c["bins"].setdefault(i,sample)
+                c["fine_bins"].setdefault(fine_i,sample)
         return tuple(self.laps)
 
     def finish(self):

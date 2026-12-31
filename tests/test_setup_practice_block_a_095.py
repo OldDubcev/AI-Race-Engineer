@@ -164,6 +164,85 @@ class PracticeBlockA(unittest.TestCase):
         with patch("setup_diagnostics.observe_lap",side_effect=lambda l:masked(l,{second,third})):
             self.assertFalse(any(p==parameter for p,*_ in _practice_regional(laps)))
 
+    def test_planned_diff_sensitivity_is_not_a_fault_and_pins_fine_ab(self):
+        from setup_diagnostics import compare_parameter
+        from test_setup_engineering_block_b_095 import stream
+        from live_setup_evaluation import PracticeCycleTracker
+        from local_engineer_ai import practice_question_context,practice_schema,parse_practice
+        from setup_recommendation_gate import build_practice_probes
+        def ref_stream(*args,**kwargs):
+            for raw,t in stream(*args,**kwargs):
+                b=bytearray(raw)
+                if b[6]==1: b[2]=25
+                yield bytes(b),t
+        def finer(l):
+            # Explicit synthetic high-resolution fixture: three observed
+            # anchors during the same exit phase, not a reconstructed lap.
+            rows=[]
+            for n,src in enumerate(l.samples[4:7]):
+                distance=250.+10*n
+                blocks=tuple(replace(b,values=tuple(
+                    (k,distance if k=="world_x" else v) for k,v in b.values))
+                    for b in src.sensor_blocks)
+                rows.append(replace(src,bin_index=5,distance_m=distance,speed_kph=150.+n,
+                    throttle=.8,brake=0.,steer=.18,sensor_blocks=blocks))
+            return replace(l,fine_samples=tuple(rows))
+        with patch("test_setup_engineering_block_b_095.stream",side_effect=ref_stream):
+            ls,core=collect()
+            variant,_=collect("on_throttle_diff")
+        a=tuple(finer(l) for l in ls[-3:])
+        b=tuple(finer(l) for l in variant[-3:])
+        h=next(h for h in practice_hypotheses(a) if h.signal=="planned_balance_on_throttle_diff")
+        self.assertEqual(h.status,"experimental")
+        self.assertIsNone(h.direction)
+        self.assertEqual(h.symptom_laps,())
+        self.assertEqual(h.fine_support,(26,27))
+        self.assertTrue(all(r.fine_index==26 for r in h.observations))
+        self.assertIn("проблема не установлена",h.rationale)
+        # Actual next-value options are independently recomputed; model
+        # cannot manufacture a direction or change the pinned anchor.
+        self.assertTrue(build_practice_probes(a,(h,),core.owner,core.context))
+        tracker=PracticeCycleTracker()
+        self.assertTrue(tracker._start_review(a,(h,),core.owner,core.context,core.last_at,"balance"))
+        ctx=practice_question_context(tracker.pending)["practice_hypotheses"]
+        self.assertEqual(ctx[0]["scope"],"planned_balance")
+        self.assertEqual(ctx[0]["fine_support"],(26,27))
+        self.assertTrue(all(e["fine_index"]==26 and "symptom_observed" not in e for e in ctx[0]["evidence"]))
+        schema=practice_schema(ctx)
+        code=next(k for k in schema["properties"]["review"]["enum"] if k.startswith("P0_decrease"))
+        review=parse_practice('{"review":"'+code+'","lead":0}',ctx)
+        self.assertTrue(tracker.resolve_review(tracker.pending,review,core.last_at))
+        self.assertEqual(tracker.plan.stage,"box")
+        from production_live_090 import _practice_cycle_advice
+        from test_setup_practice_block_b_095 import snapshot
+        core.practice_cycle=tracker
+        state=core.state()
+        now=state.updated_at
+        on_track=_practice_cycle_advice(state,snapshot(core),None,core.owner[0],now,now).ai_advice
+        self.assertIn("вернись в боксы",on_track.text)
+        self.assertIn("Проверим тягу",on_track.text)
+        self.assertNotIn("Повторяется отклонение",on_track.text)
+        parked=_practice_cycle_advice(state,snapshot(core,True),None,core.owner[0],now,now).ai_advice
+        self.assertIn("повтори передачу и подачу газа",parked.text)
+        self.assertIn("не гарантированное улучшение",parked.text)
+        self.assertLessEqual(len(parked.text),400)
+        for bad in (dict(ctx[0],scope=""),dict(ctx[0],fine_support=(26,28)),
+                    dict(ctx[0],evidence=tuple(dict(e,symptom_observed=True) for e in ctx[0]["evidence"]))):
+            with self.assertRaises(ValueError):practice_schema((bad,))
+        # Local traffic or an incomplete support segment prevents the
+        # planned option. No variant rescan to another fine anchor.
+        for z in (replace(a[-1],fine_samples=a[-1].fine_samples[:-1]),
+                  replace(a[-1],traffic_bins=tuple((i,"near") for i,_ in a[-1].traffic_bins))):
+            self.assertFalse(any(x.signal==h.signal for x in practice_hypotheses((*a[:2],z))))
+        effect=compare_parameter(a,b,h.parameter,h.region_m,regional_controls=True,fine_index=26)
+        self.assertIsNotNone(effect)
+        self.assertTrue(all(r.fine_index==26 for r in effect.baseline_inputs+effect.variant_inputs))
+        near=replace(b[-1],traffic_bins=tuple((i,"near" if i==7 else x) for i,x in b[-1].traffic_bins))
+        self.assertIsNone(compare_parameter(a,(*b[:2],near),h.parameter,h.region_m,
+                                            regional_controls=True,fine_index=26))
+        self.assertIsNone(compare_parameter(a,(*b[:2],replace(b[-1],fine_samples=b[-1].fine_samples[1:])),
+                                            h.parameter,h.region_m,regional_controls=True,fine_index=26))
+
     def test_direction_is_only_from_existing_strict_trials(self):
         ls,core=collect(direct=True)
         result=practice_hypotheses(ls[-3:])

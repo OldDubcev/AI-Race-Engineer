@@ -332,6 +332,8 @@ PRACTICE_SYSTEM=(
     "only its given direction; an experimental sensitivity question has no proven direction. "
     "Choose one allowed adjacent direction to test the mechanism, not a prediction of improvement. "
     "A regional sensitivity test may have two symptom crossings and three comparable samples; symptom_observed=false is a measured pass without that threshold crossing, not a third symptom. "
+    "A planned_balance question is a deliberate one-step sensitivity experiment on a measured, repeatable phase, not a detected fault. "
+    "The exact subsegment and adjacent supporting measurements are fixed; do not assert a symptom or an improvement. "
     "A measured_traffic wear question permits an exploratory reversible tyre pressure step only. "
     "Actual wear and stable pace justify a sensitivity test, not a claim of a defect or an improvement. "
     "Prefer a probe if repeated independent evidence and a legal direction exist and the control "
@@ -384,6 +386,21 @@ def _validate_questions(questions):
             and all(e.get("traffic")=="measured_traffic" and
                     type(e.get("near_fraction")) in (float,int) and 0<=e["near_fraction"]<=1 for e in evidence)
             and any(e["near_fraction"]>0 for e in evidence))
+        if str(h.get("signal","")).startswith("planned_balance_") and h.get("scope")!="planned_balance":
+            raise ValueError("Missing planned experiment scope")
+        if h.get("scope")=="planned_balance":
+            from setup_diagnostics import PLANNED_BALANCE, RULES
+            p=h["parameter"]; support=h.get("fine_support",())
+            if (p not in PLANNED_BALANCE or h["status"]!="experimental"
+                    or h.get("signal")!="planned_balance_"+p
+                    or h["primary_metric"]!=RULES[p].metric or h["guard_metric"]!=RULES[p].guard
+                    or h.get("qualified_direction") is not None
+                    or not isinstance(support,(tuple,list)) or not 2<=len(support)<=12
+                    or any(type(i) is not int or not 0<i<3000 for i in support)
+                    or any(b!=a+1 for a,b in zip(support,support[1:]))
+                    or any(e.get("fine_index")!=support[0] or e.get("traffic")!="clear"
+                           or "symptom_observed" in e for e in evidence)):
+                raise ValueError("Unqualified planned balance opportunity")
         recurrence=tuple(e.get("symptom_observed") for e in evidence)
         measured_recurrence=any(v is not None for v in recurrence)
         if (measured_recurrence and (h["status"]!="experimental" or
@@ -524,6 +541,8 @@ def practice_question_context(review):
                            distance_m=_rounded(o.distance_m),traffic="clear")
                 if h.symptom_laps:
                     row["symptom_observed"]=lap.lap in h.symptom_laps
+                if h.fine_support:
+                    row["fine_index"]=o.fine_index
                 measured=dict(o.metrics)
                 for k in ("speed_kph","steer_before","steer_after","lateral_g_before","lateral_g_after"):
                     if k in measured and _rounded(measured[k]) is not None:
@@ -539,6 +558,8 @@ def practice_question_context(review):
                phase=h.phase,sector=h.sector)
         if exploratory:
             e["scope"]="exploratory_wear_traffic"
+        if h.fine_support:
+            e.update(scope="planned_balance",fine_support=h.fine_support)
         if h.region_m:
             loc=locate_laps(review.context,first.conditions.track_length_m,h.region_m,
                             h.phase,h.sector,review.baseline)

@@ -56,6 +56,28 @@ class TrafficTests(unittest.TestCase):
         slots=decode_lap_slots(packet({21:own,2:(-3500.,2,0,1,2)}))
         self.assertEqual(classify(slots,21,5000,2),"unknown")
 
+    def test_local_following_car_does_not_inherit_unrelated_far_outlap(self):
+        from setup_traffic import local_proximity
+        # Own and follower travel steadily. The third car is on an outlap
+        # on another part of the track, with a valid signed lap distance.
+        own=(1000.,1,0,1,2)
+        following=(820.,2,0,1,2)
+        old=decode_lap_slots(packet({21:(990.,1,0,1,2),2:(810.,2,0,1,2),
+                                      4:(-2510.,3,0,3,2)}))
+        slots=decode_lap_slots(packet({21:own,2:following,4:(-2500.,3,0,3,2)}))
+        self.assertEqual(classify(slots,21,5000,3),"near")
+        self.assertEqual(local_proximity(slots,21,5000,3,10.1,(10.,old),strict="near"),"clear")
+        # Close, ahead, pit, newly nearby, unknown history or incomplete
+        # roster cannot become a clear local observation.
+        for other in ((-3900.,3,0,3,2),(1130.,3,0,1,2),
+                      (850.,3,1,2,2),(float("nan"),3,0,3,2)):
+            changed=decode_lap_slots(packet({21:own,2:following,4:other}))
+            self.assertEqual(local_proximity(changed,21,5000,3,10.1,(10.,old),strict="near"),"near")
+        self.assertEqual(local_proximity(slots,21,5000,4,10.1,(10.,old),strict="near"),"near")
+        self.assertEqual(local_proximity(slots,21,5000,3,11.,(10.,old),strict="near"),"near")
+        lost=decode_lap_slots(packet({21:own,2:(900.,2,0,1,2),4:(-2500.,3,0,3,2)}))
+        self.assertEqual(local_proximity(lost,21,5000,3,10.1,(10.,old),strict="near"),"near")
+
     def test_roster_count_is_bound_to_packet(self):
         p=bytearray(1470)
         p[:2]=b"\xea\x07"

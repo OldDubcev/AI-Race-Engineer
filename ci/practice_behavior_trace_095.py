@@ -59,7 +59,7 @@ def lap_record(lap):
 def hypothesis_record(h):
     return {"parameter": h.parameter, "status": h.status, "signal": h.signal,
             "metric": h.primary_metric, "region_m": list(h.region_m),
-            "symptom_laps": list(h.symptom_laps),
+            "symptom_laps": list(h.symptom_laps), "fine_support": list(h.fine_support),
             "rationale": h.rationale}
 
 

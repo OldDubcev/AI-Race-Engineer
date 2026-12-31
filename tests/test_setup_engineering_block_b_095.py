@@ -124,6 +124,40 @@ class EngineeringBlockBTests(unittest.TestCase):
     def setUpClass(cls):
         cls.baseline,cls.core=collect()
 
+    def test_fine_subsegment_requires_actual_same_gear_phase_and_matching_anchors(self):
+        from setup_diagnostics import fine_points, comparable_inputs
+        lap=self.baseline[-1]
+        samples={s.bin_index:s for s in lap.samples}
+        a,b=samples[3],samples[4]
+        # Explicit synthetic subsegment: same measured gear, asphalt and
+        # steering response inside bin 4; independent source sequences.
+        def adjust(sample,distance,gear):
+            blocks=tuple(replace(block,values=tuple(
+                (k,distance if k=="world_x" else gear if k=="gear" else v)
+                for k,v in block.values)) for block in sample.sensor_blocks)
+            return replace(sample,bin_index=4,distance_m=distance,steer=.2,throttle=.25,
+                           brake=.05,speed_kph=140.,sensor_blocks=blocks)
+        lo,hi=adjust(a,200.,4),adjust(b,210.,4)
+        measured=replace(lap,fine_samples=(lo,hi))
+        phase={4:"cornering"}
+        row=region_observation(measured,"front_anti_roll_bar",4,phases=phase,fine_index=21)
+        self.assertIsNotNone(row)
+        self.assertEqual(row.fine_index,21)
+        self.assertEqual(row.bin_index,4)
+        coarse=region_observation(lap,"front_anti_roll_bar",4)
+        self.assertFalse(comparable_inputs(row,coarse))  # no mixed resolutions
+        self.assertTrue(comparable_inputs(row,replace(row,lap=lap.lap+1)))
+        self.assertFalse(comparable_inputs(row,replace(row,fine_index=22)))
+        self.assertFalse(comparable_inputs(row,replace(row,signature=(row.signature[0]+5,*row.signature[1:]))))
+        for changed in (replace(measured,fine_samples=(hi,)),
+                        replace(measured,fine_samples=(lo,adjust(b,210.,5))),
+                        replace(measured,fine_samples=(lo,replace(hi,brake=.4))),
+                        replace(measured,fine_samples=(lo,replace(hi,sequence=lap.end_sequence))),
+                        replace(measured,traffic_bins=tuple((i,"near") for i,_ in lap.traffic_bins))):
+            self.assertIsNone(region_observation(changed,"front_anti_roll_bar",4,phases=phase,fine_index=21))
+        self.assertEqual(fine_points(replace(measured,fine_samples=(hi,lo))),{})
+        self.assertIsNone(region_observation(measured,"front_anti_roll_bar",4,phases={4:"turn_entry"},fine_index=21))
+
     def test_actual_decoded_parameter_experiments_all_20(self):
         a=self.baseline[-3:]
         self.assertEqual(len(a),3)

@@ -463,7 +463,8 @@ def evaluate_practice_probe(p,variant):
     else:
         if not h.region_m or not _paired_conditions(a,b,regional=True):
             return None
-        effect=compare_parameter(a,b,h.parameter,h.region_m,regional_controls=h.status=="experimental")
+        effect=compare_parameter(a,b,h.parameter,h.region_m,regional_controls=h.status=="experimental",
+            fine_index=h.observations[0].fine_index if h.fine_support else None)
         if effect is None:
             return None
         status=effect.status
