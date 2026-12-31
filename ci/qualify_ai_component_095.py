@@ -233,7 +233,7 @@ def analyze_practice_matrix(backend):
     return rows
 
 
-def qualify_practice_closed_loop(backend):
+def qualify_practice_closed_loop(backend,parameter=None):
     """A real model chooses a trial which a SYNTHETIC driver then performs.
 
     No owner recording, no game writes, no physical sound. Unlike a schema
@@ -243,6 +243,10 @@ def qualify_practice_closed_loop(backend):
     """
     sys.path.insert(0,str(ROOT/"tests"))
     from test_setup_practice_block_b_095 import packets,OWNER
+    if parameter is not None:
+        from are_practice_wire_fixtures import control_packets
+        from functools import partial
+        packets=partial(control_packets,parameter)
     from live_protocol_090 import LiveAccumulator090
     from live_setup_advisor import LiveSetupCore,decision_for,practice_owner,safe_radio_window
     from production_live_090 import directed_practice
@@ -281,14 +285,29 @@ def qualify_practice_closed_loop(backend):
 
     feed()
     review=core.current_practice_review(core.last_at)
+    if parameter is not None:
+        # Isolate one objectively qualified question on each synthetic
+        # fixture. The production priority/competition remains independently
+        # tested by the original untargeted case. No fabricated hypotheses.
+        from setup_diagnostics import practice_hypotheses
+        baseline=tuple(core.collector.laps[-3:])
+        h=next((h for h in practice_hypotheses(baseline) if h.parameter==parameter),None)
+        if h is None:
+            raise ValueError("No independently generated question: "+parameter)
+        tracker=core.practice_cycle
+        tracker.cancel_review()
+        if not tracker._start_review(baseline,(h,),core.owner,core.context,core.last_at,"balance"):
+            raise ValueError("No admissible review: "+parameter)
+        review=core.current_practice_review(core.last_at)
     d=decision_for(core.state())
     if review is None or d is None or d.token!=review.token:
         raise ValueError("No current production review")
     start=time.monotonic()
     selected=validate_practice(backend.choose(d,timeout=DECISION_TIMEOUT),d.context["practice_hypotheses"])
     latency=round((time.monotonic()-start)*1000)
-    if selected.status!="sensitivity_trial" or selected.parameter not in ("front_left_pressure","front_camber"):
-        raise ValueError("No admissible experiment selected on clean fixture")
+    allowed=("front_left_pressure","front_camber") if parameter is None else (parameter,)
+    if selected.status not in ("sensitivity_trial","directional_trial") or selected.parameter not in allowed:
+        raise ValueError("No admissible experiment selected on clean fixture: "+str(parameter))
     if not core.practice_cycle.resolve_review(review,selected,core.last_at):
         raise ValueError("Model result not committed")
     core.sync_practice_memory()
@@ -300,27 +319,53 @@ def qualify_practice_closed_loop(backend):
     if (f"было {probe.before:g}" not in parked.text or f"попробуй {probe.after:g}" not in parked.text
             or "На первом зачётном круге" not in parked.text):
         raise ValueError("No exact garage instruction with resource preparation")
-    edit={"pressure":probe.after} if selected.parameter=="front_left_pressure" else {"front_camber":probe.after}
+    edit=({"value":probe.after} if parameter is not None else
+          {"pressure":probe.after} if selected.parameter=="front_left_pressure" else {"front_camber":probe.after})
     feed(offset=46.,garage=True,**edit)
     if promotions or not acc.snapshot(core.last_at).setup_pending:
         raise ValueError("Garage-only edit was not provisional")
-    feed(offset=47.5,lap_offset=5,wear_rate=.065,laps=4,**edit)
+    feed(offset=47.5,lap_offset=5,laps=4,**({"variant":True} if parameter else {"wear_rate":.065}),**edit)
     plan=core.practice_cycle.plan
+    from setup_telemetry import FIELDS
+    expected=("keep_for_check" if parameter is None or parameter in FIELDS[16:]
+              or parameter.endswith("_camber") or parameter=="front_suspension"
+              else "revert_for_check" if parameter=="rear_suspension" else "inconclusive")
     if (len(promotions)!=1 or plan.stage!="result" or not plan.confirmed
-            or plan.outcome!="keep_for_check" or plan.variant_id==plan.baseline[0].setup_id):
-        raise ValueError("Selected experiment did not reach measured synthetic result")
+            or plan.outcome!=expected or plan.variant_id==plan.baseline[0].setup_id):
+        raise ValueError(f"Selected experiment did not reach measured synthetic result: {parameter}, promotions={len(promotions)}, stage={plan.stage}, outcome={plan.outcome}, expected={expected}, detail={plan.result}")
     report=advise()
-    if report.kind!="result" or "Износ передней левой шины" not in report.text:
-        raise ValueError("No measured result in conversation")
+    from setup_knowledge import CONTROLS
+    if report.kind!="result" or CONTROLS[selected.parameter].title.lower() not in report.text.lower():
+        raise ValueError("No measured result in conversation: "+str(parameter))
     if len([e for e in radio.entries if e.code=="SETUP_CHECK"])!=3:
         raise ValueError("Unexpected number of closed-loop messages")
     if not any(e.status=="result" and e.parameter==selected.parameter and e.confirmed_after==probe.after
                and e.outcome==plan.outcome for e in core.memory.experiments):
         raise ValueError("Missing confirmed measured result in weekend memory")
+    stages=["box","garage","confirmed","result","weekend_memory"]
+    if plan.outcome in ("inconclusive","revert_for_check"):
+        if plan.rollback_status!="requested":
+            raise ValueError("Missing rollback request")
+        start=core.last_at+1.5
+        for i in range(10):feed(offset=start+i*1.5,garage=True,garage_lap=11,**edit)
+        rollback=advise(True)
+        if ":rollback_garage:" not in rollback.code or f"{probe.before:g}" not in rollback.text:
+            raise ValueError("Missing exact original-value instruction")
+        feed(offset=start+15.,garage=True,garage_lap=11,value=probe.before)
+        if len(promotions)!=1 or core.practice_cycle.plan.rollback_status!="requested":
+            raise ValueError("Garage-only restoration falsely confirmed")
+        feed(offset=start+16.5,lap_offset=10,laps=1,value=probe.before)
+        if len(promotions)!=2 or core.practice_cycle.plan.rollback_status!="restored":
+            raise ValueError("Restoration not confirmed by flying promotion")
+        confirmed=advise()
+        if ":rollback_restored" not in confirmed.code or not any(e.status=="result" and
+                e.parameter==selected.parameter and e.rollback_status=="restored" for e in core.memory.experiments):
+            raise ValueError("Restoration missing from radio or memory")
+        stages+=["rollback_garage","rollback_confirmed","rollback_memory"]
     row=dict(case="synthetic_driver_executes_model_step",parameter=selected.parameter,
         direction=selected.direction,before=probe.before,after=probe.after,
         result=plan.outcome,latency_ms=latency,actual_model=isinstance(backend,ManagedBackend),
-        physical_driver=False,physical_audio=False,stages=["box","garage","confirmed","result","weekend_memory"])
+        physical_driver=False,physical_audio=False,stages=stages)
     print("ARE_PRACTICE_CLOSED_LOOP_PASS "+json.dumps(row,ensure_ascii=True),flush=True)
     return row
 
@@ -378,6 +423,13 @@ def main():
             print("ARE_ENGINEERING_ASSESSMENT_PASS",flush=True)
             analyze_practice_matrix(backend)
             qualify_practice_closed_loop(backend)
+            from setup_telemetry import FIELDS
+            matrix=[qualify_practice_closed_loop(backend,parameter) for parameter in FIELDS]
+            if {row["parameter"] for row in matrix}!=set(FIELDS):
+                raise RuntimeError("Incomplete 20-control closed-loop qualification")
+            print("ARE_PRACTICE_CLOSED_LOOP_MATRIX_PASS "+json.dumps(dict(cases=len(matrix),
+                actual_model=all(row["actual_model"] for row in matrix),physical_driver=False,
+                physical_audio=False),ensure_ascii=True),flush=True)
             print("ARE_MANAGED_AI_COMPONENT_PASS",flush=True)
         except BaseException:
             output.flush()

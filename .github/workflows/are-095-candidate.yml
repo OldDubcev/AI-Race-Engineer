@@ -6,6 +6,8 @@ on:
       - 'app/**'
       - 'ci/preflight_candidate_095.py'
       - 'tests/test_setup*095.py'
+      - 'tests/are_practice_wire_fixtures.py'
+      - 'ci/qualify_ai_component_095.py'
       - '.github/workflows/are-095-candidate.yml'
       - 'ci/scan_delivery.py'
       - 'ci/scan_defender.ps1'

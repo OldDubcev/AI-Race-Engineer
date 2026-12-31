@@ -12,6 +12,7 @@ on:
       - 'app/setup_diagnostics.py'
       - 'app/setup_run_evidence.py'
       - 'app/production_live_090.py'
+      - 'tests/are_practice_wire_fixtures.py'
       - 'tests/test_setup_practice_block_a_095.py'
       - 'tests/test_setup_practice_block_b_095.py'
       - 'tests/test_setup_engineering_block_b_095.py'

@@ -38,6 +38,29 @@ def model_response(content):
 
 
 class PracticeBlockC(unittest.TestCase):
+    def test_all_twenty_wire_cycles_with_validated_test_double(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from ci.qualify_ai_component_095 import qualify_practice_closed_loop
+        from setup_telemetry import FIELDS
+        class Selected:
+            def choose(self,d,**kwargs):
+                q=d.context["practice_hypotheses"]
+                return parse_practice(answer(q[0]["id"],direction=q[0]["directions"][0]),q)
+        results=[]
+        for parameter in FIELDS:
+            with self.subTest(parameter=parameter),redirect_stdout(StringIO()):
+                r=qualify_practice_closed_loop(Selected(),parameter)
+                self.assertFalse(r["actual_model"])
+                self.assertFalse(r["physical_driver"])
+                self.assertFalse(r["physical_audio"])
+                self.assertEqual(r["parameter"],parameter)
+                self.assertIn("weekend_memory",r["stages"])
+                if r["result"] in ("inconclusive","revert_for_check"):
+                    self.assertIn("rollback_memory",r["stages"])
+                results.append(r)
+        self.assertEqual({r["parameter"] for r in results},set(FIELDS))
+
     def test_ai_qualification_harness_executes_actual_selected_step_with_test_double(self):
         from contextlib import redirect_stdout
         from io import StringIO
