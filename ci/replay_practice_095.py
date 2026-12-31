@@ -42,14 +42,18 @@ from practice_behavior_trace_095 import BehaviorTrace, lap_record, hypothesis_re
 PROFILE = "offline-practice-qa"
 TICK = .25
 MAX_CAPTURE_SECONDS = 24 * 3600
+DEFAULT_SIMULATED_LATENCY_S = 3.078
 
 
 class DecisionProbe:
     """Clock-driven, structured model output; no actual inference."""
     activity = "Simulated local AI assessment"
 
-    def __init__(self, mode, clock):
+    def __init__(self, mode, clock, simulated_latency_s=DEFAULT_SIMULATED_LATENCY_S):
+        if not math.isfinite(simulated_latency_s) or not 0 <= simulated_latency_s < WAIT_SECONDS:
+            raise ValueError("Simulated latency must be finite, nonnegative and below the protection deadline")
         self.mode, self.clock = mode, clock
+        self.simulated_latency_s = simulated_latency_s
         self.decision=None
         self.offered_at=0.
         self.practice_offered=0
@@ -73,7 +77,7 @@ class DecisionProbe:
         if self.decision is None or self.decision.token!=token:
             return Selection()
         age = self.clock.monotonic() - self.offered_at
-        latency = 3.078 if self.mode == "ready" else float("inf")
+        latency = self.simulated_latency_s if self.mode == "ready" else float("inf")
         if age < min(latency, WAIT_SECONDS):
             return Selection(pending=True)
         if latency < WAIT_SECONDS:
@@ -193,12 +197,12 @@ class SynchronousSetup:
     """Same core as LIVE, without concurrent worker scheduling."""
     latest = LiveSetupWorker.latest
 
-    def __init__(self, mode, clock, trace=None, backend=None, core=None):
+    def __init__(self, mode, clock, trace=None, backend=None, core=None, simulated_latency_s=DEFAULT_SIMULATED_LATENCY_S):
         self.core = core if core is not None else LiveSetupCore()
         self._weekend_snapshot = snapshot_memory(self.core)
         self.trace = trace
         self.ai = (None if mode == "off" else MeasuredDecisionProbe(clock, backend)
-                   if mode == "installed" else DecisionProbe(mode, clock))
+                   if mode == "installed" else DecisionProbe(mode, clock, simulated_latency_s))
         self._lock = Lock()
         self._latest = self._owner = None
         self._timeline = None
@@ -409,9 +413,13 @@ class VoiceProbe:
         self._setup_validators.clear()
 
 
-def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress=None, core=None):
+def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress=None, core=None,
+           simulated_latency_s=None):
     if ai_mode not in ("off", "ready", "timeout", "installed"):
         raise ValueError("Unsupported AI mode")
+    if simulated_latency_s is not None and ai_mode != "ready":
+        raise ValueError("Explicit simulated latency is only valid in ready mode")
+    latency = DEFAULT_SIMULATED_LATENCY_S if simulated_latency_s is None else simulated_latency_s
     real_backend = ai_mode == "installed" and backend is None
     if real_backend:
         backend = OllamaBackend(port=ollama_port, warmup_timeout=120.)
@@ -419,7 +427,8 @@ def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress
     clock.monotonic = lambda: clock.now
     acc = LiveAccumulator090()
     trace = BehaviorTrace()
-    worker = SynchronousSetup(ai_mode, clock, trace=trace, backend=backend, core=core)
+    worker = SynchronousSetup(ai_mode, clock, trace=trace, backend=backend, core=core,
+                              simulated_latency_s=latency)
     capture = RadioCapture(PROFILE)
     voice = VoiceProbe(clock)
     identity = SimpleNamespace(profile_id=PROFILE)
@@ -528,6 +537,7 @@ def replay(path, *, ai_mode="timeout", ollama_port=11434, backend=None, progress
         "simulated_playback_confirmed": sum(v=="played" for v in voice.delivery.values()),
         "simulated_delivery_states": dict(Counter(voice.delivery.values())),
         "inference_mode": ai_mode,
+        "simulated_latency_s": latency if ai_mode == "ready" else None,
         "simulated_ai_mode": ai_mode if ai_mode != "installed" else ("injected_test_backend" if not real_backend else None),
         "pinned_local_backend": real_backend,
         "actual_model_inference_attempted": real_backend and any(
@@ -555,6 +565,8 @@ if __name__ == "__main__":
     parser.add_argument("recording", help="Explicit local closed practice SQLite")
     parser.add_argument("--ai", choices=("off", "ready", "timeout", "installed"), default="timeout",
                         help="Simulated off/ready/timeout, or actual pinned model on loopback (installed)")
+    parser.add_argument("--simulated-latency-s", type=float, default=None,
+                        help="Explicit structured test-response delay; ready mode only, not real inference")
     parser.add_argument("--ollama-port", type=int, default=11434,
                         help="Explicit local runtime port for --ai installed; no download")
     parser.add_argument("--next-practice", action="append", default=[],
@@ -562,11 +574,16 @@ if __name__ == "__main__":
     parser.add_argument("--progress", action="store_true", help="Packet progress to stderr")
     args = parser.parse_args()
     progress = (lambda n, t: print(f"{n} packets, capture {t:.1f}s", file=sys.stderr, flush=True)) if args.progress else None
+    if args.simulated_latency_s is not None and (args.ai != "ready" or not math.isfinite(args.simulated_latency_s)
+            or not 0 <= args.simulated_latency_s < WAIT_SECONDS):
+        parser.error("--simulated-latency-s requires ready mode and a finite delay below the protection deadline")
     if args.next_practice:
         core=LiveSetupCore()
-        results=[replay(path,ai_mode=args.ai,ollama_port=args.ollama_port,progress=progress,core=core)
+        results=[replay(path,ai_mode=args.ai,ollama_port=args.ollama_port,progress=progress,core=core,
+                        simulated_latency_s=args.simulated_latency_s)
                  for path in (args.recording,*args.next_practice)]
         out={"mode":"sequential_owned_sessions","sessions":results}
     else:
-        out=replay(args.recording,ai_mode=args.ai,ollama_port=args.ollama_port,progress=progress)
+        out=replay(args.recording,ai_mode=args.ai,ollama_port=args.ollama_port,progress=progress,
+                   simulated_latency_s=args.simulated_latency_s)
     print(json.dumps(out, ensure_ascii=False, indent=2, allow_nan=False))

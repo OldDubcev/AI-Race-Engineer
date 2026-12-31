@@ -52,7 +52,7 @@ class PracticeReplayTests(unittest.TestCase):
         from live_setup_advisor import LiveSetupCore
         with tempfile.TemporaryDirectory() as home:
             core=LiveSetupCore()
-            def run(stage,uid,link,other_weekend=False):
+            def run(stage,uid,link,other_weekend=False,garage=False):
                 path=Path(home)/f"practice-{stage}-{link}.sqlite"
                 with closing(sqlite3.connect(path)) as db, db:
                     db.execute("CREATE TABLE packets(t REAL, b BLOB)")
@@ -60,6 +60,16 @@ class PracticeReplayTests(unittest.TestCase):
                         b=bytearray(packet)
                         if b[6]==1 and other_weekend:
                             struct.pack_into("<I",b,674,99)
+                        if garage:
+                            if b[6]==1:
+                                struct.pack_into("<H",b,38,1080)
+                            if b[6]==2:
+                                b[62]=1
+                                b[73]=0
+                                b[63]=1
+                                struct.pack_into("<f",b,49,0.)
+                            if b[6]==6:
+                                struct.pack_into("<Hfff",b,29,0,0.,0.,0.)
                         db.execute("INSERT INTO packets VALUES (?, ?)",(t,zlib.compress(b)))
                 return replay(path,ai_mode="off",core=core)
             for stage in (1,2,3):
@@ -70,6 +80,20 @@ class PracticeReplayTests(unittest.TestCase):
             self.assertIn("FP1:",result["weekend_briefing"]["text"])
             self.assertIn("FP2:",result["weekend_briefing"]["text"])
             self.assertIn("FP3:",result["weekend_briefing"]["text"])
+            q=run(5,b"QUALIFY1",14,garage=True)
+            self.assertEqual(q["weekend_memory_laps_by_stage"],result["weekend_memory_laps_by_stage"])
+            self.assertEqual(q["weekend_briefing"]["status"],"evidence")
+            briefs=[m for m in q["messages"] if "qualifying_briefing" in m["evidence"]]
+            self.assertEqual(len(briefs),1,q["messages"])
+            self.assertEqual(briefs[0]["simulated_delivery"],"played")
+            self.assertFalse(q["physical_audio_tested"])
+            self.assertEqual(q["practice_transitions"],[])
+            flying=run(5,b"Q1FLYING",15)
+            self.assertEqual(flying["weekend_briefing"]["status"],"evidence")
+            self.assertFalse(any("qualifying_briefing" in m["evidence"] for m in flying["messages"]))
+            wrong=run(5,b"WRONGQ1!",16,other_weekend=True,garage=True)
+            self.assertIsNone(wrong["weekend_briefing"])
+            self.assertFalse(any("qualifying_briefing" in m["evidence"] for m in wrong["messages"]))
             new=run(3,b"abcdefgh",29,other_weekend=True)
             self.assertEqual(set(new["weekend_memory_laps_by_stage"]),{3})
             self.assertIn("practice_stages:1",new["weekend_briefing"]["evidence"])
@@ -166,6 +190,17 @@ class PracticeReplayTests(unittest.TestCase):
         clock.now+=2
         self.assertTrue(ready.resolve(decision.token).assisted)
         self.assertEqual(ready.practice_offered,1)
+        delayed=DecisionProbe("ready",clock,60.)
+        delayed.offer(decision)
+        clock.now+=59.9
+        delayed.offer(decision)
+        self.assertTrue(delayed.resolve(decision.token).pending)
+        clock.now+=.2
+        self.assertTrue(delayed.resolve(decision.token).assisted)
+        self.assertEqual(delayed.practice_offered,1)
+        for bad in (-1.,float("nan"),WAIT_SECONDS):
+            with self.assertRaises(ValueError):
+                DecisionProbe("ready",clock,bad)
         timeout=DecisionProbe("timeout",clock)
         timeout.offer(decision)
         clock.now+=WAIT_SECONDS
