@@ -115,6 +115,25 @@ class RaceEngineerD(unittest.TestCase):
         self.assertIsNone(stale.advice)
         self.assertFalse(stale.selected_trial)
 
+    def test_legacy_directional_edit_requires_repeatable_fuel_and_time(self):
+        state=self.reviewed; now=state.updated_at; a=state.selected_trial
+        snap=self.snapshot(); param=a.parameter
+        anchor=menu_anchor(snap,profile_id=OWNER[0],simulation=False,received_at=now,now=now)
+        scope=qualify_menu(snap,anchor=anchor,revision="synthetic",confirmed=True,
+                           rows={param:("0","100","1")},profile_id=OWNER[0],simulation=False,
+                           received_at=now,now=now)
+        numeric=directed_practice(state,snap,scope,OWNER[0],now).ai_advice
+        self.assertIn("На первом зачётном круге",numeric.text)
+        self.assertIn("учти топливо на выезд",numeric.text)
+        self.assertIn("Только один параметр",numeric.text)
+        for candidate,left in ((replace(a.candidate,repeatable_fuel_kg=None),2000),
+                               (a.candidate,60)):
+            bad=replace(a,candidate=candidate)
+            staged=replace(state,selected_trial=bad,ai_advice=numeric,trial_options=(bad,))
+            snap.data["weekend"]["time_left_s"]=left
+            result=directed_practice(staged,snap,scope,OWNER[0],now)
+            self.assertFalse(result.ai_advice and ":garage:"+param+":" in result.ai_advice.code)
+
     def test_inlap_preserves_exact_decision_until_garage(self):
         _,core=collect(direct="front_suspension")
         before=core.state()

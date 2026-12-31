@@ -17,7 +17,7 @@ from test_setup_live_advisor_095 import OWNER,stream
 from test_setup_recommendation_gate_095 import live
 
 
-def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,other=False,laps=3,front_camber=None,fuel_start=24.):
+def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,other=False,laps=3,front_camber=None,fuel_start=24.,wear_delay=0,garage_lap=5):
     for raw,t in stream(neutral=True,laps=laps):
         if garage and t>1.:
             break
@@ -32,11 +32,12 @@ def packets(*,offset=0.,lap_offset=0,pressure=23.5,wear_rate=.12,garage=False,ot
         if b[6]==7:
             struct.pack_into("<f",b,34,fuel_start-n*.05)
         if b[6]==10:
-            struct.pack_into("<4f",b,29,2+n*.06,2+n*.06,2+n*wear_rate,2+n*.06)
+            w=max(0,n-wear_delay)
+            struct.pack_into("<4f",b,29,2+w*.06,2+w*.06,2+w*wear_rate,2+w*.06)
         if b[6]==2:
             b[62]+=lap_offset
             if garage:
-                b[62]=5
+                b[62]=garage_lap
                 b[29+44]=0
                 struct.pack_into("<f",b,49,0.)
         if b[6]==6 and garage:
@@ -184,6 +185,85 @@ class PracticeBlockB(unittest.TestCase):
                 self.assertEqual(p.outcome,expected,p.result)
                 if expected=="inconclusive":
                     self.assertIn("восстанови исходное значение",p.result)
+
+    def test_request_restore_requires_actual_flying_promotion(self):
+        from live_protocol_090 import LiveAccumulator090
+        from live_setup_advisor import practice_owner
+        acc=LiveAccumulator090();core=LiveSetupCore()
+        promotions=[]
+        def feed(**kwargs):
+            for raw,t in packets(**kwargs):
+                if acc.ingest(raw,t):
+                    if acc.last_confirmed_setup_change:
+                        promotions.append(t)
+                    core.ingest(raw,t,practice_owner(acc.snapshot(t),OWNER[0]),
+                                confirmed_setup_change=acc.last_confirmed_setup_change)
+        feed()
+        p=core.practice_cycle.plan
+        for i in range(10):
+            feed(offset=31.+i*1.5,garage=True)
+        feed(offset=46.,garage=True,pressure=23.6)
+        # A synthetic inconclusive trial: same wear progression as baseline.
+        feed(offset=47.5,lap_offset=5,pressure=23.6,laps=4,wear_delay=20,fuel_start=25.)
+        p=core.practice_cycle.plan
+        self.assertEqual(p.stage,"result",p.result)
+        self.assertEqual(p.rollback_status,"requested",p.result)
+        self.assertEqual(len(promotions),1)
+        start=core.last_at+1.5
+        for i in range(10):
+            feed(offset=start+i*1.5,garage=True,pressure=23.6,garage_lap=11)
+        msg=directed_practice(core.state(),acc.snapshot(core.last_at),None,OWNER[0],core.last_at).ai_advice
+        self.assertIn("23.5",msg.text)
+        self.assertIn(":rollback_garage:",msg.code)
+        feed(offset=start+15.,garage=True,pressure=23.5,garage_lap=11)
+        self.assertEqual(len(promotions),1)
+        self.assertEqual(core.practice_cycle.plan.rollback_status,"requested")
+        feed(offset=start+16.5,lap_offset=10,pressure=23.5,laps=1)
+        self.assertEqual(len(promotions),2)
+        self.assertEqual(core.practice_cycle.plan.rollback_status,"restored")
+        self.assertEqual(core.practice_cycle.results[-1].rollback_status,"restored")
+        self.assertTrue(any(e.rollback_status=="restored" for e in core.memory.experiments))
+
+    def test_rollback_timeout_and_other_configuration_are_not_restoration(self):
+        from live_setup_evaluation import PracticeCycleTracker,PRACTICE_BOX_SECONDS
+        core=self.started()
+        drive(core,offset=31.,garage=True,pressure=23.6)
+        drive(core,offset=32.5,lap_offset=5,pressure=23.6,wear_rate=.12)
+        p=core.practice_cycle.plan
+        self.assertEqual(p.rollback_status,"requested")
+        tracker=core.practice_cycle
+        # An authoritative but different full configuration never confirms restoration.
+        old=p.baseline[0]
+        self.assertTrue(tracker.confirmed_setup_change(p.stage_at+1,99999,"other",old.conditions.setup_values,
+                                                       old.conditions.auxiliary_setup))
+        self.assertEqual(tracker.plan.rollback_status,"superseded")
+        tracker.plan=p
+        self.assertFalse(tracker.confirmed_setup_change(p.stage_at+PRACTICE_BOX_SECONDS+1,99999,p.key[0],
+                        old.conditions.setup_values,old.conditions.auxiliary_setup))
+        self.assertEqual(tracker.plan.rollback_status,"not_confirmed")
+
+    def test_raw_directional_evidence_insufficient_fuel_is_not_edit(self):
+        from live_setup_evaluation import PracticeCycleTracker
+        from setup_recommendation_gate import legacy_trial_ready
+        from test_setup_engineering_block_b_095 import collect
+        core=LiveSetupCore()
+        def sink(raw,t):
+            b=bytearray(raw)
+            if b[6]==1: b[2]=25
+            if b[6]==7: struct.pack_into("<f",b,34,5.-round(t*2)*.05)
+            core.ingest(bytes(b),t,OWNER)
+        collect(direct="front_suspension",packet_sink=sink)
+        laps=tuple(core.collector.laps[-3:]);questions=practice_hypotheses(laps)
+        self.assertTrue(any(h.status=="directional" for h in questions),questions)
+        self.assertFalse(core.trial_options)
+        for defer in (True,False):
+            tracker=PracticeCycleTracker()
+            tracker.completed_lap(laps,questions,OWNER,core.context,core.last_at,
+                                  defer=defer,legacy_available=False)
+            if defer:
+                self.assertTrue(tracker.resolve_review(tracker.pending,None,core.last_at,fallback=True))
+            self.assertEqual(tracker.plan.stage,"baseline")
+            self.assertIsNone(tracker.plan.probe)
 
     def test_all_twenty_adjacent_menu_steps_at_both_bounds(self):
         # Isolate the menu/gate, not the physical symptom detector. The

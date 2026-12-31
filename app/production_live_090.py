@@ -23,7 +23,7 @@ from setup_telemetry import configuration_id
 from weekend_intelligence import selected_invitation, box_invitation
 from setup_recommendation_gate import (menu_anchor, qualify_menu, qualified_rows,
                                        remember_menu, prepare_catalog, prepare_reference, trial_radio_payload,
-                                       reference_target_possible, MenuScope, revalidate_practice_probe, probe_values_match)
+                                       reference_target_possible, MenuScope, revalidate_practice_probe, probe_values_match, legacy_trial_ready)
 
 
 def _managed_ai_worker():
@@ -46,6 +46,8 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
     """Read-only, revalidated on every display and pre-play guard read.
     No numeric recommendation from stale, replay, simulated or AI-made evidence.
     """
+    if state.ai_advice is not None and ":garage:" in state.ai_advice.code:
+        state=replace(state,ai_advice=None)
     if (state.analysis_disposition in ("pending","inspect","insufficient")
             or state.advice is not None and state.advice.kind=="result"
             or state.effect is not None and state.effect.status=="collecting"):
@@ -56,12 +58,13 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
     choices=(state.selected_trial,) if state.analysis_disposition=="directional_trial" else (
         *state.trial_options,state.advice,state.ai_advice)
     for a in choices:
-        if (a is None or a.kind!="test" or a.owner!=state.owner or a.setup_id!=state.setup_id
+        if (a is None or a.kind!="test" or ":garage:" in a.code or a.owner!=state.owner or a.setup_id!=state.setup_id
                 or not 0<=now-a.created_at<=PLAN_SECONDS or state.lap is None
                 or state.lap>a.lap+PLAN_LAPS+1):
             continue
         c=a.candidate
-        if c is None or c.live_owner!=state.owner:
+        if c is None or c.live_owner!=state.owner or not legacy_trial_ready(c,
+                (getattr(snapshot,"data",{}) or {}).get("weekend",{}),garage=True):
             continue
         gate=dict(profile_id=profile,received_at=received_at,now=now,simulation=False,
                   source_verified=lambda candidate: a.candidate is candidate)
@@ -70,7 +73,7 @@ def qualified_live_advice(state,snapshot,scope,profile,now,*,received_at=None):
            if manual is not None else prepare_reference(c,snapshot,**gate))
         if p is None:
             continue
-        payload=trial_radio_payload(p,location=a.location)
+        payload=trial_radio_payload(p,location=a.location,preparation=True)
         if payload is None:
             continue
         # Keep the original factual report. The existing radio delivery guard
@@ -207,6 +210,18 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     if p.stage=="result":
         text=(where if location and h.primary_metric!="wear_delta_pp_per_lap" else "")+p.result
         kind="result"
+        if p.rollback_status=="requested" and garage and state.setup_id==p.variant_id:
+            phase="rollback_garage"
+            unit=(" процентов" if h.parameter in ("on_throttle_diff","off_throttle_diff","brake_pressure","front_brake_bias")
+                  else " градуса" if h.parameter.endswith(("_toe","_camber"))
+                  else " PSI" if h.parameter.endswith("_pressure") else "")
+            text=(f"Проверка завершена. Если настройка доступна, верни исходное значение: {title} — "
+                  f"{p.probe.before:g}{unit}. Остальное не меняй. Подтвержу сетап на трассе.")
+        elif p.rollback_status in ("restored","superseded","not_confirmed"):
+            phase="rollback_"+p.rollback_status
+            text={"restored":"Исходный сетап снова подтверждён на трассе. Результат пробы сохранён.",
+                  "superseded":"Обнаружен другой сетап; возврат исходного значения не подтверждён.",
+                  "not_confirmed":"Возврат исходного сетапа не подтверждён. Результат пробы сохранён."}[p.rollback_status]
     elif p.stage=="baseline":
         if state.setup_id!=old.setup_id or not (garage or on_track):
             return replace(state,advice=None,ai_advice=None)
@@ -320,6 +335,8 @@ def _practice_cycle_advice(state,snapshot,scope,profile,now,received_at):
     code=f"practice_cycle:{p.tag}:{phase}"
     if phase=="garage":
         code+=f":garage:{h.parameter}:{p.probe.after:g}"
+    elif phase=="rollback_garage":
+        code+=f":garage:{h.parameter}:{p.probe.before:g}"
     if len(text)>400:
         # Keep the actual task even when localization/alternative is verbose.
         if alternative and alternative in text:
@@ -363,6 +380,7 @@ def _directed_setup_practice(state,snapshot,scope,profile,now,*,received_at=None
     view=from_live_weekend(snapshot,profile_id=profile)
     if (view is None or (view.profile_id,view.session_uid,view.player_index,view.generation)!=state.owner
             or ctx.get("network_game")!=0 or ctx.get("parc_ferme_rules") not in (0,1)
+            or not legacy_trial_ready(a.candidate,ctx)
             or ctx.get("weather")!=a.candidate.weather or ctx.get("session_link")!=a.candidate.session_link
             or view.setup is None or configuration_id(view.setup)!=a.setup_id
             or (ctx.get("steering_assist"),ctx.get("braking_assist"))!=a.candidate.assists

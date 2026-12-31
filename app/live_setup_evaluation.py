@@ -380,6 +380,8 @@ class PracticeCycle:
     confirmed: bool=False
     historical_review: bool=False
     garage_at: float | None=None
+    rollback_status: str=""
+    rollback_sequence: int | None=None
 
     @property
     def key(self):
@@ -509,6 +511,8 @@ class PracticeCycleResult:
     review_evidence: tuple = ()
     review_alternative: str = ""
     confirmed: bool = False
+    rollback_status: str = ""
+    rollback_sequence: int | None = None
 
 
 @dataclass(frozen=True)
@@ -660,16 +664,35 @@ class PracticeCycleTracker:
         # repeated box calls on the same unchanged symptom.
         if p.variant_id:
             self.attempted.add((p.variant_id,p.hypothesis.parameter,p.hypothesis.signal))
-        self.plan=replace(p,stage="result",stage_at=now,result=text,outcome=outcome,
+        rollback=("requested" if p.confirmed and p.probe is not None and p.variant_id is not None
+                  and ("восстанови" in text or "верни исходное" in text) else "")
+        self.plan=replace(p,stage="result",stage_at=now,result=text,outcome=outcome,rollback_status=rollback,
                           source_ranges=tuple(dict.fromkeys(p.source_ranges+tuple(refs))))
         self.results=self.results[-15:]+(PracticeCycleResult(p.owner,p.key[0],p.variant_id,
             p.hypothesis.parameter,p.hypothesis.signal,p.probe.before if p.probe else None,
-            p.probe.after if p.probe else None,outcome,text,self.plan.source_ranges,p.review_evidence,p.review_alternative,p.confirmed),)
+            p.probe.after if p.probe else None,outcome,text,self.plan.source_ranges,p.review_evidence,p.review_alternative,p.confirmed,rollback),)
         self._garage_first=None
 
-    def retain_results(self,older,retained=None):
+    def _resolve_rollback(self,now,status,sequence=None):
+        p=self.plan
+        if p is None or p.rollback_status!="requested":
+            return
+        self.plan=replace(p,rollback_status=status,rollback_sequence=sequence,stage_at=now)
+        if self.results:
+            last=self.results[-1]
+            if (last.owner,last.setup_id,last.parameter)==(p.owner,p.key[0],p.hypothesis.parameter):
+                self.results=self.results[:-1]+(replace(last,rollback_status=status,rollback_sequence=sequence),)
+
+    def retain_results(self,older,retained=None,retained_setup=None):
         self.results=tuple(r for r in older.results if retained is None or
             all(end in retained for _,_,end in r.source_ranges))[-16:]
+        if retained is not None:
+            # A rollback promotion is not itself a completed lap. Only a
+            # retained setup mark can prove that it survived the Flashback.
+            self.results=tuple(replace(r,rollback_status="not_confirmed",rollback_sequence=None)
+                if r.rollback_status in ("requested","superseded","restored")
+                and (r.rollback_sequence is None or r.rollback_sequence not in (retained_setup or ()))
+                else r for r in self.results)
         self.attempted={(r.setup_id,r.parameter,r.signal) for r in self.results}
         self.attempted.update((r.variant_id,r.parameter,r.signal) for r in self.results if r.variant_id)
         self.baseline_attempted={(r.setup_id,r.signal) for r in self.results if r.before is None}
@@ -714,12 +737,25 @@ class PracticeCycleTracker:
         setups from the garage. Use promotion as a conservative cutoff."""
         from setup_recommendation_gate import probe_values_match
         p=self.plan
+        if p is not None and p.stage=="result" and p.rollback_status=="requested":
+            if not 0<=now-p.stage_at<=PRACTICE_BOX_SECONDS:
+                self._resolve_rollback(now,"not_confirmed")
+                return False
+            if (setup_id==p.key[0] and aux==p.baseline[0].conditions.auxiliary_setup
+                    and values==p.baseline[0].conditions.setup_values):
+                self._resolve_rollback(now,"restored",sequence)
+                return True
+            if (setup_id!=p.variant_id or aux!=p.baseline[0].conditions.auxiliary_setup):
+                self._resolve_rollback(now,"superseded",sequence)
+                return True
+            return False
         if (p is not None and p.stage=="box" and p.probe is not None
                 and setup_id is not None and setup_id!=p.key[0]
                 and aux==p.probe.candidate.auxiliary_setup
                 and probe_values_match(p.probe,p.baseline[0].conditions.setup_values,values)):
             self.plan=replace(p,garage_sequence=sequence,variant_id=setup_id,
                               stage="trial",stage_at=now,completed=0,confirmed=True)
+        return False
 
     def expire(self,now):
         if self.pending is not None and now-self.pending.created_at>PRACTICE_REVIEW_SECONDS:
@@ -728,6 +764,10 @@ class PracticeCycleTracker:
         if p is None:
             return
         if p.stage=="result":
+            if p.rollback_status=="requested":
+                if now-p.stage_at>PRACTICE_BOX_SECONDS:
+                    self._resolve_rollback(now,"not_confirmed")
+                return
             if now-p.stage_at>150:
                 self.plan=None
             return
@@ -743,7 +783,7 @@ class PracticeCycleTracker:
                  "Проверка не завершена вовремя: пробное изменение не подтверждено. Эффект не установлен."))
 
     def completed_lap(self,laps,questions,owner,context,now,*,allow_open=True,defer=False,focus="combined",
-                      programme=None,history=None,history_priority=None,allow_probe=True):
+                      programme=None,history=None,history_priority=None,allow_probe=True,legacy_available=True):
         from setup_recommendation_gate import build_practice_probe,probe_values_match
         from setup_diagnostics import diagnostic_baseline
         self.expire(now)
@@ -870,7 +910,7 @@ class PracticeCycleTracker:
                 and (h.status!="needs_controlled_baseline" or (last.setup_id,h.signal) not in self.baseline_attempted))
             if self._start_review(window,eligible,owner,context,now,focus,programme,history):
                 return
-        if any(h.status=="directional" for h in questions):
+        if legacy_available and any(h.status=="directional" for h in questions):
             return
         for h in candidates:
             key=(last.setup_id,h.parameter,h.signal)
@@ -878,7 +918,7 @@ class PracticeCycleTracker:
                     and (key[0],h.signal) in self.baseline_attempted):
                 continue
             probe=build_practice_probe(window,h,owner,context) if h.status=="experimental" else None
-            if h.status=="experimental" and probe is None:
+            if h.status in ("experimental","directional") and probe is None:
                 from weekend_intelligence import comparable_trial_fuel
                 budget=comparable_trial_fuel(window)
                 # Without AI the same resource-confounded baseline task

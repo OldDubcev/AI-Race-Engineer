@@ -44,6 +44,8 @@ class Candidate:
     session_link: int | None = None
     target: float | None = None  # only an independently measured A/B value
     comparison: tuple = ()  # compact measured previous A/B, no extrapolation
+    repeatable_fuel_kg: float | None = None
+    trial_lap_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -101,9 +103,13 @@ def _candidate(laps,parameter,direction,rationale,tradeoff,codes,region,*,owner=
            max(l.conditions.temperature_range[3] for l in laps))
     if temps[1]-temps[0]>2 or temps[3]-temps[2]>2:
         return None
+    from weekend_intelligence import comparable_trial_fuel
+    budget=comparable_trial_fuel(laps) if owner else None
+    repeatable=bool(budget and budget.fuel_laps is not None and budget.fuel_laps>=3)
     result=Candidate(first.profile_id,first.recording_id,tuple(map(reference,laps)) if refs is None else refs,
                      first.setup_id,key,c.environment[2:],first.weather,temps,c.auxiliary_setup,
-                     parameter,direction,rationale,tradeoff,codes,region,owner,ctx[8],target,comparison)
+                     parameter,direction,rationale,tradeoff,codes,region,owner,ctx[8],target,comparison,
+                     first.fuel_start_kg if repeatable else None,budget.lap_seconds if repeatable else None)
     return result if directional_evidence(result) else None
 
 
@@ -352,7 +358,20 @@ def still_valid(proposal,snapshot,**kwargs):
     return checked==proposal
 
 
-def trial_radio_payload(proposal,*,location=None):
+def legacy_trial_ready(candidate,context=None,*,garage=False):
+    """The older directional route needs the same repeatable resources as
+    an owned PracticeCycle. Archive-only preparation remains independent."""
+    if not directional_evidence(candidate) or not candidate.live_owner:
+        return False
+    fuel,seconds=candidate.repeatable_fuel_kg,candidate.trial_lap_seconds
+    if (type(fuel) not in (int,float) or not math.isfinite(fuel) or fuel<=0
+            or type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds<=0):
+        return False
+    left=(context or {}).get("time_left_s")
+    return not (type(left) in (int,float) and left>0 and left<(4 if garage else 5)*seconds+30)
+
+
+def trial_radio_payload(proposal,*,location=None,preparation=False):
     """Short Russian test call; retain measured signal and raw-range references."""
     if (not isinstance(proposal,Proposal) or not directional_evidence(proposal.candidate)
             or not all(wire_value(proposal.candidate.parameter,v) for v in (proposal.before,proposal.after))
@@ -385,6 +404,18 @@ def trial_radio_payload(proposal,*,location=None):
     if len(text)>400:
         text=(f"{where} Если настройка доступна в гараже, проверь: {CONTROLS[c.parameter].title.lower()} — было {before}, попробуй {number}. "
               "Три сопоставимых круга; сравним основной показатель и темп.")
+    if preparation:
+        if not legacy_trial_ready(c):
+            return None
+        text=(f"{text} Только один параметр. Тот же состав и близкий возраст шин. "
+              f"На первом зачётном круге около {c.repeatable_fuel_kg:.1f} кг; учти топливо на выезд.")
+        if len(text)>400:
+            text=(f"{where} Если настройка доступна, {CONTROLS[c.parameter].title.lower()}: "
+                  f"было {before}, попробуй {number}. Только один параметр. "
+                  f"Тот же состав и близкий возраст шин. На первом зачётном круге около "
+                  f"{c.repeatable_fuel_kg:.1f} кг; учти топливо на выезд. Три зачётных круга.")
+        if len(text)>400:
+            return None
     evidence=("setup_hypothesis",c.parameter,proposal.source,
               "recording:"+c.recording_id,f"region:{c.region_m[0]}-{c.region_m[1]}m")+c.evidence_codes+tuple(
                  f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)

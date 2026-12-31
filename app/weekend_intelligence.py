@@ -183,6 +183,8 @@ class WeekendExperiment:
     detail: str
     alternative: str = ""
     origin: str = "live"
+    rollback_status: str = ""
+    rollback_sequence: int | None = None
 
     @property
     def identity(self):
@@ -322,7 +324,8 @@ class WeekendMemory:
             c.auxiliary_setup,h.parameter,h.signal,h.region_m,plan.stage,
             plan.probe.before if plan.probe else None,after,after if confirmed else None,
             plan.outcome,first.weather,first.compound,c.temperature_range,c.environment[2:],
-            tuple(end for _,_,end in plan.source_ranges),game,plan.result or h.rationale,plan.review_alternative)
+            tuple(end for _,_,end in plan.source_ranges),game,plan.result or h.rationale,plan.review_alternative,
+            rollback_status=plan.rollback_status,rollback_sequence=plan.rollback_sequence)
         prior=next((n for n in reversed(self.experiments) if n.identity==note.identity),None)
         if prior is None or replace(prior,game_seconds=game)!=note:
             self.experiments.append(note)
@@ -361,6 +364,7 @@ class WeekendMemory:
         recent=sorted(rows,key=lambda n:(same(n),n.stage,n.game_seconds))[-3:]
         tests=tuple(dict(stage=n.stage,parameter=n.parameter,signal=n.signal,region_m=n.region,
             status="finished" if n.status=="result" else "unfinished",outcome=n.outcome or "unresolved",
+            rollback_status=n.rollback_status,
             before=n.before,requested_after=n.requested_after,confirmed_after=n.confirmed_after,
             same_configuration=same(n),configuration_role=("variant" if same(n) and setup_id==n.variant_id
                 else "baseline" if same(n) else "different_or_unknown"),
@@ -478,7 +482,7 @@ def check_exit(check,laps):
 
 def selected_invitation(state):
     """AI selection/fallback must be a still-qualified exact trial."""
-    from setup_recommendation_gate import directional_evidence
+    from setup_recommendation_gate import legacy_trial_ready
     if (state.analysis_disposition in ("pending","inspect","insufficient")
             or state.effect and state.effect.status=="collecting"
             or state.advice is not None and state.advice.kind=="result"):
@@ -487,7 +491,7 @@ def selected_invitation(state):
         *state.trial_options,state.ai_advice,state.advice)
     for a in choices:
         if (a is not None and a.owner==state.owner and a.setup_id==state.setup_id
-                and a.kind=="test" and directional_evidence(a.candidate)
+                and a.kind=="test" and ":garage:" not in a.code and legacy_trial_ready(a.candidate)
                 and a.candidate.live_owner==state.owner and a.candidate.setup_id==state.setup_id
                 and a.parameter==a.candidate.parameter and a.direction==a.candidate.direction):
             return a
@@ -525,6 +529,13 @@ def plan_status(state):
                   "box":"Вызов в боксы: один проверочный шаг, затем три зачётных круга.",
                   "trial":"Проверка варианта: собираем сопоставимые зачётные круги.",
                   "result":"Проверка завершена: "+p.result}[p.stage]
+        if p.rollback_status=="requested":
+            progress+=" Ожидаем подтверждение возврата исходного сетапа."
+        elif p.rollback_status in ("restored","superseded","not_confirmed"):
+            progress="Предыдущий результат: "+p.result+" Статус возврата: "+{
+                "restored":"исходный сетап подтверждён на трассе.",
+                "superseded":"обнаружен другой сетап, возврат не подтверждён.",
+                "not_confirmed":"исходный сетап не подтверждён."}[p.rollback_status]
         origin=("ИИ: выбран проверочный тест. " if "practice_model_v3" in p.review_evidence else
                 "Без ИИ: проверка по измеренным правилам. " if "practice_rule_fallback" in p.review_evidence else "")
         return f"Эксперимент · {name}. {origin}"+(

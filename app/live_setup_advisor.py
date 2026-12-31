@@ -29,7 +29,7 @@ from setup_corner_phases import TrackLocation, locate, related, locate_laps, tra
 from weekend_intelligence import start_exit_check, check_exit, local_pace_gap, local_pace_interval
 from setup_diagnostics import RULES
 from setup_recommendation_gate import (candidate_from_diagnosis, calibration_from_result,
-                                       calibrated_candidate, directional_evidence)
+                                       calibrated_candidate, directional_evidence, legacy_trial_ready)
 
 PACKETS=frozenset((0,1,2,4,5,6,7,10,13,16))
 MAX_PENDING=4096
@@ -306,7 +306,7 @@ class LiveSetupCore:
         self._resume(retained)
         self._resume_checkpoint=(target,checkpoint) if checkpoint and target-checkpoint[0]<=MAX_REWIND_RESUME_GAP else None
         self.stint=self.stint.rewind(target,retained)
-        self.practice_cycle.retain_results(prior_practice_cycle,keep)
+        self.practice_cycle.retain_results(prior_practice_cycle,keep,{m[0] for m in self.setup_marks})
         self.calibrations=tuple(replace(c,owner=owner) for c in prior_calibrations
             if c.source_end in keep and all(r.end_sequence in keep for r in c.source_refs))
         if self.setup_marks:
@@ -377,15 +377,25 @@ class LiveSetupCore:
         # Returning to the garage from the game menu can advance the clock
         # without streaming an inlap. Discard the unmeasured lap and queued
         # speech, but retain the pinned unconfirmed invitation/control
-        # sortie if its entire factual baseline is still present. No edited
-        # value/result survives the gap; preserve the original deadline. The LIVE gate must revalidate fresh owner, setup, context,
-        # temperatures and stationary garage status before a numeric action.
+        # sortie if its entire factual baseline is still present. A finished
+        # trial awaiting rollback retains its immutable measured result when
+        # source lap marks survive (the short measurement ring may evict its
+        # first baseline lap). Never extend its original deadline. Fresh
+        # owner, setup and stationary garage still gate the instruction.
         refs={(l.lap,l.start_sequence,l.end_sequence) for l in retained}
         if (proposed is not None and proposed.owner==self.owner
-                and (proposed.stage=="baseline" or proposed.stage=="box" and proposed.garage_sequence is None)
-                and not proposed.confirmed and proposed.key[0]==self.setup_id
-                and all(ref in refs for ref in proposed.source_ranges)):
+                and ((not proposed.confirmed and proposed.key[0]==self.setup_id and
+                      (proposed.stage=="baseline" or proposed.stage=="box" and proposed.garage_sequence is None))
+                     or (proposed.stage=="result" and proposed.rollback_status=="requested"
+                         and proposed.variant_id==self.setup_id))
+                and (all(ref in refs for ref in proposed.source_ranges)
+                     or proposed.rollback_status=="requested" and
+                        all(end in {m[0] for m in self.lap_marks} for _,_,end in proposed.source_ranges))):
             self.practice_cycle.plan=proposed
+        elif proposed is not None and proposed.rollback_status=="requested" and self.practice_cycle.results:
+            last=self.practice_cycle.results[-1]
+            if last.rollback_status=="requested":
+                self.practice_cycle.results=self.practice_cycle.results[:-1]+(replace(last,rollback_status="not_confirmed"),)
         self.evaluation,self.calibrations=evaluation,calibrations
 
     def ingest(self,packet,now,owner,*,confirmed_setup_change=False):
@@ -485,8 +495,9 @@ class LiveSetupCore:
         if row.packet_id==5:
             observed=configuration_id(row.setup.as_dict()) if row.setup is not None else None
             aux=(row.setup.engine_braking_percent,row.setup.ballast) if row.setup is not None else None
+            resolved_rollback=False
             if confirmed_setup_change and row.setup is not None:
-                self.practice_cycle.confirmed_setup_change(now,self.seq,observed,row.setup.values,aux)
+                resolved_rollback=self.practice_cycle.confirmed_setup_change(now,self.seq,observed,row.setup.values,aux)
             if aux!=self.setup_aux and self.setup_id is not None:
                 # Hidden setup changes invalidate the current comparison.
                 self.evaluation=LiveEvaluationTracker()
@@ -506,7 +517,7 @@ class LiveSetupCore:
                             k,x,y=edits[0]
                             hint=next((a for a in self.trial_options if a.parameter==k and
                                 a.direction==("increase" if y>x else "decrease")),hint)
-                    if self.practice_cycle.plan is None or self.practice_cycle.plan.stage=="result":
+                    if not resolved_rollback and (self.practice_cycle.plan is None or self.practice_cycle.plan.stage=="result"):
                         self.evaluation.change(self.setup_id,observed,self.collector.laps,
                                                self.lap,self.seq,now,hint)
                 self.setup_id=observed
@@ -587,6 +598,7 @@ class LiveSetupCore:
                     self.advice.kind=="test" and not defer)),
                 defer=defer,focus=self.program.focus if self.program else "combined",
                 programme=self.program,history=history,allow_probe=enough_time,
+                legacy_available=bool(self.trial_options),
                 history_priority=(lambda h:self.memory.hypothesis_history_priority(
                     self.owner[1],self.context,self.setup_id,self.setup_aux,h)) if self.memory_ready else None)
             del self.collector.laps[:-KEEP_LAPS]
@@ -657,6 +669,8 @@ class LiveSetupCore:
             if current is None:
                 continue
             c,rows=current
+            if not legacy_trial_ready(c,self.context):
+                continue
             text=(self._where(c.region_m,rows[0].phase,rows[0].sector,laps=window)+" "+c.rationale+" Если разрешено, в гараже повторим прежний вариант.")
             refs=("live_raw_setup","calibrated_ab")+tuple(
                 f"lap:{r.lap}@{r.start_sequence}-{r.end_sequence}" for r in c.source_refs)
@@ -790,7 +804,8 @@ class LiveSetupCore:
                 self.advice=None
         ordered=sorted(report.diagnoses,key=self.program.diagnosis_order)
         self.trial_options=(self.trial_options+tuple(a for d in ordered if d.engineering_trial
-            if (a:=self._engineering_advice(d,window,now,trial=True)) is not None))[:4]
+            if (a:=self._engineering_advice(d,window,now,trial=True)) is not None
+            and legacy_trial_ready(a.candidate,self.context)))[:4]
         strong=next((d for d in ordered if d.corroboration),None)
         if strong is not None:
             # Never ask a language model to decide whether an intervention is justified.
@@ -805,7 +820,7 @@ class LiveSetupCore:
                     alternatives=strong.alternatives,phase="turn_exit",
                     proof=("rear_rotation_and_lift",),
                     candidate=candidate_from_diagnosis(window,strong,h.parameter,owner=self.owner))
-                if directional_evidence(enriched.candidate):
+                if legacy_trial_ready(enriched.candidate,self.context):
                     self.trial_options=(enriched,)+self.trial_options[:3]
             return
 
